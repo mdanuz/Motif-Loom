@@ -22,6 +22,11 @@ python -I serve.py
 
 Only one copy runs at a time; a second one says so and exits. Exports land in `exports/<name>/`.
 
+## Version history
+
+`H:\Pattern Maker` is a git repository. It keeps the code, the app and `data/` (review decisions,
+imports, presets). `exports/`, `MotifLoom.exe` and `.build/` are left out: re-export or rebuild them.
+
 ## Rebuild the library
 
 ```bash
