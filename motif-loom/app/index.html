@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motif Loom</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>Motif Loom</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-view="studio" role="tab">Studio</button>
+    <button class="tab" data-view="review" role="tab">Review <span id="pendingCount" class="count"></span></button>
+  </nav>
+  <div class="spacer"></div>
+  <button id="undo" class="ghost" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="randomize" class="primary" title="New layout, motifs and colours">Randomize</button>
+</header>
+
+<main id="studio" class="studio">
+  <aside class="panel left">
+    <div class="row"><h2>Library</h2><button id="importToggle" class="ghost small" aria-expanded="false">Import artwork</button></div>
+    <form id="importForm" class="importform" hidden>
+      <label class="drop" id="dropZone"><input id="importFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"><span id="dropText">Choose or drop a PNG, JPG or SVG</span></label>
+      <div class="field"><label for="importName">Name</label><input id="importName" maxlength="60" placeholder="My motif"></div>
+      <div class="field"><label for="importMode">Use as</label><select id="importMode"><option value="motif">Motif (repeated by the layout)</option><option value="tile">Seamless tile (already a repeat)</option></select></div>
+      <div class="field"><label for="importColours">Colours</label><select id="importColours"><option value="auto">Detect</option><option value="1">1, line art</option><option value="2">2</option><option value="3">3</option></select></div>
+      <div class="toggles">
+        <label class="check"><input id="importSharp" type="checkbox"> Keep sharp corners</label>
+        <label class="check"><input id="importPalette" type="checkbox" checked> Use its colours</label>
+      </div>
+      <button id="importGo" class="primary wide" type="submit" disabled>Import</button>
+      <p id="importStatus" class="hint" role="status"></p>
+    </form>
+    <input id="search" type="search" placeholder="Search name or family" aria-label="Search motifs">
+    <div class="seg" id="kindFilter">
+      <button data-kind="" class="on">All</button><button data-kind="mine">Mine</button><button data-kind="stamp">Motifs</button><button data-kind="band">Bands</button><button data-kind="cell">Cells</button>
+    </div>
+    <div id="library" class="lib"></div>
+  </aside>
+
+  <section class="stage">
+    <div class="stagebar">
+      <div class="seg" id="viewMode">
+        <button data-mode="color" class="on">Colour</button><button data-mode="mask">ID Mask</button><button data-mode="height">Height</button><button data-mode="normal">Normal</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
+      </div>
+      <div class="seg" id="previewRepeat" title="Preview repeats">
+        <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
+      </div>
+      <div class="seg" id="shape3d" title="Preview model" hidden>
+        <button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="column">Column</button>
+      </div>
+      <div class="seg" id="backdrop" title="Backdrop behind see-through materials such as lace" hidden>
+        <button data-bg="dark" class="on">Dark</button><button data-bg="light">Light</button>
+      </div>
+      <label class="check" id="seamsLabel"><input id="seams" type="checkbox"> Tile edges</label>
+      <span id="dragHint" class="hint inline" hidden></span>
+      <div class="spacer"></div>
+      <div id="seam" class="pill" title="Compares colour change across the tile edge with the change just inside it">Seam —</div>
+    </div>
+    <div id="canvasWrap" class="canvaswrap"><canvas id="view"></canvas><canvas id="gl" hidden></canvas><canvas id="brushLayer" hidden></canvas><div id="bakeBusy" class="busy" hidden>Baking material…</div></div>
+  </section>
+
+  <aside class="panel right">
+    <section>
+      <div class="row" id="layoutHead"><h2>Layout</h2></div>
+      <div id="layouts" class="layouts"></div>
+      <div id="densityRow"></div>
+      <p id="layoutHint" class="hint"></p>
+      <div id="trimControls" class="trim"></div>
+    </section>
+    <section>
+      <div class="row"><h2>Layers</h2><button id="addLayer" class="ghost small">Add layer</button></div>
+      <div id="layers"></div>
+      <div id="layerControls"></div>
+    </section>
+    <section>
+      <h2>Colour</h2>
+      <div id="swatches" class="swatches"></div>
+      <div id="palettes" class="palettes"></div>
+      <div class="row wrap">
+        <button id="harmony" class="ghost small">Generate</button>
+        <button id="shuffle" class="ghost small">Shuffle</button>
+        <label class="ghost small file">From image<input id="paletteImage" type="file" accept="image/*"></label>
+      </div>
+    </section>
+    <section>
+      <div class="row" id="materialHead"><h2>Material</h2></div>
+      <div id="presets" class="presets"></div>
+      <p id="presetHint" class="hint"></p>
+      <div class="seg zonetabs" id="zoneTabs">
+        <button data-zone="ground">Ground</button><button data-zone="ink" class="on">Ink</button><button data-zone="f1">Fill A</button><button data-zone="f2">Fill B</button>
+      </div>
+      <div id="zoneControls"></div>
+      <div id="materialGlobal"></div>
+      <div id="wearControls" class="wear"></div>
+      <div id="brushControls" class="wear"></div>
+      <p id="scaleHint" class="hint"></p>
+    </section>
+    <section>
+      <h2>Export</h2>
+      <div class="field"><label for="name">Name</label><input id="name" maxlength="60"></div>
+      <div class="field"><label for="shape">Shape</label><select id="shape"><option value="1">Square tile</option><option value="2">Strip 2:1</option><option value="4">Strip 4:1</option><option value="8">Strip 8:1</option></select></div>
+      <div class="field"><label for="size">Size</label><select id="size"><option>1024</option><option selected>2048</option><option>4096</option><option value="8192">8192 (strips only)</option></select></div>
+      <p id="sizeHint" class="hint"></p>
+      <div class="field"><label for="engine">Normal format</label><select id="engine"><option value="directx">DirectX (Unreal)</option><option value="opengl">OpenGL (Unity, Blender)</option></select></div>
+      <div id="reliefControls"></div>
+      <button id="export" class="primary wide">Export texture set</button>
+      <p id="exportStatus" class="hint" role="status"></p>
+      <details class="more" id="batchBox"><summary>Batch export</summary><div id="batchBody"></div></details>
+      <details class="more" id="sheetBox"><summary>Trim sheet</summary><div id="sheetBody"></div></details>
+    </section>
+  </aside>
+</main>
+
+<main id="review" class="review" hidden>
+  <div class="reviewbar">
+    <select id="rStatus" aria-label="Status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="">All</option></select>
+    <select id="rKind" aria-label="Kind"><option value="">All kinds</option><option value="stamp">Motifs</option><option value="band">Bands</option></select>
+    <select id="rFamily" aria-label="Family"><option value="">All families</option></select>
+    <label class="check"><input id="rSensitive" type="checkbox"> Show sensitive pages</label>
+    <div class="spacer"></div>
+    <span id="rInfo" class="hint"></span>
+    <button id="rPrev" class="ghost small">Prev</button>
+    <button id="rNext" class="ghost small">Next</button>
+  </div>
+  <p class="reviewhelp">Hover a card to compare it with the scan. Press <kbd>A</kbd> to approve or <kbd>R</kbd> to reject the card under the pointer. Only approved motifs appear in the Studio.</p>
+  <div id="rGrid" class="rgrid"></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

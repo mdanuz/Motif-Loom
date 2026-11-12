@@ -1,0 +1,13 @@
+# Built launcher and its build tree (rebuild with motif-loom/tools/build_exe.py)
+/MotifLoom.exe
+/.build/
+
+# Exported texture sets: outputs, re-made from the app at any time
+/motif-loom/exports/
+
+# Python and editor clutter
+__pycache__/
+*.pyc
+.claude/settings.local.json
+Thumbs.db
+desktop.ini

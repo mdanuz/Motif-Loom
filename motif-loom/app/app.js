@@ -1,0 +1,1335 @@
+import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon } from "./engine.js";
+import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts } from "./material.js";
+import { createViewer } from "./viewer3d.js";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+const PALETTES = [
+  ["Black-Figure", "#b5562b", "#16110d", "#d9a066", "#7f3519"],
+  ["Lapis & Gold", "#14305e", "#e0b84f", "#25549a", "#0d2042"],
+  ["Pompeian", "#7a1f1d", "#e8d9b0", "#2a2422", "#b5892f"],
+  ["Verdigris", "#2e6f66", "#d8cfae", "#1f4b46", "#8fae9c"],
+  ["Faience", "#39b6b0", "#10343d", "#e9f0dc", "#1c7f8c"],
+  ["Ravenna", "#c9962e", "#1b3a4b", "#efe0b3", "#7e2c2a"],
+  ["Bone & Iron", "#ded4bf", "#26241f", "#9c9281", "#5e584c"],
+  ["Tyrian", "#431a4f", "#e6c67b", "#7b2f7b", "#2b1033"],
+  ["Minoan Sea", "#e8dcc2", "#1f4f7a", "#c8553d", "#7fb0c2"],
+  ["Basalt", "#2b2d30", "#b9b2a3", "#46494d", "#8a6a3f"],
+  ["Malachite", "#123f2f", "#d4b86a", "#1d7a54", "#0a2a1f"],
+  ["Ochre Earth", "#c79a56", "#3a2415", "#e5c98f", "#8c5a2b"],
+];
+
+const DEFAULTS = {
+  stamp: { x: 0.5, y: 0.5, scale: 0.8, rot: 0, flip: false, swap: false, clean: false, inkSlot: "ink" },
+  band: { x: 0, y: 0.5, n: 4, rows: 2, yscale: 1, flip: false, swap: false, inkSlot: "ink" },
+  cell: { x: 0, y: 0, n: 3, swap: false, inkSlot: "ink" },
+};
+
+const state = {
+  catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "" },
+  mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
+  zoneTab: "ink", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
+};
+const glMode = () => state.mode === "lit" || state.mode === "3d";
+let project = null;
+
+function name(c) { return state.review[c.id]?.name || `${c.family} ${c.id.slice(1)}`; }
+function approved() { return state.catalog.filter((c) => state.review[c.id]?.status === "approved"); }
+
+async function loadMotif(id) {
+  if (state.motifs.has(id)) return state.motifs.get(id);
+  const m = await (await fetch(`/data/motifs/${id}.json`)).json();
+  state.motifs.set(id, m);
+  return m;
+}
+
+function pushHistory() {
+  state.history.push(JSON.stringify(project));
+  if (state.history.length > 80) state.history.shift();
+}
+
+function mutate(fn, structural = false) {
+  pushHistory();
+  fn();
+  if (structural) renderPanels();
+  schedule();
+  try { localStorage.setItem("motifloom.project", JSON.stringify(project)); } catch { /* preference only */ }
+}
+
+// ---- Rendering --------------------------------------------------------------------
+
+let queued = false, seamTimer = 0;
+function schedule() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(draw);
+}
+
+function draw() {
+  queued = false;
+  if (!project) return;
+  if (glMode() && state.viewer) {
+    const key = bakeKey();
+    if (key !== bake.key) {
+      bake.key = key;
+      const now = performance.now();
+      bake.lastReq = now;
+      clearTimeout(bake.fullTimer);
+      previewBake(true);
+    }
+  } else {
+    state.tile = renderTile(1024, state.mode, project, state.motifs);
+  }
+  paintView();
+  clearTimeout(seamTimer);
+  seamTimer = setTimeout(updateSeam, 400);
+}
+
+// ---- Material bake (runs in a worker) ---------------------------------------------
+
+const bake = { worker: null, busy: false, again: false, seq: 0, key: "", last: null };
+
+function bakeKey() {
+  return JSON.stringify([project.layout, project.density, project.layers, project.palette, project.normalStrength, materialOf(project)]);
+}
+
+function runBake(worker, n, full = false, proj = project) {
+  const mask = renderTile(n, "mask", proj, state.motifs);
+  const data = mask.getContext("2d").getImageData(0, 0, n, n).data;
+  const id = ++bake.seq;
+  return new Promise((resolve, reject) => {
+    const on = (e) => {
+      if (e.data.id !== id) return;
+      worker.removeEventListener("message", on);
+      worker.removeEventListener("error", fail);
+      if (e.data.ok) resolve(e.data.out); else reject(new Error(e.data.error));
+    };
+    const fail = (e) => { worker.removeEventListener("message", on); reject(new Error(e.message || "The material worker stopped.")); };
+    worker.addEventListener("message", on);
+    worker.addEventListener("error", fail);
+    worker.postMessage({ id, n, mask: data.buffer, palette: proj.palette, material: materialOf(proj),
+      strength: proj.normalStrength ?? 1, full }, [data.buffer]);
+  });
+}
+
+// While settings keep changing (a slider drag), bake at half size for quick feedback; once
+// they settle, bake once more at full size. Stitch counts are per tile, so both match.
+function previewBake(quick = false) {
+  if (bake.busy) { bake.again = true; return; }
+  bake.busy = true;
+  const n = quick ? 512 : 1024, t0 = performance.now();
+  const flag = setTimeout(() => { $("bakeBusy").hidden = false; }, 120);
+  runBake(bake.worker, n)
+    .then((out) => { bake.last = out; bake.lastMs = Math.round(performance.now() - t0); state.viewer.setMaps(out); if (glMode()) paintView(); })
+    .catch((e) => { $("bakeBusy").textContent = "Material failed: " + e.message.split("\n")[0]; $("bakeBusy").hidden = false; console.error(e); })
+    .finally(() => {
+      clearTimeout(flag);
+      bake.busy = false;
+      if (bake.again) { bake.again = false; previewBake(true); }
+      else if (quick) {
+        // Full size once the changes have stopped for a moment.
+        bake.fullTimer = setTimeout(() => { if (!bake.busy) previewBake(false); else bake.again = true; }, 350);
+      }
+      else if (!$("bakeBusy").textContent.startsWith("Material failed")) $("bakeBusy").hidden = true;
+    });
+}
+
+function setMode(m) {
+  state.mode = m;
+  $("viewMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  const gl = glMode();
+  $("shape3d").hidden = m !== "3d";
+  $("backdrop").hidden = !gl;
+  $("seamsLabel").hidden = gl;
+  $("dragHint").hidden = !gl;
+  $("dragHint").textContent = m === "lit" ? "Drag to move the light" : "Drag to turn · Shift-drag moves the light · Scroll to zoom";
+  schedule();
+}
+
+function paintView() {
+  const wrap = $("canvasWrap");
+  const gl = glMode() && state.viewer;
+  const cv = gl ? $("gl") : $("view");
+  $("view").hidden = !!gl;
+  $("gl").hidden = !gl;
+  if (!gl) { $("brushLayer").hidden = true; if (state.viewer) state.viewer.view.brush = false; }
+  const side = Math.max(120, Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight) - 32));
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const px = Math.round(side * dpr);
+  if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
+  if (gl) {
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat });
+    state.viewer.render();
+    drawBrush();
+    return;
+  }
+  if (!state.tile) return;
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, px, px); // trims are transparent outside the strip
+  const r = state.repeat, t = px / r;
+  ctx.imageSmoothingQuality = "high";
+  for (let j = 0; j < r; j++) for (let i = 0; i < r; i++) {
+    const x0 = Math.round(i * t), y0 = Math.round(j * t);
+    ctx.drawImage(state.tile, x0, y0, Math.round((i + 1) * t) - x0, Math.round((j + 1) * t) - y0);
+  }
+  if (state.showSeams && r > 1) {
+    ctx.strokeStyle = "#ffffffb0";
+    ctx.lineWidth = Math.max(1, dpr);
+    ctx.setLineDash([6 * dpr, 6 * dpr]);
+    ctx.beginPath();
+    for (let i = 1; i < r; i++) {
+      const p = Math.round(i * t) + 0.5;
+      ctx.moveTo(p, 0); ctx.lineTo(p, px); ctx.moveTo(0, p); ctx.lineTo(px, p);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function updateSeam() {
+  const pill = $("seam");
+  if (project.patch?.on) { pill.textContent = "Patch"; pill.className = "pill"; pill.title = "A patch is a single decal and does not tile."; return; }
+  const s = seamReport(project, state.motifs, 512); // exports re-check at full size
+  pill.textContent = s.ok ? "Seamless" : "Seam visible";
+  pill.className = "pill " + (s.ok ? "ok" : "fail");
+  pill.title = `Half-tile wrap test: ${(s.bad * 100).toFixed(3)}% of edge pixels differ, mean difference ${s.mean.toFixed(2)} of 255`;
+}
+
+// ---- Panels -----------------------------------------------------------------------
+
+function renderLibrary() {
+  const lib = $("library");
+  const { q, kind } = state.filter;
+  const needle = q.toLowerCase();
+  const items = approved().filter((c) => (!kind || (kind === "mine" ? c.user : c.kind === kind))
+    && (!needle || name(c).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle)));
+  const active = project.layers[state.activeLayer]?.id;
+  lib.replaceChildren(...items.map((c) => {
+    const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family} · page ${c.page}`;
+    const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
+      el("img", { src: `/data/svg/${c.id}.svg`, alt: name(c), loading: "lazy" }));
+    if (c.kind !== "stamp") b.append(el("span", { className: "tag", textContent: c.kind === "cell" ? "tile" : c.kind }));
+    if (c.user) {
+      const del = el("button", { className: "del", textContent: "✕", title: "Remove from library", ariaLabel: `Remove ${name(c)}` });
+      del.onclick = (e) => { e.stopPropagation(); removeArtwork(c); };
+      b.append(del);
+    }
+    b.dataset.id = c.id;
+    b.onclick = () => setLayerMotif(c.id);
+    b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLayerMotif(c.id); } };
+    return b;
+  }));
+  if (!items.length) lib.append(el("p", { className: "hint", textContent: kind === "mine" ? "Nothing imported yet. Use Import artwork above." : "No approved motifs match." }));
+}
+
+// ---- Artwork import ---------------------------------------------------------------
+
+async function rasterise(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("The browser could not read that file."));
+      i.src = url;
+    });
+    const svg = /svg/.test(file.type) || /\.svg$/i.test(file.name);
+    let w = img.naturalWidth || 1200, h = img.naturalHeight || 1200;
+    const s = svg ? 1600 / Math.max(w, h) : Math.min(1, 2400 / Math.max(w, h));
+    w = Math.max(1, Math.round(w * s));
+    h = Math.max(1, Math.round(h * s));
+    const c = newCanvas(w, h);
+    c.getContext("2d").drawImage(img, 0, 0, w, h);
+    return blobOf(c);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function setKindFilter(k) {
+  state.filter.kind = k;
+  $("kindFilter").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
+  renderLibrary();
+}
+
+function wireImport() {
+  const form = $("importForm"), file = $("importFile"), status = $("importStatus"), go = $("importGo");
+  $("importToggle").onclick = () => {
+    form.hidden = !form.hidden;
+    $("importToggle").setAttribute("aria-expanded", String(!form.hidden));
+  };
+  const zone = $("dropZone");
+  zone.ondragover = () => zone.classList.add("over");
+  zone.ondragleave = zone.ondrop = () => zone.classList.remove("over");
+  file.onchange = () => {
+    const f = file.files[0];
+    zone.querySelector("img")?.remove();
+    go.disabled = !f;
+    if (!f) { $("dropText").textContent = "Choose or drop a PNG, JPG or SVG"; return; }
+    $("dropText").textContent = f.name;
+    const img = el("img", { alt: "" });
+    img.src = URL.createObjectURL(f);
+    img.onload = () => URL.revokeObjectURL(img.src);
+    zone.prepend(img);
+    if (!$("importName").value) $("importName").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 60);
+    status.textContent = "";
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = file.files[0];
+    if (!f) return;
+    go.disabled = true;
+    status.textContent = "Tracing…";
+    try {
+      const q = new URLSearchParams({ name: $("importName").value || "My artwork", mode: $("importMode").value,
+        colours: $("importColours").value, sharp: $("importSharp").checked ? "1" : "0" });
+      const res = await fetch(`/api/import?${q}`, { method: "POST", body: await rasterise(f) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "The server refused the image.");
+      const c = j.entry;
+      state.catalog.unshift(c);
+      state.byId.set(c.id, c);
+      state.review[c.id] = { status: "approved", name: c.name };
+      await loadMotif(c.id);
+      setKindFilter("mine");
+      await setLayerMotif(c.id);
+      if ($("importPalette").checked) {
+        const k = j.colours, p = project.palette;
+        mutate(() => { project.palette = [k.ground ?? p[0], k.ink ?? p[1], k.f1 ?? p[2], k.f2 ?? p[3]]; }, true);
+      }
+      const zones = j.zones === 1 ? "line art (enclosed areas become fills)" : `${j.zones} colours: Ink${j.zones > 1 ? ", Fill A" : ""}${j.zones > 2 ? ", Fill B" : ""}`;
+      let msg = `Imported "${c.name}" as ${c.kind === "cell" ? "a seamless tile" : "a motif"} with ${zones}.`;
+      if (j.mismatch != null && j.mismatch > 0.15)
+        msg += ` Its left and right or top and bottom edges don't match, so the pattern breaks where tiles meet. Draw it as a repeat, or import it as a Motif.`;
+      status.textContent = msg;
+      file.value = "";
+      $("importName").value = "";
+      zone.querySelector("img")?.remove();
+      $("dropText").textContent = "Choose or drop a PNG, JPG or SVG";
+    } catch (err) {
+      status.textContent = "Import failed: " + err.message;
+      go.disabled = false;
+    }
+  };
+}
+
+async function removeArtwork(c) {
+  if (project.layers.some((l) => l.id === c.id)) {
+    $("importStatus").textContent = `"${name(c)}" is used by a layer. Remove or change that layer first.`;
+    $("importForm").hidden = false;
+    return;
+  }
+  if (!confirm(`Remove "${name(c)}" from the library? Its traced files are deleted. The original image you imported is not touched.`)) return;
+  const res = await fetch("/api/import/remove", { method: "POST", body: JSON.stringify({ id: c.id }) });
+  if (!res.ok) { alert("Could not remove it: " + ((await res.json()).error || res.status)); return; }
+  state.catalog = state.catalog.filter((x) => x.id !== c.id);
+  state.byId.delete(c.id);
+  delete state.review[c.id];
+  renderLibrary();
+}
+
+async function setLayerMotif(id) {
+  const m = await loadMotif(id);
+  mutate(() => {
+    const prev = project.layers[state.activeLayer];
+    const base = { id, ...DEFAULTS[m.kind] };
+    if (m.kind === "stamp") {
+      const L = LAYOUTS[project.layout];
+      base.x = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.x : L.pos[0];
+      base.y = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.y : L.pos[1];
+      base.scale = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.scale : L.scale;
+    }
+    project.layers[state.activeLayer] = base;
+  }, true);
+}
+
+function slider(host, label, value, min, max, step, onInput, fmt = (v) => v) {
+  const id = "s" + Math.random().toString(36).slice(2, 8);
+  const out = el("output", { textContent: fmt(value) });
+  const input = el("input", { type: "range", id, min, max, step, value });
+  let started = false;
+  input.oninput = () => {
+    const v = parseFloat(input.value);
+    if (!started) { pushHistory(); started = true; }
+    out.textContent = fmt(v);
+    onInput(v);
+    schedule();
+    persist();
+  };
+  input.onchange = () => { started = false; };
+  host.append(el("div", { className: "slider" }, el("label", { htmlFor: id, textContent: label }), input, out));
+}
+
+function persist() {
+  try { localStorage.setItem("motifloom.project", JSON.stringify(project)); } catch { /* preference only */ }
+}
+
+function toggle(host, label, value, onChange) {
+  const input = el("input", { type: "checkbox", checked: value });
+  input.onchange = () => mutate(() => onChange(input.checked), true);
+  host.append(el("label", { className: "check" }, input, " " + label));
+}
+
+function renderLayouts() {
+  const host = $("layouts");
+  host.replaceChildren(...Object.entries(LAYOUTS).map(([key, L]) => {
+    const b = el("button", { className: "tile" + (key === project.layout ? " on" : ""), title: `${L.label}: ${L.hint}` },
+      el("img", { src: layoutIcon(key, 96), alt: "" }), el("span", { textContent: L.label }));
+    b.onclick = () => setLayout(key);
+    return b;
+  }));
+  const row = $("densityRow");
+  row.replaceChildren();
+  slider(row, "Density", project.density, 1, 8, 1, (v) => { project.density = v; updateHint(); });
+  updateHint();
+  renderTrim();
+}
+
+function renderTrim() {
+  const host = $("trimControls");
+  host.replaceChildren();
+  const pc = { ...PATCH_DEFAULTS, ...project.patch };
+  toggle(host, "Patch or badge (one decal, does not tile)", pc.on, (v) => { project.patch = { ...pc, on: v }; });
+  if (pc.on) {
+    const seg = el("div", { className: "seg" });
+    for (const [k, label] of Object.entries(PATCH_SHAPES)) {
+      const b = el("button", { className: "iconseg" + (k === pc.shape ? " on" : ""), title: label },
+        el("img", { src: patchIcon(k, 48), alt: "" }), el("span", { textContent: label }));
+      b.onclick = () => mutate(() => { project.patch = { ...pc, shape: k }; }, true);
+      seg.append(b);
+    }
+    host.append(seg);
+    const setP = (key) => (v) => { project.patch = { ...PATCH_DEFAULTS, ...project.patch, [key]: v }; };
+    slider(host, "Size", pc.size, 0.4, 0.98, 0.01, setP("size"), (v) => Math.round(v * 100) + "%");
+    slider(host, "Border", pc.border, 0, 1, 0.01, setP("border"), (v) => Math.round(v * 100) + "%");
+    const t = el("div", { className: "toggles" });
+    toggle(t, "Stitch line inside the border", pc.stitchLine, (v) => { project.patch = { ...pc, stitchLine: v }; });
+    host.append(t, el("p", { className: "hint", textContent: "The border uses the Ink colour and stitch. Set Ink to Satin for a merrowed edge." }));
+    return;
+  }
+  const tr = { ...TRIM_DEFAULTS, ...project.trim };
+  toggle(host, "Trim edge (lace border, tiles sideways)", tr.on, (v) => { project.trim = { ...tr, on: v }; });
+  if (!tr.on) return;
+  const seg = el("div", { className: "seg" });
+  for (const [k, label] of Object.entries(TRIM_EDGES)) {
+    const b = el("button", { className: "iconseg" + (k === tr.edge ? " on" : ""), title: label },
+      el("img", { src: edgeIcon(k, 40), alt: "" }), el("span", { textContent: label }));
+    b.onclick = () => mutate(() => { project.trim = { ...tr, edge: k }; }, true);
+    seg.append(b);
+  }
+  host.append(seg);
+  const set = (key) => (v) => { project.trim = { ...TRIM_DEFAULTS, ...project.trim, [key]: v }; };
+  const pct = (v) => Math.round(v * 100) + "%";
+  slider(host, "Repeats", tr.count, 1, 8, 1, set("count"));
+  if (tr.edge !== "straight") slider(host, "Edge depth", tr.depth, 0.04, 0.4, 0.01, set("depth"), pct);
+  slider(host, "Bottom", tr.bottom, 0.4, 0.97, 0.01, set("bottom"), pct);
+  if (tr.heading) slider(host, "Heading", tr.band, 0.03, 0.22, 0.005, set("band"), pct);
+  const t = el("div", { className: "toggles" });
+  toggle(t, "Heading band", tr.heading, (v) => { project.trim = { ...tr, heading: v }; });
+  toggle(t, "Picots", tr.picots, (v) => { project.trim = { ...tr, picots: v }; });
+  host.append(t);
+}
+
+function updateHint() {
+  const { L, nx, ny, distortion } = layoutInfo(project.layout, project.density);
+  const copies = nx * ny * L.ops.length;
+  const d = distortion > 0.001 ? ` · ${(distortion * 100).toFixed(1)}% stretch to stay square` : "";
+  $("layoutHint").textContent = `${L.hint} · ${copies} copies per tile${d}`;
+}
+
+function setLayout(key) {
+  mutate(() => {
+    project.layout = key;
+    const L = LAYOUTS[key];
+    for (const l of project.layers) {
+      if (state.motifs.get(l.id)?.kind !== "stamp") continue;
+      l.x = L.pos[0]; l.y = L.pos[1]; l.scale = L.scale; l.rot = 0;
+    }
+  }, true);
+}
+
+function renderLayers() {
+  const host = $("layers");
+  host.replaceChildren(...project.layers.map((l, i) => {
+    const c = state.byId.get(l.id);
+    const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") },
+      el("img", { src: `/data/svg/${l.id}.svg`, alt: "" }),
+      el("span", { className: "nm", textContent: c ? name(c) : l.id }));
+    const up = el("button", { className: "icon", textContent: "↑", title: "Move up", disabled: i === project.layers.length - 1 });
+    const eye = el("button", { className: "icon", textContent: l.hidden ? "Show" : "Hide" });
+    const del = el("button", { className: "icon", textContent: "✕", title: "Remove layer", disabled: project.layers.length === 1 });
+    row.append(up, eye, del);
+    row.onclick = () => { state.activeLayer = i; renderPanels(); };
+    up.onclick = (e) => { e.stopPropagation(); mutate(() => {
+      [project.layers[i], project.layers[i + 1]] = [project.layers[i + 1], project.layers[i]];
+      state.activeLayer = i + 1;
+    }, true); };
+    eye.onclick = (e) => { e.stopPropagation(); mutate(() => { l.hidden = !l.hidden; }, true); };
+    del.onclick = (e) => { e.stopPropagation(); mutate(() => {
+      project.layers.splice(i, 1);
+      state.activeLayer = Math.min(state.activeLayer, project.layers.length - 1);
+    }, true); };
+    return row;
+  }));
+  renderLayerControls();
+}
+
+function renderLayerControls() {
+  const host = $("layerControls");
+  host.replaceChildren();
+  const l = project.layers[state.activeLayer];
+  if (!l) return;
+  const m = state.motifs.get(l.id);
+  if (!m) return;
+  const pct = (v) => Math.round(v * 100) + "%";
+  if (m.kind === "stamp") {
+    slider(host, "Scale", l.scale, 0.05, 1.6, 0.01, (v) => { l.scale = v; }, pct);
+    slider(host, "Rotate", l.rot, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
+    slider(host, "Position X", l.x, 0, 1, 0.005, (v) => { l.x = v; }, (v) => v.toFixed(2));
+    slider(host, "Position Y", l.y, 0, 1, 0.005, (v) => { l.y = v; }, (v) => v.toFixed(2));
+  } else if (m.kind === "band") {
+    slider(host, "Repeats", l.n, 1, 16, 1, (v) => { l.n = v; });
+    slider(host, "Rows", l.rows, 1, 12, 1, (v) => { l.rows = v; });
+    slider(host, "Height", l.yscale, 0.3, 2.5, 0.01, (v) => { l.yscale = v; }, pct);
+    slider(host, "Offset Y", l.y, 0, 1, 0.005, (v) => { l.y = v; }, (v) => v.toFixed(2));
+  } else {
+    slider(host, "Repeats", l.n, 1, 16, 1, (v) => { l.n = v; });
+    slider(host, "Offset X", l.x, 0, 1, 0.005, (v) => { l.x = v; }, (v) => v.toFixed(2));
+    slider(host, "Offset Y", l.y, 0, 1, 0.005, (v) => { l.y = v; }, (v) => v.toFixed(2));
+  }
+  const slotId = "slot";
+  const sel = el("select", { id: slotId });
+  [["ink", "Ink"], ["f1", "Fill A"], ["f2", "Fill B"], ["ground", "Ground"]].forEach(([v, t]) =>
+    sel.append(el("option", { value: v, textContent: t, selected: l.inkSlot === v })));
+  sel.onchange = () => mutate(() => { l.inkSlot = sel.value; });
+  host.append(el("div", { className: "field" }, el("label", { htmlFor: slotId, textContent: "Line colour" }), sel));
+  const t = el("div", { className: "toggles" });
+  if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
+  toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
+  if (m.clean) toggle(t, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
+  host.append(t);
+}
+
+function renderColour() {
+  const labels = ["Ground", "Ink", "Fill A", "Fill B"];
+  $("swatches").replaceChildren(...project.palette.map((c, i) => {
+    const input = el("input", { type: "color", value: c, ariaLabel: labels[i] });
+    let started = false;
+    input.oninput = () => {
+      if (!started) { pushHistory(); started = true; }
+      project.palette[i] = input.value;
+      schedule();
+      persist();
+    };
+    input.onchange = () => { started = false; };
+    return el("label", {}, input, labels[i]);
+  }));
+  $("palettes").replaceChildren(...PALETTES.map(([n, ...cols]) => {
+    const b = el("button", { className: "pal" },
+      el("i", {}, ...cols.map((c) => { const s = el("b"); s.style.background = c; return s; })),
+      el("span", { textContent: n }));
+    b.onclick = () => mutate(() => { project.palette = [...cols]; }, true);
+    return b;
+  }));
+}
+
+function renderRelief() {
+  const host = $("reliefControls");
+  host.replaceChildren();
+  slider(host, "Normal", project.normalStrength ?? 1, 0.1, 3, 0.05, (v) => { project.normalStrength = v; }, (v) => v.toFixed(2));
+  const t = el("div", { className: "toggles" });
+  t.style.margin = "4px 0 8px";
+  toggle(t, "Carve lines in (invert relief)", !!project.invertRelief, (v) => { project.invertRelief = v; });
+  host.append(t);
+}
+
+// ---- Material ---------------------------------------------------------------------
+
+function pickList(host, label, options, value, onChange) {
+  const id = "p" + Math.random().toString(36).slice(2, 8);
+  const sel = el("select", { id });
+  Object.entries(options).forEach(([v, t]) => sel.append(el("option", { value: v, textContent: t, selected: v === value })));
+  sel.onchange = () => onChange(sel.value);
+  host.append(el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), sel));
+}
+
+// Small / Medium / Large tiles for the Layout and Material buttons. One setting for both panels,
+// remembered in this browser.
+const ICON_SIZES = [["s", "S", "Small icons"], ["m", "M", "Medium icons"], ["l", "L", "Large icons"]];
+function wireIconSize() {
+  let cur = "m";
+  try { cur = localStorage.getItem("motifloom.iconSize") || "m"; } catch { /* preference only */ }
+  const apply = (v) => {
+    cur = v;
+    document.body.classList.remove("icons-s", "icons-m", "icons-l");
+    document.body.classList.add("icons-" + v);
+    document.querySelectorAll(".iconsize button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    try { localStorage.setItem("motifloom.iconSize", v); } catch { /* preference only */ }
+  };
+  for (const id of ["layoutHead", "materialHead"]) {
+    const seg = el("div", { className: "seg iconsize", title: "Icon size" });
+    for (const [v, t, tip] of ICON_SIZES) {
+      const b = el("button", { textContent: t, title: tip, ariaLabel: tip });
+      b.dataset.v = v;
+      b.onclick = () => apply(v);
+      seg.append(b);
+    }
+    $(id).append(seg);
+  }
+  apply(cur);
+}
+
+function paletteIcon(pal) {
+  const c = newCanvas(48, 48), x = c.getContext("2d");
+  [[0, 0], [24, 0], [0, 24], [24, 24]].forEach(([px, py], i) => { x.fillStyle = pal[i]; x.fillRect(px, py, 24, 24); });
+  return c.toDataURL();
+}
+
+function markPresets() {
+  const cur = materialOf(project);
+  $("presets").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.key === cur.preset));
+  $("presetHint").textContent = MATERIAL_PRESETS[cur.preset]?.hint
+    ?? (cur.preset?.startsWith("saved:") ? `Team preset "${cur.preset.slice(6)}", stored in data/presets.json.` : "Custom material. Pick a preset to start again.");
+  const c = counts(cur), cm = cur.tileCm ?? 30, zones = [cur.ink, cur.f1, cur.f2];
+  const usesCross = cur.ground.type === "aida" || zones.some((z) => z.type === "cross");
+  const usesKnit = cur.ground.type === "knit" || zones.some((z) => z.type === "knit");
+  $("scaleHint").textContent = usesKnit
+    ? `${c.knit} stitches × ${c.knitRows} rows per tile: a gauge of ${((c.knit / cm) * 10).toFixed(0)} stitches and ${((c.knitRows / cm) * 10).toFixed(0)} rows per 10 cm at ${cm} cm`
+    : usesCross
+    ? `${c.cross} stitches across the tile: ${((c.cross / cm) * 2.54).toFixed(1)}-count Aida at ${cm} cm`
+    : `${c.satin} satin threads and ${c.linen} weave threads across the tile: ${(c.satin / cm).toFixed(1)} and ${(c.linen / cm).toFixed(1)} per cm at ${cm} cm`;
+  // Warn when stitches get finer than the export can draw (under about 3 pixels each).
+  const A = +$("shape").value || 1, px = (+$("size").value || 2048) / A;
+  const finest = Math.max(usesKnit ? c.knit : 0, usesCross ? c.cross : 0, c.satin, c.linen);
+  if (px / finest < 3)
+    $("scaleHint").textContent += `. Too fine for a ${px} px export: stitches would be ${(px / finest).toFixed(1)} px wide and blur. Use a smaller tile, bigger stitches or a larger export.`;
+}
+
+function editMaterial(fn) {
+  fn(project.material);
+  project.material.preset = "custom";
+  markPresets();
+}
+
+function renderMaterial() {
+  project.material ??= presetMaterial("flat");
+  $("presets").replaceChildren(...Object.entries(MATERIAL_PRESETS).map(([k, p]) => {
+    const b = el("button", { className: "tile", title: `${p.label}: ${p.hint}` },
+      el("img", { src: `icons/${k}.png`, alt: "" }), el("span", { textContent: p.label }));
+    b.dataset.key = k;
+    b.onclick = () => {
+      mutate(() => {
+        const keep = project.material;
+        project.material = { ...presetMaterial(k), scale: keep.scale ?? 1, tileCm: keep.tileCm ?? 30, wear: keep.wear, strokes: keep.strokes };
+        // Lace is usually a border, so the first lace preset switches the trim edge on.
+        if (["netlace", "guipure", "crochet"].includes(k) && project.trim === undefined) project.trim = { ...TRIM_DEFAULTS, on: true };
+      }, true);
+      if (k !== "flat" && !glMode() && !state.sawMaterial) { state.sawMaterial = true; setMode("3d"); }
+    };
+    return b;
+  }));
+  for (const sp of state.presets) {
+    const b = el("button", { className: "tile mine", title: "Team preset" + (sp.palette ? " (with colours)" : "") },
+      el("img", { src: paletteIcon(sp.palette || project.palette), alt: "" }), el("span", { textContent: sp.name }));
+    b.dataset.key = "saved:" + sp.name;
+    const x = el("span", { className: "x", textContent: "✕", title: "Delete this preset" });
+    x.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`Delete the team preset "${sp.name}"?`)) return;
+      state.presets = await (await fetch("/api/presets", { method: "POST", body: JSON.stringify({ name: sp.name, remove: true }) })).json();
+      renderMaterial();
+    };
+    b.append(x);
+    b.onclick = () => mutate(() => {
+      const keep = project.material;
+      project.material = { ...JSON.parse(JSON.stringify(sp.material)), preset: "saved:" + sp.name, strokes: keep.strokes };
+      if (sp.palette) project.palette = [...sp.palette];
+    }, true);
+    $("presets").append(b);
+  }
+  const save = el("button", { className: "tile add", title: "Save this material, and optionally its colours, as a team preset" },
+    el("b", { textContent: "+" }), el("span", { textContent: "Save" }));
+  save.onclick = async () => {
+    const name = prompt("Name for this preset:", "");
+    if (!name) return;
+    const withColours = confirm("Save the current colours with it? OK saves them; Cancel saves the material only.");
+    const { strokes, ...mat } = project.material;
+    const res = await fetch("/api/presets", { method: "POST", body: JSON.stringify({ name, material: { ...mat, preset: "saved:" + name.trim() }, palette: withColours ? project.palette : null }) });
+    const j = await res.json();
+    if (!res.ok) { alert(j.error); return; }
+    state.presets = j;
+    project.material.preset = "saved:" + name.trim();
+    renderMaterial();
+    persist();
+  };
+  $("presets").append(save);
+  $("zoneTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.zone === state.zoneTab));
+  renderZoneControls();
+  const g = $("materialGlobal");
+  g.replaceChildren();
+  const mat = project.material;
+  slider(g, "Stitch size", mat.scale ?? 1, 0.7, 2.5, 0.05, (v) => editMaterial((m) => { m.scale = v; }), (v) => v.toFixed(2) + "×");
+  slider(g, "Tile size", mat.tileCm ?? 30, 5, 200, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
+  g.append(el("p", { className: "hint", textContent: "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them." }));
+  renderWear();
+  renderBrush();
+  markPresets();
+}
+
+// ---- Stitch direction brush ------------------------------------------------------
+
+function renderBrush() {
+  const host = $("brushControls");
+  host.replaceChildren();
+  const n = project.material.strokes?.length || 0;
+  const clear = el("button", { className: "ghost small", textContent: "Clear", disabled: !n });
+  clear.onclick = () => mutate(() => { project.material.strokes = []; }, true);
+  host.append(el("div", { className: "row" }, el("h2", { textContent: "Stitch direction" }), clear));
+  const t = el("div", { className: "toggles" });
+  const input = el("input", { type: "checkbox", checked: state.brush });
+  input.onchange = () => { state.brush = input.checked; if (state.brush && state.mode !== "lit") setMode("lit"); else paintView(); };
+  t.append(el("label", { className: "check" }, input, " Paint direction in the Lit view"));
+  host.append(t);
+  slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
+  host.append(el("p", { className: "hint", textContent: n
+    ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold.`
+    : "Drag along the way the threads should run. Works on satin, crewel wool and couched gold." }));
+}
+
+function drawBrush() {
+  const ov = $("brushLayer"), gl = $("gl");
+  const show = state.brush && state.mode === "lit" && !gl.hidden;
+  ov.hidden = !show;
+  state.viewer && (state.viewer.view.brush = show);
+  if (!show) return;
+  Object.assign(ov.style, { left: gl.offsetLeft + "px", top: gl.offsetTop + "px", width: gl.style.width, height: gl.style.height });
+  if (ov.width !== gl.width) { ov.width = gl.width; ov.height = gl.height; }
+  const x = ov.getContext("2d"), tile = ov.width / state.repeat;
+  x.clearRect(0, 0, ov.width, ov.height);
+  x.lineCap = x.lineJoin = "round";
+  for (const st of project.material.strokes || []) {
+    for (let j = -1; j <= state.repeat; j++) for (let i = -1; i <= state.repeat; i++) {
+      x.beginPath();
+      for (let k = 0; k < st.p.length; k += 2) {
+        const px = (st.p[k] % 1 + i) * tile, py = (st.p[k + 1] % 1 + j) * tile;
+        const jump = k && (Math.abs(st.p[k] % 1 - st.p[k - 2] % 1) > 0.5 || Math.abs(st.p[k + 1] % 1 - st.p[k - 1] % 1) > 0.5);
+        k && !jump ? x.lineTo(px, py) : x.moveTo(px, py);
+      }
+      x.strokeStyle = "rgba(217,164,65,0.22)"; x.lineWidth = st.r * 2 * tile; x.stroke();
+      x.strokeStyle = "rgba(255,214,120,0.9)"; x.lineWidth = Math.max(1.5, tile * 0.004); x.stroke();
+    }
+  }
+}
+
+function wireBrush() {
+  const ov = $("brushLayer");
+  let cur = null;
+  const uv = (e) => {
+    const r = $("gl").getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * state.repeat, ((e.clientY - r.top) / r.height) * state.repeat];
+  };
+  ov.onpointerdown = (e) => {
+    ov.setPointerCapture(e.pointerId);
+    pushHistory();
+    const [u, v] = uv(e);
+    cur = { p: [u, v], r: state.brushSize };
+    project.material.strokes = [...(project.material.strokes || []), cur];
+  };
+  ov.onpointermove = (e) => {
+    if (!cur) return;
+    const [u, v] = uv(e), p = cur.p;
+    if (Math.hypot(u - p[p.length - 2], v - p[p.length - 1]) < 0.008) return;
+    p.push(u, v);
+    drawBrush();
+  };
+  ov.onpointerup = ov.onpointercancel = () => {
+    if (!cur) return;
+    // Keep tile coordinates small; the bake wraps them.
+    const ox = Math.floor(cur.p[0]), oy = Math.floor(cur.p[1]);
+    for (let k = 0; k < cur.p.length; k += 2) { cur.p[k] = +(cur.p[k] - ox).toFixed(4); cur.p[k + 1] = +(cur.p[k + 1] - oy).toFixed(4); }
+    if (cur.p.length < 4) project.material.strokes.pop();
+    cur = null;
+    persist();
+    renderBrush();
+    schedule();
+  };
+}
+
+const WEAR = [["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
+function renderWear() {
+  const host = $("wearControls");
+  host.replaceChildren();
+  const w = project.material.wear || {};
+  const again = el("button", { className: "ghost small", textContent: "New pattern", title: "Same amounts, different placement" });
+  again.onclick = () => mutate(() => { project.material.wear = { ...w, seed: ((w.seed ?? 1) % 997) + 1 }; });
+  host.append(el("div", { className: "row" }, el("h2", { textContent: "Wear" }), again));
+  const hasMetal = ["ink", "f1", "f2"].some((k) => ["couched", "wire"].includes(project.material[k].type)) || project.material.ground.type === "metal";
+  for (const [key, label] of WEAR) {
+    if (key === "tarnish" && !hasMetal) continue;
+    slider(host, label, w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
+      (v) => Math.round(v * 100) + "%");
+  }
+}
+
+function renderZoneControls() {
+  const host = $("zoneControls");
+  host.replaceChildren();
+  const key = state.zoneTab, z = project.material[key];
+  const restructure = (fn) => { mutate(() => editMaterial(fn)); renderZoneControls(); };
+  if (key === "ground") {
+    pickList(host, "Cloth", GROUND_TYPES, z.type, (v) => restructure((m) => { m.ground.type = v; }));
+    if (z.type === "glaze")
+      slider(host, "Tiles", z.tiles ?? 2, 1, 6, 1, (v) => editMaterial((m) => { m.ground.tiles = v; }), (v) => `${v} × ${v}`);
+    const densityLabel = { pile: "Tufts", mosaic: "Tesserae", leather: "Grain", wood: "Rings", tulle: "Mesh", bars: "Mesh" }[z.type];
+    if (densityLabel)
+      slider(host, densityLabel, z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
+    if (["linen", "twill", "tweed"].includes(z.type))
+      slider(host, "Threads", z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
+    if (!["smooth", "enamel", "glaze", "metal"].includes(z.type))
+      slider(host, z.type === "mosaic" ? "Grout" : "Depth", z.puff ?? 0.5, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.puff = v; }), (v) => Math.round(v * 100) + "%");
+    if (["linen", "twill", "aida", "wood", "metal", "tulle", "bars"].includes(z.type))
+      slider(host, z.type === "wood" ? "Varnish" : z.type === "metal" ? "Polish" : "Sheen", z.sheen ?? 0.1, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.sheen = v; }), (v) => Math.round(v * 100) + "%");
+    return;
+  }
+  pickList(host, "Stitch", ZONE_TYPES, z.type, (v) => restructure((m) => { m[key].type = v; }));
+  const pct = (v) => Math.round(v * 100) + "%";
+  const puffLabel = z.type === "raised" ? "Depth" : z.type === "felt" ? "Thickness" : "Padding";
+  for (const c of ZONE_CONTROLS[z.type] || []) {
+    if (c === "angle") slider(host, "Angle", z.angle ?? 45, -90, 90, 5, (v) => editMaterial((m) => { m[key].angle = v; }), (v) => v + "°");
+    if (c === "density") slider(host, "Density", z.density ?? 1, 0.6, 1.6, 0.05, (v) => editMaterial((m) => { m[key].density = v; }), (v) => v.toFixed(2) + "×");
+    if (c === "puff") slider(host, puffLabel, z.puff ?? 0.6, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].puff = v; }), pct);
+    if (c === "sheen") slider(host, "Sheen", z.sheen ?? 0.7, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].sheen = v; }), pct);
+  }
+  if (z.type === "print" || z.type === "none")
+    host.append(el("p", { className: "hint", textContent: z.type === "print" ? "Dyed into the ground cloth, so it takes the ground's weave." : "This zone shows the ground cloth instead." }));
+}
+
+// Rebuilding 2,715 cards on every click is what made clicks slow; normally only the
+// highlight needs to move. The full list is rebuilt when the filter or catalogue changes.
+function markLibrary() {
+  const lib = $("library");
+  if (!lib.firstChild) { renderLibrary(); return; }
+  const active = project.layers[state.activeLayer]?.id;
+  lib.querySelector(".card.on")?.classList.remove("on");
+  if (active) lib.querySelector(`.card[data-id="${CSS.escape(active)}"]`)?.classList.add("on");
+}
+
+function renderPanels() {
+  markLibrary();
+  renderLayouts();
+  renderLayers();
+  renderColour();
+  renderMaterial();
+  renderRelief();
+  $("name").value = project.name;
+  $("engine").value = project.normalFormat;
+}
+
+// ---- Generators -------------------------------------------------------------------
+
+function harmony(hue = Math.random() * Math.PI * 2) {
+  const scheme = Math.floor(Math.random() * 3);
+  const offset = [Math.PI, (2 * Math.PI) / 3, 0.5][scheme];
+  const light = Math.random() < 0.5;
+  const ground = oklchToHex(light ? 0.82 : 0.32, 0.08, hue);
+  const ink = oklchToHex(light ? 0.24 : 0.84, 0.07, hue + offset);
+  const a = oklchToHex(light ? 0.62 : 0.5, 0.13, hue + offset);
+  const b = oklchToHex(light ? 0.5 : 0.62, 0.11, hue - offset * 0.6);
+  return [ground, ink, a, b];
+}
+
+async function randomize() {
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const list = approved();
+  const stamps = list.filter((c) => c.kind === "stamp");
+  const cells = list.filter((c) => c.kind === "cell");
+  const bands = list.filter((c) => c.kind === "band");
+  const style = Math.random();
+  const keys = Object.keys(LAYOUTS);
+  const layout = pick(keys);
+  const L = LAYOUTS[layout];
+  const layers = [];
+  const addStamp = async (scale, x, y) => {
+    const c = pick(stamps);
+    await loadMotif(c.id);
+    layers.push({ id: c.id, ...DEFAULTS.stamp, x, y, scale, rot: 0 });
+  };
+  if (style < 0.25 && cells.length) {
+    const c = pick(cells);
+    await loadMotif(c.id);
+    layers.push({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(Math.random() * 5) });
+  } else if (style < 0.45 && bands.length) {
+    const c = pick(bands);
+    await loadMotif(c.id);
+    layers.push({ id: c.id, ...DEFAULTS.band, n: 3 + Math.floor(Math.random() * 5), rows: 1 + Math.floor(Math.random() * 3) });
+    if (stamps.length) await addStamp(L.scale * 0.5, L.pos[0], L.pos[1]);
+  } else if (stamps.length) {
+    await addStamp(L.scale, L.pos[0], L.pos[1]);
+  }
+  if (!layers.length) return;
+  mutate(() => {
+    project.layout = layout;
+    project.density = 1 + Math.floor(Math.random() * 4);
+    project.layers = layers;
+    project.palette = Math.random() < 0.65 ? PALETTES[Math.floor(Math.random() * PALETTES.length)].slice(1) : harmony();
+    state.activeLayer = 0;
+  }, true);
+}
+
+// ---- Export -----------------------------------------------------------------------
+
+function blobOf(canvas) { return new Promise((res) => canvas.toBlob(res, "image/png")); }
+
+function canvasOf(px, n) {
+  const c = newCanvas(n, n);
+  c.getContext("2d").putImageData(new ImageData(px, n, n), 0, 0);
+  return c;
+}
+
+// A strip is the tile laid end to end. The tile repeats sideways, so the strip does too,
+// and every map in the set lines up pixel for pixel.
+function stripOf(c, A) {
+  if (A === 1) return c;
+  const s = newCanvas(c.width * A, c.height), x = s.getContext("2d");
+  for (let i = 0; i < A; i++) x.drawImage(c, i * c.width, 0);
+  return s;
+}
+
+async function exportMaterial(folder, size, status, A = 1) {
+  const mat = materialOf(project);
+  status.textContent = `Baking ${MATERIAL_PRESETS[mat.preset]?.label ?? "custom"} material at ${size}…`;
+  const out = await runBake(bake.worker, size, true);
+  if (project.normalFormat === "opengl") for (let i = 1; i < out.nrm.length; i += 4) out.nrm[i] = 255 - out.nrm[i];
+  const maps = [["BaseColor", out.alb], ["Normal", out.nrm], ["Height", out.height], ["Roughness", out.rough], ["AO", out.ao], ["ORM", out.orm]];
+  if (out.metal) maps.push(["Metallic", out.metal]);
+  if (out.opacity) maps.push(["Opacity", out.opacity]);
+  if (out.wear) maps.push(["Wear", out.wear]);
+  if (out.variation) maps.push(["Variation", out.variation]);
+  maps.push(["ColorMask", out.colormask || null]);
+  if (out.shade) maps.push(["Shade", out.shade]);
+  for (const [suffix, px] of maps) {
+    status.textContent = `Writing ${suffix}…`;
+    const c = stripOf(px ? canvasOf(px, size) : renderTile(size, "mask", project, state.motifs), A);
+    const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${suffix}.png`, { method: "POST", body: await blobOf(c) });
+    if (!res.ok) throw new Error(`The server refused ${suffix}.`);
+  }
+  const geo = project.patch?.on ? { ok: true } : seamReport(project, state.motifs, Math.min(size, 2048));
+  const problems = [];
+  if (!geo.ok) problems.push(`pattern seam check failed (${(geo.bad * 100).toFixed(2)}% of edge pixels differ)`);
+  if (out.seam > 3 && !project.patch?.on) problems.push(`material edges change ${out.seam.toFixed(1)}× faster than the interior`);
+  const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1`, ms: out.ms, materialSeamRatio: +out.seam.toFixed(3), counts: out.counts,
+    orm: "R = ambient occlusion, G = roughness, B = metallic", wear: "R = dirt, G = fade, B = fraying and pilling",
+    recolour: "flat = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B; if not cut out, flat = mix(grout, flat, ColorMask.A); colour = flat * Shade * 2",
+    grout: [0.64, 0.62, 0.58], cut: !!out.cut, palette: project.palette,
+    variation: "Tile at a different scale from the texture (for example 0.23x) and multiply into colour or roughness", normal: project.normalFormat } };
+  await fetch(`/api/export?folder=${folder}&file=${folder}_project.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
+  return { count: maps.length, problems, ms: out.ms };
+}
+
+const safeName = (s) => String(s || "tile").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) || "tile";
+
+function exportShape() {
+  const A = +$("shape").value, size = +$("size").value / A; // size is the tile, and the strip's height
+  if (A === 1 && size > 4096) throw new Error("8192 is for strips. Pick a strip shape, or a smaller size for a square tile.");
+  return { A, size };
+}
+
+async function exportSet() {
+  const btn = $("export"), status = $("exportStatus");
+  btn.disabled = true;
+  try {
+    const { A, size } = exportShape();
+    status.textContent = await exportOne(safeName(project.name), size, A, status);
+  } catch (e) {
+    status.textContent = "Export failed: " + e.message.split("\n")[0];
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function exportOne(folder, size, A, status) {
+  if (materialOf(project).preset !== "flat") {
+    const r = await exportMaterial(folder, size, status, A);
+    return (r.problems.length ? "Warning: " + r.problems.join("; ") + ". " : "")
+      + `Saved ${r.count} maps (${size * A} × ${size}) to exports/${folder}/ (material baked in ${(r.ms / 1000).toFixed(1)} s).`;
+  }
+  {
+    const maps = [["BaseColor", "color"], ["ColorMask", "mask"], ["Height", "height"], ["Normal", "normal"]];
+    let failure = null;
+    for (const [suffix, mode] of maps) {
+      status.textContent = `Rendering ${suffix} at ${size}…`;
+      await new Promise((r) => setTimeout(r, 20));
+      const c = stripOf(renderTile(size, mode, project, state.motifs), A);
+      if (mode === "color" && !project.patch?.on) {
+        const s = seamReport(project, state.motifs, Math.min(size, 2048));
+        if (!s.ok) failure = `Seam check failed: ${(s.bad * 100).toFixed(2)}% of edge pixels differ.`;
+      }
+      const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${suffix}.png`, { method: "POST", body: await blobOf(c) });
+      if (!res.ok) throw new Error(`The server refused ${suffix}.`);
+    }
+    let count = 4;
+    if (project.trim?.on || project.patch?.on) {
+      // Opacity from the strip's alpha, for engines that want it as its own map.
+      const m = renderTile(size, "mask", project, state.motifs), d = m.getContext("2d").getImageData(0, 0, size, size);
+      for (let i = 0; i < d.data.length; i += 4) { const a = d.data[i + 3]; d.data[i] = d.data[i + 1] = d.data[i + 2] = a; d.data[i + 3] = 255; }
+      const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_Opacity.png`, { method: "POST", body: await blobOf(stripOf(canvasOf(d.data, size), A)) });
+      if (!res.ok) throw new Error("The server refused Opacity.");
+      count++;
+    }
+    const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1` } };
+    await fetch(`/api/export?folder=${folder}&file=${folder}_project.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
+    return (failure ? failure + " " : "") + `Saved ${count} maps (${size * A} × ${size}) to exports/${folder}/`;
+  }
+}
+
+// ---- Batch export -----------------------------------------------------------------
+
+function renderBatch() {
+  const host = $("batchBody");
+  host.replaceChildren(el("p", { className: "hint", textContent: "Every ticked material in every ticked colourway, each to its own folder. Uses the shape and size above." }));
+  const mats = el("div", { className: "checks" }), pals = el("div", { className: "checks" });
+  const cur = materialOf(project).preset;
+  const matKeys = [...Object.keys(MATERIAL_PRESETS).map((k) => [k, MATERIAL_PRESETS[k].label]), ...state.presets.map((p) => ["saved:" + p.name, p.name])];
+  for (const [k, label] of matKeys) mats.append(el("label", {}, el("input", { type: "checkbox", value: k, checked: k === cur }), label));
+  pals.append(el("label", {}, el("input", { type: "checkbox", value: "current", checked: true }), "Current colours"));
+  PALETTES.forEach(([n], i) => pals.append(el("label", {}, el("input", { type: "checkbox", value: String(i) }), n)));
+  const go = el("button", { className: "ghost wide", textContent: "Export batch" }), out = el("p", { className: "hint", role: "status" });
+  go.onclick = () => runBatch(mats, pals, go, out);
+  host.append(el("h2", { textContent: "Materials" }), mats, el("h2", { textContent: "Colourways" }), pals, go, out);
+}
+
+async function runBatch(mats, pals, go, out) {
+  const mk = [...mats.querySelectorAll("input:checked")].map((i) => i.value);
+  const pk = [...pals.querySelectorAll("input:checked")].map((i) => i.value);
+  if (!mk.length || !pk.length) { out.textContent = "Tick at least one material and one colourway."; return; }
+  const base = project, total = mk.length * pk.length;
+  let done = 0;
+  go.disabled = true;
+  try {
+    const { A, size } = exportShape();
+    for (const m of mk) for (const pv of pk) {
+      const pj = JSON.parse(JSON.stringify(base));
+      const saved = m.startsWith("saved:") ? state.presets.find((p) => "saved:" + p.name === m) : null;
+      const keep = materialOf(base);
+      pj.material = saved ? JSON.parse(JSON.stringify(saved.material))
+        : { ...presetMaterial(m), scale: keep.scale ?? 1, tileCm: keep.tileCm ?? 30, wear: keep.wear, strokes: keep.strokes };
+      const palName = pv === "current" ? "Current" : PALETTES[+pv][0];
+      pj.palette = pv === "current" ? (saved?.palette ? [...saved.palette] : [...base.palette]) : PALETTES[+pv].slice(1);
+      const folder = safeName(`${base.name}_${saved ? saved.name : MATERIAL_PRESETS[m].label}_${palName}`);
+      project = pj;
+      out.textContent = `Exporting ${done + 1} of ${total}: ${folder}…`;
+      await exportOne(folder, size, A, out);
+      done++;
+    }
+    out.textContent = `Exported ${done} sets to exports/, one folder each.`;
+  } catch (e) {
+    out.textContent = `Stopped after ${done} of ${total}: ${e.message.split("\n")[0]}`;
+  } finally {
+    project = base;
+    go.disabled = false;
+  }
+}
+
+// ---- Trim sheet -------------------------------------------------------------------
+// Several trims stacked in one square texture. Each row is a strip that tiles sideways;
+// rows are power-of-two heights so every strip is a whole number of tile repeats.
+
+function saveSheet() { try { localStorage.setItem("motifloom.sheet", JSON.stringify(state.sheet)); } catch { /* preference only */ } }
+
+function renderSheet() {
+  const host = $("sheetBody");
+  host.replaceChildren(el("p", { className: "hint", textContent: "Add trims one at a time. Each becomes a row that tiles sideways. 2, 4 or 8 rows fit a square texture; unused rows stay empty." }));
+  state.sheet.forEach((r, i) => {
+    const x = el("button", { className: "icon", textContent: "✕", title: "Remove row" });
+    x.onclick = () => { state.sheet.splice(i, 1); saveSheet(); renderSheet(); };
+    host.append(el("div", { className: "sheetrow" }, el("span", { textContent: String(i + 1) }), el("span", { textContent: r.label }), x));
+  });
+  const add = el("button", { className: "ghost small", textContent: "Add current as a row", disabled: state.sheet.length >= 8 });
+  add.onclick = () => {
+    const label = `${project.name} · ${MATERIAL_PRESETS[materialOf(project).preset]?.label ?? "custom"}`;
+    state.sheet.push({ label, project: JSON.parse(JSON.stringify(project)) });
+    saveSheet();
+    renderSheet();
+  };
+  const nameId = "sheetName";
+  const name = el("input", { id: nameId, value: state.sheetName || "TrimSheet", maxLength: 60 });
+  name.onchange = () => { state.sheetName = name.value; };
+  const go = el("button", { className: "ghost wide", textContent: "Export sheet", disabled: !state.sheet.length }), out = el("p", { className: "hint", role: "status" });
+  go.onclick = () => exportSheet(go, out, name.value);
+  host.append(el("div", { className: "row wrap" }, add), el("div", { className: "field" }, el("label", { htmlFor: nameId, textContent: "Sheet name" }), name), go, out);
+}
+
+async function exportSheet(go, out, sheetName) {
+  const rows = state.sheet;
+  const S = Math.min(+$("size").value, 4096);
+  const slots = rows.length <= 2 ? 2 : rows.length <= 4 ? 4 : 8, h = S / slots;
+  const folder = safeName(sheetName);
+  go.disabled = true;
+  try {
+    const names = ["BaseColor", "Normal", "Height", "Roughness", "AO", "ORM", "Metallic", "Opacity", "ColorMask", "Shade"];
+    const sheets = Object.fromEntries(names.map((k) => { const c = newCanvas(S, S); return [k, c]; }));
+    let metal = false;
+    const layout = [];
+    for (let r = 0; r < rows.length; r++) {
+      const pj = rows[r].project;
+      out.textContent = `Baking row ${r + 1} of ${rows.length}…`;
+      await Promise.all(pj.layers.map((l) => loadMotif(l.id)));
+      const o = await runBake(bake.worker, h, true, pj);
+      if (project.normalFormat === "opengl") for (let i = 1; i < o.nrm.length; i += 4) o.nrm[i] = 255 - o.nrm[i];
+      const opaque = (px) => { const g = new Uint8ClampedArray(px.length); for (let i = 0; i < px.length; i += 4) { g[i] = g[i + 1] = g[i + 2] = px[i + 3]; g[i + 3] = 255; } return g; };
+      const black = new Uint8ClampedArray(h * h * 4); for (let i = 3; i < black.length; i += 4) black[i] = 255;
+      if (o.metal) metal = true;
+      const px = { BaseColor: o.alb, Normal: o.nrm, Height: o.height, Roughness: o.rough, AO: o.ao, ORM: o.orm,
+        Metallic: o.metal || black, Opacity: o.opacity || opaque(o.alb), ColorMask: o.colormask, Shade: o.shade };
+      for (const k of names) {
+        const tile = canvasOf(px[k], h);
+        sheets[k].getContext("2d").drawImage(stripOf(tile, slots), 0, r * h);
+      }
+      layout.push({ row: r, label: rows[r].label, y: r * h, height: h, v0: r / slots, v1: (r + 1) / slots });
+    }
+    for (const k of names) {
+      if (k === "Metallic" && !metal) continue;
+      out.textContent = `Writing ${k}…`;
+      const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${k}.png`, { method: "POST", body: await blobOf(sheets[k]) });
+      if (!res.ok) throw new Error(`The server refused ${k}.`);
+    }
+    const meta = { size: S, rows: layout, slots, normal: project.normalFormat, note: "Each row tiles horizontally. v0 and v1 are the row's UV range, top down." };
+    await fetch(`/api/export?folder=${folder}&file=${folder}_sheet.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
+    out.textContent = `Saved a ${S} × ${S} sheet with ${rows.length} of ${slots} rows to exports/${folder}/.`;
+  } catch (e) {
+    out.textContent = "Sheet export failed: " + e.message.split("\n")[0];
+  } finally {
+    go.disabled = false;
+  }
+}
+
+// ---- Canvas drag ------------------------------------------------------------------
+
+function wireDrag() {
+  const cv = $("view");
+  let last = null;
+  cv.onpointerdown = (e) => {
+    const l = project.layers[state.activeLayer];
+    if (!l) return;
+    cv.setPointerCapture(e.pointerId);
+    cv.classList.add("drag");
+    last = [e.clientX, e.clientY];
+    pushHistory();
+  };
+  cv.onpointermove = (e) => {
+    if (!last) return;
+    const l = project.layers[state.activeLayer];
+    const m = state.motifs.get(l.id);
+    const tilePx = cv.clientWidth / state.repeat;
+    const dx = (e.clientX - last[0]) / tilePx, dy = (e.clientY - last[1]) / tilePx;
+    last = [e.clientX, e.clientY];
+    const wrap = (v) => ((v % 1) + 1) % 1;
+    if (m.kind === "stamp") {
+      const { nx, ny } = layoutInfo(project.layout, project.density);
+      l.x = wrap(l.x + dx * nx);
+      l.y = wrap(l.y + dy * ny);
+    } else {
+      l.x = wrap(l.x + (m.kind === "band" ? dx * l.n : dx * l.n));
+      if (m.kind === "band") l.y = wrap(l.y + dy * l.rows);
+      else l.y = wrap(l.y + dy * Math.max(1, Math.round(l.n / (m.h / 1000))));
+    }
+    schedule();
+  };
+  const end = () => {
+    if (last) { last = null; cv.classList.remove("drag"); renderLayerControls(); persist(); }
+  };
+  cv.onpointerup = end;
+  cv.onpointercancel = end;
+}
+
+// ---- Review -----------------------------------------------------------------------
+
+const PAGE = 96;
+function reviewItems() {
+  const s = $("rStatus").value, k = $("rKind").value, f = $("rFamily").value, sens = $("rSensitive").checked;
+  return state.catalog.filter((c) => {
+    if (c.kind === "cell") return false;
+    if (c.flags.includes("sensitive") && !sens) return false;
+    const st = state.review[c.id]?.status || "pending";
+    return (!s || st === s) && (!k || c.kind === k) && (!f || c.family === f);
+  });
+}
+
+function renderReview() {
+  const items = reviewItems();
+  const pages = Math.max(1, Math.ceil(items.length / PAGE));
+  state.rPage = Math.min(state.rPage, pages - 1);
+  const slice = items.slice(state.rPage * PAGE, (state.rPage + 1) * PAGE);
+  $("rInfo").textContent = `${items.length} motifs · page ${state.rPage + 1} of ${pages}`;
+  $("rPrev").disabled = state.rPage === 0;
+  $("rNext").disabled = state.rPage >= pages - 1;
+  $("rGrid").replaceChildren(...slice.map((c) => {
+    const st = state.review[c.id]?.status || "pending";
+    const card = el("article", { className: "rcard " + st, tabIndex: 0 });
+    card.dataset.id = c.id;
+    const img = el("div", { className: "rimg" },
+      el("img", { src: `/data/svg/${c.id}.svg`, alt: "Traced motif", loading: "lazy" }),
+      el("img", { className: "scan", src: `/data/crops/${c.id}.jpg`, alt: "Original scan", loading: "lazy" }));
+    const flag = c.flags.filter((f) => f !== "figurative");
+    const meta = el("div", { className: "rmeta" }, `p.${c.page} · ${c.kind} · `, el("span", { textContent: c.family }));
+    if (flag.length) meta.prepend(el("span", { className: "flag", textContent: flag.join(" ") + " · " }));
+    const a = el("button", { className: "ghost", textContent: st === "approved" ? "Approved" : "Approve" });
+    const r = el("button", { className: "ghost", textContent: st === "rejected" ? "Rejected" : "Reject" });
+    a.onclick = () => setStatus(c.id, st === "approved" ? "pending" : "approved");
+    r.onclick = () => setStatus(c.id, st === "rejected" ? "pending" : "rejected");
+    card.append(img, meta, el("div", { className: "ract" }, a, r));
+    return card;
+  }));
+  updatePending();
+}
+
+function updatePending() {
+  const n = state.catalog.filter((c) => c.kind !== "cell" && !c.flags.includes("sensitive") && !state.review[c.id]?.status).length;
+  $("pendingCount").textContent = n ? n.toLocaleString() : "";
+}
+
+async function setStatus(id, status) {
+  await fetch("/api/review", { method: "POST", body: JSON.stringify({ ids: [id], status }) });
+  if (status === "pending") delete state.review[id];
+  else state.review[id] = { ...state.review[id], status };
+  renderReview();
+}
+
+// ---- Boot -------------------------------------------------------------------------
+
+const VIEW_CLASS = { studio: "studio", review: "review" };
+function setView(v) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === v));
+  $("studio").hidden = v !== "studio";
+  $("review").hidden = v !== "review";
+  if (v === "review") renderReview();
+  else { renderLibrary(); requestAnimationFrame(paintView); }
+}
+
+function segmented(id, attr, apply) {
+  const host = $(id);
+  host.querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      host.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      apply(b.dataset[attr]);
+    };
+  });
+}
+
+function defaultProject() {
+  const L = LAYOUTS.hexgrid;
+  return {
+    name: "Rosette_Hex", layout: "hexgrid", density: 2, palette: PALETTES[1].slice(1), normalStrength: 1, normalFormat: "directx",
+    layers: [{ id: "p0045_009", ...DEFAULTS.stamp, x: L.pos[0], y: L.pos[1], scale: L.scale }],
+  };
+}
+
+async function boot() {
+  const [cands, cells, review, user] = await Promise.all([
+    fetch("/data/candidates.json").then((r) => r.json()),
+    fetch("/data/cells.json").then((r) => r.json()),
+    fetch("/api/review").then((r) => r.json()),
+    fetch("/api/user").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetch("/api/presets").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((p) => { state.presets = p; }),
+  ]);
+  state.catalog = [...user, ...cells, ...cands];
+  state.review = review;
+  state.catalog.forEach((c) => state.byId.set(c.id, c));
+  const fams = [...new Set(cands.map((c) => c.family))];
+  fams.forEach((f) => $("rFamily").append(el("option", { value: f, textContent: f })));
+
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("motifloom.project")); } catch { /* start fresh */ }
+  project = saved?.layers?.every((l) => review[l.id]?.status === "approved") && LAYOUTS[saved.layout] ? saved : defaultProject();
+  await Promise.all(project.layers.map((l) => loadMotif(l.id)));
+
+  document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => setView(t.dataset.view); });
+  segmented("kindFilter", "kind", (k) => { state.filter.kind = k; renderLibrary(); });
+  try { state.viewer = createViewer($("gl")); } catch (e) { console.error(e); }
+  bake.worker = new Worker("./material-worker.js", { type: "module" });
+  if (!state.viewer) $("viewMode").querySelectorAll("[data-mode=lit],[data-mode='3d']").forEach((b) => { b.disabled = true; b.title = "WebGL is not available in this browser"; });
+  segmented("viewMode", "mode", (m) => setMode(m));
+  segmented("previewRepeat", "r", (r) => { state.repeat = +r; paintView(); });
+  segmented("shape3d", "shape", (s) => { state.viewer.view.shape = s; paintView(); });
+  segmented("backdrop", "bg", (b) => { state.viewer.view.backdrop = b; paintView(); });
+  segmented("zoneTabs", "zone", (z) => { state.zoneTab = z; renderZoneControls(); });
+  $("search").oninput = (e) => { state.filter.q = e.target.value; renderLibrary(); };
+  $("seams").onchange = (e) => { state.showSeams = e.target.checked; paintView(); };
+  $("undo").onclick = undo;
+  $("randomize").onclick = randomize;
+  $("export").onclick = exportSet;
+  const sizeHint = () => {
+    const A = +$("shape").value, w = +$("size").value, h = w / A;
+    $("sizeHint").textContent = A === 1 ? `Output ${w} × ${w} px.`
+      : `Output ${w} × ${h} px: the tile repeated ${A} times along the strip.` + (h < 512 ? " Low detail at this height; pick a larger size." : "");
+    if (A === 1 && w > 4096) $("sizeHint").textContent = "8192 is for strips only.";
+  };
+  $("shape").onchange = $("size").onchange = () => { sizeHint(); markPresets(); };
+  wireIconSize();
+  sizeHint();
+  $("name").onchange = (e) => mutate(() => { project.name = e.target.value.trim() || "tile"; });
+  $("engine").onchange = (e) => mutate(() => { project.normalFormat = e.target.value; });
+  $("harmony").onclick = () => mutate(() => { project.palette = harmony(); }, true);
+  $("shuffle").onclick = () => mutate(() => {
+    const p = project.palette, a = [p[2], p[3], p[0], p[1]];
+    project.palette = Math.random() < 0.5 ? a : [p[1], p[0], p[3], p[2]];
+  }, true);
+  $("paletteImage").onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => { mutate(() => { project.palette = extractPalette(img); }, true); URL.revokeObjectURL(img.src); };
+    img.src = URL.createObjectURL(f);
+    e.target.value = "";
+  };
+  $("addLayer").onclick = async () => {
+    const stamp = approved().find((c) => c.kind === "stamp");
+    if (!stamp) return;
+    await loadMotif(stamp.id);
+    const L = LAYOUTS[project.layout];
+    mutate(() => {
+      project.layers.push({ id: stamp.id, ...DEFAULTS.stamp, x: (L.pos[0] + 0.5) % 1, y: (L.pos[1] + 0.5) % 1, scale: L.scale * 0.45 });
+      state.activeLayer = project.layers.length - 1;
+    }, true);
+  };
+  ["rStatus", "rKind", "rFamily", "rSensitive"].forEach((id) => { $(id).onchange = () => { state.rPage = 0; renderReview(); }; });
+  $("rPrev").onclick = () => { state.rPage--; renderReview(); $("review").scrollTop = 0; };
+  $("rNext").onclick = () => { state.rPage++; renderReview(); $("review").scrollTop = 0; };
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+    if ($("review").hidden || e.target.matches("input,select")) return;
+    const card = document.querySelector(".rcard:hover");
+    if (!card) return;
+    if (e.key === "a") setStatus(card.dataset.id, "approved");
+    if (e.key === "r") setStatus(card.dataset.id, "rejected");
+  });
+  new ResizeObserver(() => { if (state.tile && !$("studio").hidden) paintView(); }).observe($("canvasWrap"));
+  wireDrag();
+  wireImport();
+  wireBrush();
+  try { state.sheet = JSON.parse(localStorage.getItem("motifloom.sheet")) || []; } catch { state.sheet = []; }
+  $("batchBox").ontoggle = () => { if ($("batchBox").open) renderBatch(); };
+  $("sheetBox").ontoggle = () => { if ($("sheetBox").open) renderSheet(); };
+  renderPanels();
+  updatePending();
+  schedule();
+  window.motifLoom = { project: () => project, state, renderTile, seamReport, setLayout, randomize, loadMotif, schedule, renderPanels,
+    setProject: (p) => { project = p; }, setMode, bake, runBake, exportSet, presetMaterial, draw };
+}
+
+function undo() {
+  const prev = state.history.pop();
+  if (!prev) return;
+  project = JSON.parse(prev);
+  state.activeLayer = Math.min(state.activeLayer, project.layers.length - 1);
+  Promise.all(project.layers.map((l) => loadMotif(l.id))).then(() => { renderPanels(); schedule(); persist(); });
+}
+
+boot().catch((e) => {
+  document.body.prepend(el("p", { textContent: "Motif Loom could not start: " + e.message + ". Launch it with serve.py." }));
+});

@@ -1,0 +1,173 @@
+# Motif Loom
+
+Seamless game textures from the plates of Flinders Petrie's *Decorative Patterns of the Ancient World*.
+Needs Python 3 with NumPy and Pillow. The app itself runs in any modern browser.
+
+## Run
+
+Double-click **MotifLoom.exe** (in the folder above `motif-loom`, also on the Desktop as "Motif Loom").
+It starts the Studio and opens http://127.0.0.1:8765 in your browser; launched again, it just opens the
+browser. Keep its window open while you work; close it to stop. It needs no Python install: the exe
+carries its own, and reads the app and your data from `motif-loom/` beside it, so keep the two together.
+
+To rebuild the exe after changing `serve.py`, `import_art.py` or `vectrace.py` (changes to `app/` need no
+rebuild): `..\.build\venv\Scripts\python.exe tools\build_exe.py`. **Start Motif Loom.bat** is a fallback
+that runs the exe, or plain Python if the exe is missing.
+
+Or from a terminal in `motif-loom`:
+
+```bash
+python -I serve.py
+```
+
+Only one copy runs at a time; a second one says so and exits. Exports land in `exports/<name>/`.
+
+## Rebuild the library
+
+```bash
+python -I build_library.py --scans "<folder of 39205_NNNN.jpg>"
+python -I cells.py
+```
+
+Re-running keeps the decisions stored in `data/review.json`. Candidate IDs depend on detection order,
+so if you change detection settings, re-check earlier approvals.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `build_library.py` | Removes paper, detects motifs, finds band repeats, measures symmetry |
+| `vectrace.py` | Field-to-vector contour tracing |
+| `cells.py` | Hand-rebuilt geometric repeats and the seed approval list |
+| `serve.py` | Local server, review storage, export writer |
+| `app/engine.js` | Layouts, periodic drawing, relief maps, seam test |
+| `app/app.js` | Studio and Review interface |
+| `app/material.js` | Material bake: stitches, cloth, lace, wear, recolour maps (runs in a worker) |
+| `app/viewer3d.js` | Lit and 3D preview |
+| `import_art.py` | Traces imported artwork |
+| `tools/` | Importers for Blender, Unreal, Substance Painter and Unity |
+
+## Export set
+
+| Map | Contents |
+|---|---|
+| `T_<name>_BaseColor.png` | Final colours |
+| `T_<name>_ColorMask.png` | R = ink, G = fill A, B = fill B, for tinting in a shader |
+| `T_<name>_Height.png` | 8-bit relief |
+| `T_<name>_Normal.png` | Tangent-space normal, DirectX or OpenGL |
+| `<name>_project.json` | The settings that made the tile |
+
+## Lace trims
+
+Pick a lace preset in Material: **Net lace** (Chantilly or Leavers style), **Guipure lace** or
+**Crochet lace**. The first time, this also switches on **Trim edge** in the Layout panel.
+
+- **Trim edge** cuts the tile into a border strip that tiles sideways. It has a heading band along the
+  top with ladder holes and a cord, and a Scallops, Points, Fans or Straight edge along the bottom.
+  Picots run along both edges. **Repeats** sets how many scallops fit across the tile.
+- The pattern's zones become the parts of the lace: Ink is the raised cord (cordonnet), Fill A and
+  Fill B are cloth-stitch areas, and Ground is the net. Choose Tulle net, Lace bars or Open for the ground.
+- Exports add `T_<name>_Opacity.png`, and BaseColor carries the same cut-out in its alpha. Use alpha
+  test (masked) in the engine. Holes in the net are real cut-outs.
+- For trim sheets, set **Shape** in Export to Strip 2:1, 4:1 or 8:1. **Size** is the long side, so
+  2048 at 4:1 gives 2048 x 512, and 8192 (strips only) gives up to 8192 x 1024. The strip is the
+  tile laid end to end, so it still tiles sideways and every map lines up.
+- In the Lit and 3D views, use **Dark** or **Light** to change the backdrop behind see-through lace.
+
+## Your own artwork
+
+Click **Import artwork** above the Library and choose a PNG, JPG or SVG.
+
+- **Motif**: a single design that the layout repeats (grid, half-drop, the 17 wallpaper groups and so on).
+- **Seamless tile**: the image is already one repeat. It is traced with wrapped edges so copies meet
+  exactly. If the drawing itself does not match across its edges, the import says so.
+- **Colours**: Detect finds up to three colours on a plain or transparent background. The darkest becomes
+  Ink and the others become Fill A and Fill B, so each can get its own stitch or material. Choose
+  "1, line art" for a pen drawing; enclosed areas then fill automatically, like the book motifs.
+- **Keep sharp corners** suits pixel art and hard geometric shapes. **Use its colours** copies the
+  artwork's colours into the palette.
+
+Imports are approved automatically and listed under **Mine**. Hover a card and click ✕ to remove one.
+Files live in `data/motifs`, `data/svg` and `data/crops` with a `u_` prefix, listed in `data/user.json`.
+
+## Materials
+
+The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
+(Embroidery, Cross-stitch, Goldwork, Appliqué, Brocade, Knitwear, Crewel wool, Net lace, Guipure lace,
+Crochet lace, Rug pile, Mosaic, Cloisonné, Metal inlay, Tooled leather, Carved wood, Glazed tile, Printed cloth,
+Carved stone, Flat), then
+change any zone under Ground, Ink, Fill A and Fill B: stitch type, angle, density, padding and
+sheen. Stitch size scales every stitch together. Tile size only sets the real-world readout
+(stitches per cm, Aida count) and is saved to the project file.
+
+The **Lit** and **3D** views show the material under a movable light. In 3D, drag to turn the
+model, Shift-drag to move the light and scroll to zoom. Silk and metal thread use an
+across-the-thread highlight, so they shine differently from paint.
+
+Stitch counts are whole repeats per tile and every blur wraps, so material maps tile exactly and
+look the same at 1024 and 4096. A 1K preview bake takes 0.2 to 0.8 s. While a slider moves, the
+preview bakes at half size, then once more at full size when you stop. A 2K export bake takes about 3 s.
+
+**Wear** adds dirt in the grooves, sun fade, fraying edges and broken stitches, pilling, tarnish on
+metal and broader colour variation. **New pattern** reshuffles where it falls.
+
+**Stitch direction**: tick "Paint direction", then drag on the Lit view along the way the threads should
+run. Satin, crewel wool and couched gold follow the strokes. **Clear** removes them.
+
+The Material buttons show baked swatches from `app/icons/`. After adding or changing a preset, refresh them with
+`node tools/make_material_icons.mjs` and then `python -I tools/make_material_icons.py`. Layout, patch and trim-edge
+icons are drawn live by the engine.
+
+**+ Save** stores the current material, and optionally its colours, as a team preset in
+`data/presets.json`. Share that file to share presets.
+
+With any preset other than Flat, Export writes:
+
+| Map | Contents |
+|---|---|
+| `T_<name>_BaseColor.png` | Thread and cloth colour |
+| `T_<name>_Normal.png` | DirectX or OpenGL, as chosen |
+| `T_<name>_Height.png` | Normalised height, for displacement or parallax |
+| `T_<name>_Roughness.png`, `_AO.png`, `_Metallic.png` | Metallic only when a zone is couched gold |
+| `T_<name>_ORM.png` | R = AO, G = roughness, B = metallic (Unreal packing) |
+| `T_<name>_ColorMask.png` | How much of each zone ends up in every pixel: R ink, G fill A, B fill B. A is grout (mosaic, tile) or opacity (lace) |
+| `T_<name>_Shade.png` | Brightness relative to the flat palette colour, halved (0.5 means unchanged) |
+| `T_<name>_Opacity.png` | Lace, trims and patches only |
+| `T_<name>_Wear.png` | R dirt, G fade, B fraying and pilling, when Wear is used |
+| `T_<name>_Variation.png` | Soft mask to tile at a different scale in the engine, when Variation is used |
+
+### Recolouring in the engine
+
+One export gives any colourway:
+
+    flat   = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B      (R, G, B from ColorMask)
+    flat   = mix(grout, flat, ColorMask.A)                     (not for cut-out materials)
+    colour = flat * Shade * 2                                  (display space; in linear: flat * (2*Shade)^2.2)
+
+Grout is (0.64, 0.62, 0.58). Checked against fresh bakes in a second palette: within 2 of 255 for every material.
+
+## Patches, batch export and trim sheets
+
+- **Patch or badge** (Layout panel) makes one decal with a merrowed border and a stitch line: Circle,
+  Oval, Shield, Square, Diamond or Hexagon. It does not tile and exports with Opacity.
+- **Batch export** (Export panel) writes every ticked material in every ticked colourway, one folder each.
+- **Trim sheet** (Export panel) stacks up to 8 trims in one square texture. Add each trim with
+  "Add current as a row". The sheet's JSON lists each row's UV range.
+
+## Game engines and DCC tools
+
+| Tool | File | Tested |
+|---|---|---|
+| Blender | `tools/blender_motifloom.py` | Yes, Blender 5.1 render: DirectX and OpenGL exports match exactly, recolour and lace cut-outs work |
+| Unreal Engine 5 | `tools/unreal_motifloom.py` | Yes, UE 5.6 headless: textures, both materials and the instance build correctly. Not viewed in a lit viewport |
+| Substance Painter | `tools/substance_painter_motifloom.py` | No, Painter was not running |
+| Unity (Built-in, URP) | `tools/unity/Editor/MotifLoomImporter.cs` | No, Unity is not installed |
+
+Each file explains how to run it. Unreal and Blender get a recolour material whose palette colours are
+parameters. Unity gets an editor tool that bakes a recoloured BaseColor.
+
+## Review rules
+
+Nothing appears in the Studio until approved. Pages 0088 and 0089 (swastika studies) are hidden from
+Review by default. The motif also occurs on other plates and in four-arm whirls, which detection
+cannot recognise, so approvals need a human eye.

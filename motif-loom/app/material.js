@@ -1,0 +1,1039 @@
+// Stitch, cloth and relief materials baked from a Motif Loom colour mask.
+//
+// Every frequency is a whole number of repeats per tile and every blur wraps, so the
+// maps tile exactly. All sizes are fractions of the tile, not pixels, so a 1024 preview
+// and a 4096 export show the same stitches.
+
+export const GROUND_TYPES = {
+  linen: "Linen", aida: "Aida (cross-stitch cloth)", twill: "Silk twill", knit: "Knit (stockinette)", tweed: "Wool tweed",
+  tulle: "Tulle net (lace)", bars: "Lace bars (guipure, crochet)", open: "Open (cut out)",
+  pile: "Rug pile", mosaic: "Mosaic tiles", glaze: "Glazed ceramic", enamel: "Enamel", metal: "Brushed metal",
+  leather: "Leather", wood: "Wood", felt: "Felt", stone: "Stone", smooth: "Smooth",
+};
+export const ZONE_TYPES = {
+  satin: "Satin stitch", wool: "Crewel wool", tatami: "Tatami fill", cross: "Cross-stitch", knit: "Knit colourwork",
+  couched: "Couched gold", lacecloth: "Lace cloth stitch", pile: "Rug pile", mosaic: "Mosaic tiles",
+  wire: "Metal wire or inlay", enamel: "Enamel", glaze: "Glaze", embossed: "Embossed", incised: "Incised (carved in)",
+  felt: "Felt appliqué", raised: "Raised relief", print: "Printed", none: "Leave bare",
+};
+// Which controls make sense for each zone type.
+export const ZONE_CONTROLS = {
+  pile: [], mosaic: [], wire: ["puff", "sheen"], enamel: ["puff"], glaze: ["puff"], embossed: ["puff"], incised: ["puff"],
+  satin: ["density", "puff", "sheen"], wool: ["density", "puff", "sheen"], knit: ["puff"], lacecloth: ["density", "puff", "sheen"], tatami: ["angle", "density", "puff", "sheen"], cross: ["puff", "sheen"],
+  couched: ["density", "puff", "sheen"], felt: ["puff"], raised: ["puff"], print: [], none: [],
+};
+
+const G = (type, o = {}) => ({ type, density: 1, puff: 0.5, sheen: 0.1, ...o });
+const Z = (type, o = {}) => ({ type, angle: 45, density: 1, puff: 0.6, sheen: 0.7, ...o });
+
+export const MATERIAL_PRESETS = {
+  flat: { label: "Flat", hint: "Plain colours with a soft relief. Exports the original four maps.",
+    ground: G("smooth"), ink: Z("raised", { puff: 0.7 }), f1: Z("raised", { puff: 0.35 }), f2: Z("raised", { puff: 0.25 }) },
+  embroidery: { label: "Embroidery", hint: "Satin-stitch lines and tatami fills on linen.",
+    ground: G("linen"), ink: Z("satin", { puff: 0.7 }), f1: Z("tatami", { angle: 45, sheen: 0.5 }), f2: Z("tatami", { angle: -45, sheen: 0.5 }) },
+  cross: { label: "Cross-stitch", hint: "Every zone as X stitches on Aida. Best for geometric patterns.",
+    ground: G("aida"), ink: Z("cross"), f1: Z("cross"), f2: Z("cross") },
+  goldwork: { label: "Goldwork", hint: "Couched metal thread outlines with silk fills on felt.",
+    ground: G("felt", { puff: 0.4 }), ink: Z("couched", { sheen: 0.9, puff: 0.7 }), f1: Z("satin", { puff: 0.5 }), f2: Z("tatami", { angle: 0, puff: 0.4 }) },
+  applique: { label: "Appliqué", hint: "Felt patches edged with satin stitch.",
+    ground: G("linen"), ink: Z("satin", { puff: 0.5, density: 1.2 }), f1: Z("felt", { puff: 0.6 }), f2: Z("felt", { puff: 0.4 }) },
+  brocade: { label: "Brocade", hint: "Pattern woven into silk as floating threads, almost flush.",
+    ground: G("twill", { puff: 0.35, sheen: 0.3 }), ink: Z("tatami", { angle: 0, density: 1.4, puff: 0.15, sheen: 0.9 }),
+    f1: Z("tatami", { angle: 90, density: 1.4, puff: 0.12, sheen: 0.55 }), f2: Z("tatami", { angle: 0, density: 1.4, puff: 0.1, sheen: 0.55 }) },
+  knit: { label: "Knitwear", hint: "Fair Isle colourwork: each knit stitch takes one colour. Best for geometric patterns.",
+    ground: G("knit", { puff: 0.6 }), ink: Z("knit", { puff: 0.6 }), f1: Z("knit", { puff: 0.6 }), f2: Z("knit", { puff: 0.6 }) },
+  crewel: { label: "Crewel wool", hint: "Thick, fuzzy wool embroidery on a wool tweed.",
+    ground: G("tweed", { puff: 0.5 }), ink: Z("wool", { puff: 0.8, sheen: 0.12 }), f1: Z("wool", { puff: 0.6, sheen: 0.1 }),
+    f2: Z("wool", { puff: 0.5, sheen: 0.1 }) },
+  netlace: { label: "Net lace", hint: "Chantilly-style lace: cloth-stitch motifs and a raised cord on a fine tulle net. Pairs with Trim edge.",
+    ground: G("tulle", { puff: 0.35, sheen: 0.2 }), ink: Z("satin", { puff: 0.55, density: 1.3, sheen: 0.35 }),
+    f1: Z("lacecloth", { puff: 0.35, sheen: 0.25 }), f2: Z("lacecloth", { density: 0.6, puff: 0.25, sheen: 0.2 }) },
+  guipure: { label: "Guipure lace", hint: "Heavy raised lace held together by thick bars, with no net. Pairs with Trim edge.",
+    ground: G("bars", { puff: 0.6, sheen: 0.3 }), ink: Z("satin", { puff: 0.9, sheen: 0.4 }),
+    f1: Z("satin", { puff: 0.7, sheen: 0.35 }), f2: Z("lacecloth", { density: 0.8, puff: 0.45, sheen: 0.25 }) },
+  crochet: { label: "Crochet lace", hint: "Chunky matte cotton crochet on an open chain mesh. Pairs with Trim edge.",
+    ground: G("bars", { density: 0.7, puff: 0.85, sheen: 0.04 }), ink: Z("wool", { puff: 0.8, sheen: 0.05, density: 0.9 }),
+    f1: Z("lacecloth", { density: 0.45, puff: 0.7, sheen: 0.05 }), f2: Z("none") },
+  rug: { label: "Rug pile", hint: "Cut-pile carpet: every tuft takes one colour of the pattern.",
+    ground: G("pile", { puff: 0.6 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  mosaic: { label: "Mosaic", hint: "Glass tesserae set in grout; each tile takes one colour of the pattern.",
+    ground: G("mosaic", { puff: 0.6 }), ink: Z("mosaic"), f1: Z("mosaic"), f2: Z("mosaic") },
+  cloisonne: { label: "Cloisonné", hint: "Gold wire cells filled with glossy enamel.",
+    ground: G("enamel"), ink: Z("wire", { puff: 0.5, sheen: 0.6 }), f1: Z("enamel", { puff: 0.5 }), f2: Z("enamel", { puff: 0.5 }) },
+  inlay: { label: "Metal inlay", hint: "Precious metal set flush into brushed steel. Use metal colours.",
+    ground: G("metal", { sheen: 0.5 }), ink: Z("wire", { puff: 0.06, sheen: 0.4 }), f1: Z("wire", { puff: 0.04, sheen: 0.3 }), f2: Z("wire", { puff: 0.03, sheen: 0.3 }) },
+  leather: { label: "Tooled leather", hint: "Cut lines, raised tooling and darkened edges on grained leather.",
+    ground: G("leather", { puff: 0.6 }), ink: Z("incised", { puff: 0.7 }), f1: Z("embossed", { puff: 0.6 }), f2: Z("embossed", { puff: 0.3 }) },
+  wood: { label: "Carved wood", hint: "Relief carving in wood grain. Use wood tones; each zone can take its own stain.",
+    ground: G("wood", { puff: 0.5, sheen: 0.3 }), ink: Z("incised", { puff: 0.8 }), f1: Z("embossed", { puff: 0.7 }), f2: Z("embossed", { puff: 0.4 }) },
+  glazetile: { label: "Glazed tile", hint: "Glossy glazed ceramic with raised tube-lining, crackle and grout between tiles.",
+    ground: G("glaze", { tiles: 2 }), ink: Z("raised", { puff: 0.45 }), f1: Z("glaze", { puff: 0.5 }), f2: Z("glaze", { puff: 0.5 }) },
+  printed: { label: "Printed cloth", hint: "Pattern dyed into linen, so the weave shows through.",
+    ground: G("linen", { puff: 0.6 }), ink: Z("print"), f1: Z("print"), f2: Z("print") },
+  stone: { label: "Carved stone", hint: "Raised relief cut from rough stone.",
+    ground: G("stone", { puff: 0.6 }), ink: Z("raised", { puff: 0.9 }), f1: Z("raised", { puff: 0.5 }), f2: Z("raised", { puff: 0.3 }) },
+};
+
+export function presetMaterial(key) {
+  const p = MATERIAL_PRESETS[key];
+  return { preset: key, scale: 1, tileCm: 30, ...JSON.parse(JSON.stringify({ ground: p.ground, ink: p.ink, f1: p.f1, f2: p.f2 })) };
+}
+
+export function materialOf(project) {
+  return project.material?.ground ? project.material : presetMaterial("flat");
+}
+
+// Repeats per tile for each structure, before the size controls are applied.
+const BASE = { satin: 220, wool: 105, tatami: 150, couched: 200, linen: 160, twill: 220, tweed: 96, cross: 84, knit: 56, tulle: 120, bars: 30, lacecloth: 170,
+  pile: 110, mosaic: 74, leather: 170, wood: 9 };
+// Stitch counts per tile. Base counts are for a 30 cm tile; a larger tile keeps the same stitch
+// size in the real world, so it gets proportionally more stitches across. Stitch size scales them.
+export const BASE_TILE_CM = 30;
+export function counts(mat) {
+  const s = (mat.scale ?? 1) * (BASE_TILE_CM / Math.max(1, mat.tileCm ?? BASE_TILE_CM));
+  const c = (base, d = 1) => Math.max(2, Math.round((base * d) / s));
+  const knit = c(BASE.knit);
+  // Knitted stitches are wider than they are tall: about 4 rows for every 3 stitches.
+  return { c, cross: c(BASE.cross), linen: c(BASE.linen, mat.ground.density), satin: c(BASE.satin), knit,
+    knitRows: Math.round(knit * 1.33) };
+}
+
+// ---- Helpers ---------------------------------------------------------------------
+
+const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const frac = (v) => v - Math.floor(v);
+
+function boxBlur(src, n, r) {
+  r = Math.min(r, (n >> 1) - 1);
+  const dst = new Float32Array(src.length), inv = 1 / (2 * r + 1);
+  for (let y = 0; y < n; y++) {
+    const row = y * n;
+    let sum = 0;
+    for (let i = -r; i <= r; i++) sum += src[row + ((i + n) % n)];
+    for (let x = 0; x < n; x++) {
+      dst[row + x] = sum * inv;
+      const a = x + r + 1, b = x - r;
+      sum += src[row + (a < n ? a : a - n)] - src[row + (b >= 0 ? b : b + n)];
+    }
+  }
+  // Vertical pass, walked row by row so memory is read in order.
+  const out = new Float32Array(src.length), col = new Float32Array(n);
+  for (let i = -r; i <= r; i++) { const row = ((i + n) % n) * n; for (let x = 0; x < n; x++) col[x] += dst[row + x]; }
+  for (let y = 0; y < n; y++) {
+    const row = y * n, a = y + r + 1, b = y - r;
+    const add = (a < n ? a : a - n) * n, sub = (b >= 0 ? b : b + n) * n;
+    for (let x = 0; x < n; x++) {
+      out[row + x] = col[x] * inv;
+      col[x] += dst[add + x] - dst[sub + x];
+    }
+  }
+  return out;
+}
+
+// Gaussian approximated by three box passes. sigma is a fraction of the tile.
+function blur(src, n, sigmaTile) {
+  const s = sigmaTile * n;
+  const r = Math.max(1, Math.round((-1 + Math.sqrt(1 + 4 * s * s)) / 2));
+  return boxBlur(boxBlur(boxBlur(src, n, r), n, r), n, r);
+}
+
+// Angle of the wrapped gradient of a blurred field (image coordinates, y down).
+function gradAngle(fields, n) {
+  const out = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    const up = ((y - 1 + n) % n) * n, dn = ((y + 1) % n) * n, row = y * n;
+    for (let x = 0; x < n; x++) {
+      const l = (x - 1 + n) % n, r = (x + 1) % n;
+      let gx = 0, gy = 0;
+      for (const f of fields) { gx += f[row + r] - f[row + l]; gy += f[dn + x] - f[up + x]; }
+      out[row + x] = Math.atan2(gy, gx);
+    }
+  }
+  return out;
+}
+
+function hash(x, y, seed) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed + 1, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return ((h >>> 0) / 4294967295) * 2 - 1;
+}
+
+// Periodic value noise with a whole number of lattice cells per tile.
+function valueNoise(n, cells, seed, out, amp) {
+  const lat = new Float32Array(cells * cells);
+  for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) lat[j * cells + i] = hash(i, j, seed);
+  for (let y = 0; y < n; y++) {
+    const fy = ((y + 0.5) / n) * cells, iy = Math.floor(fy), ty = fy - iy, sy = ty * ty * (3 - 2 * ty);
+    const r0 = (iy % cells) * cells, r1 = ((iy + 1) % cells) * cells;
+    for (let x = 0; x < n; x++) {
+      const fx = ((x + 0.5) / n) * cells, ix = Math.floor(fx), tx = fx - ix, sx = tx * tx * (3 - 2 * tx);
+      const c0 = ix % cells, c1 = (ix + 1) % cells;
+      const a = lat[r0 + c0] + (lat[r0 + c1] - lat[r0 + c0]) * sx;
+      const b = lat[r1 + c0] + (lat[r1 + c1] - lat[r1 + c0]) * sx;
+      out[y * n + x] += amp * (a + (b - a) * sy);
+    }
+  }
+}
+
+// The worker lives between bakes, so fields that depend only on settings are kept for the next
+// one. Only preview-sized maps are kept, to bound memory; results are treated as read-only.
+function lru(max) {
+  const map = new Map();
+  return (key, n, make) => {
+    if (n > 1024) return make();
+    if (map.has(key)) { const v = map.get(key); map.delete(key); map.set(key, v); return v; }
+    const v = make();
+    map.set(key, v);
+    if (map.size > max) map.delete(map.keys().next().value);
+    return v;
+  };
+}
+const noiseCache = lru(32), groundCache = lru(4), tableCache = new Map();
+
+function fbm(n, cells, octaves, seed) {
+  return noiseCache(`${n}:${cells}:${octaves}:${seed}`, n, () => fbmRaw(n, cells, octaves, seed));
+}
+
+function fbmRaw(n, cells, octaves, seed) {
+  const out = new Float32Array(n * n);
+  let amp = 1, total = 0;
+  for (let o = 0; o < octaves; o++) {
+    valueNoise(n, cells << o, seed + o * 17, out, amp);
+    total += amp;
+    amp *= 0.5;
+  }
+  let m = 0, v = 0;
+  for (let i = 0; i < out.length; i++) m += out[i];
+  m /= out.length;
+  for (let i = 0; i < out.length; i++) v += (out[i] - m) ** 2;
+  const sd = Math.sqrt(v / out.length) || 1;
+  for (let i = 0; i < out.length; i++) out[i] = (out[i] - m) / sd;
+  return out;
+}
+
+const ridge = (p) => Math.abs(Math.sin(Math.PI * p)) ** 0.55;
+const bar = (p) => clamp01(1 - Math.abs(p - Math.round(p)) / 0.09);
+
+function smoothAngle(theta, n, sigma, weight) {
+  const c = new Float32Array(theta.length), s2 = new Float32Array(theta.length);
+  for (let i = 0; i < theta.length; i++) { const w = 0.05 + weight[i]; c[i] = w * Math.cos(2 * theta[i]); s2[i] = w * Math.sin(2 * theta[i]); }
+  const bc = blur(c, n, sigma), bs = blur(s2, n, sigma), out = new Float32Array(theta.length);
+  for (let i = 0; i < theta.length; i++) out[i] = 0.5 * Math.atan2(bs[i], bc[i]);
+  return out;
+}
+
+// Painted stitch direction. Strokes are polylines in tile units (they may run past the tile
+// edge; pixels wrap). Each segment sets the thread direction within its brush radius.
+function brushField(strokes, n) {
+  const N = n * n, c2 = new Float32Array(N), s2 = new Float32Array(N), w = new Float32Array(N);
+  for (const st of strokes) {
+    const pts = st.p, r = Math.max(0.004, st.r ?? 0.04), rp = r * n;
+    for (let k = 0; k + 3 < pts.length; k += 2) {
+      const ax = pts[k] * n, ay = pts[k + 1] * n, bx = pts[k + 2] * n, by = pts[k + 3] * n;
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      if (L2 < 1e-6) continue;
+      const ang = Math.atan2(dy, dx), cc = Math.cos(2 * ang), ss = Math.sin(2 * ang);
+      const x0 = Math.floor(Math.min(ax, bx) - rp), x1 = Math.ceil(Math.max(ax, bx) + rp);
+      const y0 = Math.floor(Math.min(ay, by) - rp), y1 = Math.ceil(Math.max(ay, by) + rp);
+      for (let y = y0; y <= y1; y++) {
+        const row = (((y % n) + n) % n) * n;
+        for (let x = x0; x <= x1; x++) {
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+          const d = Math.sqrt((x - ax - t * dx) * (x - ax - t * dx) + (y - ay - t * dy) * (y - ay - t * dy));
+          if (d >= rp) continue;
+          const f = (1 - d / rp) ** 2, i = row + (((x % n) + n) % n);
+          if (f > w[i]) { w[i] = f; c2[i] = cc; s2[i] = ss; }
+        }
+      }
+    }
+  }
+  return { c2, s2, w };
+}
+
+function steer(theta, b, offset) {
+  const out = new Float32Array(theta.length);
+  for (let i = 0; i < theta.length; i++) {
+    const w = b.w[i];
+    if (w <= 0) { out[i] = theta[i]; continue; }
+    const t = Math.atan2(b.s2[i], b.c2[i]) / 2 + offset;
+    const c = (1 - w) * Math.cos(2 * theta[i]) + w * Math.cos(2 * t), s2 = (1 - w) * Math.sin(2 * theta[i]) + w * Math.sin(2 * t);
+    out[i] = 0.5 * Math.atan2(s2, c);
+  }
+  return out;
+}
+
+// Stripes that follow a direction field. Eight whole-number stripe vectors are blended
+// by how well each matches the local direction, which keeps the result periodic.
+const CANDIDATES = [[1, 0], [5, 1], [5, 2], [3, 2], [1, 1], [2, 3], [2, 5], [1, 5],
+  [0, 1], [-1, 5], [-2, 5], [-2, 3], [-1, 1], [-3, 2], [-5, 2], [-5, 1]];
+const BINS = 2048;
+function stripeTable(K) {
+  if (!tableCache.has(K)) tableCache.set(K, buildStripeTable(K));
+  return tableCache.get(K);
+}
+
+function buildStripeTable(K) {
+  const cands = CANDIDATES.map(([a, b]) => {
+    const k = Math.max(1, Math.round(K / Math.sqrt(a * a + b * b)));
+    return { kx: k * a, ky: k * b, phi: Math.atan2(b, a) };
+  });
+  // For each direction bin: the candidates that take part, with normalised weights.
+  const table = [];
+  for (let j = 0; j < BINS; j++) {
+    const psi = ((j + 0.5) / BINS) * Math.PI;
+    let list = [], ws = 0;
+    for (const q of cands) {
+      const c = Math.cos(2 * (psi - q.phi));
+      if (c <= 0.93) continue;
+      const w = c ** 160;
+      list.push([q.kx, q.ky, w]);
+      ws += w;
+    }
+    list = list.filter((e) => e[2] / ws > 1e-3).map(([kx, ky, w]) => [kx, ky, w / ws]);
+    table.push(list);
+  }
+  return table;
+}
+
+function orientedStripes(theta, n, offset, K, profile, weightOf) {
+  const table = stripeTable(K);
+  const out = new Float32Array(n * n), PI = Math.PI;
+  for (let y = 0; y < n; y++) {
+    const v = (y + 0.5) / n;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      if (weightOf && weightOf[i] < 0.002) continue;
+      const u = (x + 0.5) / n;
+      let a = (theta[i] + offset) % PI;
+      if (a < 0) a += PI;
+      const list = table[Math.min(BINS - 1, (a / PI) * BINS | 0)];
+      let acc = 0;
+      for (let e = 0; e < list.length; e++) { const q = list[e]; acc += q[2] * profile(q[0] * u + q[1] * v); }
+      out[i] = acc;
+    }
+  }
+  return out;
+}
+
+// ---- Ground cloth ----------------------------------------------------------------
+
+function weave(U, V, twill) {
+  const fu = frac(U), fv = frac(V);
+  const iu = Math.floor(U), iv = Math.floor(V);
+  const over = twill ? ((((iu + iv) % 4) + 4) % 4) < 2 : ((iu + iv) & 1) === 0;
+  const warp = Math.sin(Math.PI * fu) ** 0.7 * (0.55 + 0.45 * Math.sin(Math.PI * fv));
+  const weft = Math.sin(Math.PI * fv) ** 0.7 * (0.55 + 0.45 * Math.sin(Math.PI * fu));
+  return over ? [warp, 1] : [weft, 0]; // 1: thread runs vertically
+}
+
+// Jittered square lattice with C cells across: nearest and second-nearest seed distance
+// (in cell units), and the nearest seed's wrapped index and position. Periodic in both axes.
+function voronoi(u, v, C, jitter, seed) {
+  const gx = u * C, gy = v * C, ix = Math.floor(gx), iy = Math.floor(gy);
+  let d1 = 1e9, d2 = 1e9, bi = 0, bj = 0, bx = 0, by = 0;
+  for (let j = iy - 1; j <= iy + 1; j++) for (let i = ix - 1; i <= ix + 1; i++) {
+    const wi = ((i % C) + C) % C, wj = ((j % C) + C) % C;
+    const px = i + 0.5 + jitter * hash(wi, wj, seed), py = j + 0.5 + jitter * hash(wi, wj, seed + 1);
+    const d = Math.sqrt((gx - px) * (gx - px) + (gy - py) * (gy - py));
+    if (d < d1) { d2 = d1; d1 = d; bi = wi; bj = wj; bx = px; by = py; } else if (d < d2) d2 = d;
+  }
+  return [d1, d2, bi, bj, bx / C, by / C];
+}
+
+// One stockinette stitch in cell coordinates: two twisted yarn legs that meet in a V at the
+// bottom. Returns the yarn height (0 in the gaps) and the leg direction.
+function knitStitch(cu, cv) {
+  let best = 0, ang = Math.PI / 2;
+  for (const s of [-1, 1]) {
+    const x0 = 0.5 + s * 0.4, y0 = -0.14, dx = -s * 0.37, dy = 1.28;
+    const t = clamp01(((cu - x0) * dx + (cv - y0) * dy) / (dx * dx + dy * dy));
+    const d = Math.sqrt((cu - x0 - t * dx) * (cu - x0 - t * dx) + (cv - y0 - t * dy) * (cv - y0 - t * dy));
+    const r = Math.sqrt(clamp01(1 - (d / 0.21) ** 2));
+    const ply = 0.8 + 0.2 * Math.sin(2 * Math.PI * (t * 4.5 + s * d * 9));
+    if (r * ply > best) { best = r * ply; ang = Math.atan2(dy, dx); }
+  }
+  return [best, ang];
+}
+
+// Honeycomb net: the threads are the edges of the Voronoi cells of a triangular lattice.
+// Cx columns and an even number of rows Cy keep it periodic. Returns [thread height, angle].
+function honeycomb(u, v, Cx, Cy, w, jitter = 0) {
+  const gx = u * Cx, gy = v * Cy, j0 = Math.floor(gy);
+  let d1 = 1e9, d2 = 1e9, p1x = 0, p1y = 0, p2x = 0, p2y = 0;
+  for (let j = j0 - 1; j <= j0 + 1; j++) {
+    const o = (((j % 2) + 2) % 2) * 0.5, i0 = Math.floor(gx - o);
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      // Jitter is keyed to the wrapped lattice index, so the irregular net still tiles.
+      const wi = ((i % Cx) + Cx) % Cx, wj = ((j % Cy) + Cy) % Cy;
+      const px = (i + o + 0.5 + jitter * hash(wi, wj, 5)) / Cx, py = (j + 0.5 + jitter * hash(wi, wj, 9)) / Cy;
+      const d = Math.sqrt((u - px) * (u - px) + (v - py) * (v - py));
+      if (d < d1) { d2 = d1; p2x = p1x; p2y = p1y; d1 = d; p1x = px; p1y = py; }
+      else if (d < d2) { d2 = d; p2x = px; p2y = py; }
+    }
+  }
+  const e = (d2 - d1) * Cx;
+  return [Math.sqrt(clamp01(1 - (e / w) ** 2)), Math.atan2(p2y - p1y, p2x - p1x) + Math.PI / 2];
+}
+
+// Grout colour for mosaic and tile. Fixed, so an engine can recolour around it (see ColorMask alpha).
+export const GROUT = [0.64, 0.62, 0.58];
+
+// Grounds whose cells (tufts, tesserae) take one colour each, from the pattern at the cell centre.
+const CELLULAR = new Set(["pile", "mosaic"]);
+
+function ground(mat, n, cnt, m, zones, cols) {
+  const g = mat.ground, N = n * n;
+  const h = new Float32Array(N), shade = new Float32Array(N), c2 = new Float32Array(N), s2 = new Float32Array(N);
+  let rough = 0.88, sheen = g.sheen ?? 0.1, op = null, col = null, roughA = null, metal = 0, grout = null, labA = null, groutA = null;
+  const centreLabel = (cu, cv) => {
+    // Which colour the cell takes: the zone covering its centre, if that zone joins the cells.
+    const x = Math.min(n - 1, Math.max(0, Math.floor((((cu % 1) + 1) % 1) * n))), y = Math.min(n - 1, Math.max(0, Math.floor((((cv % 1) + 1) % 1) * n)));
+    const i = y * n + x;
+    let best = 0, bv = Math.max(0, 1 - m[0][i] - m[1][i] - m[2][i]);
+    for (let k = 0; k < 3; k++) if (CELLULAR.has(zones[k].type) && m[k][i] * (k === 0 ? 1.4 : 1) > bv) { bv = m[k][i] * (k === 0 ? 1.4 : 1); best = k + 1; }
+    return best;
+  };
+  const depth = 0.16 * (g.puff ?? 0.5);
+  if (g.type === "felt" || g.type === "stone") {
+    const felt = g.type === "felt";
+    const f = felt ? fbm(n, 192, 3, 11) : fbm(n, 6, 6, 23);
+    const grit = fbm(n, felt ? 48 : 128, felt ? 2 : 3, 29);
+    for (let i = 0; i < N; i++) {
+      const p = felt ? 0.5 + 0.16 * f[i] + 0.05 * grit[i] : 0.5 + 0.22 * f[i] + 0.06 * grit[i];
+      h[i] = depth * 2 * p;
+      shade[i] = felt ? 0.9 + 0.12 * (p - 0.5) * 2 : 0.86 + 0.12 * (p - 0.5) * 4;
+    }
+    rough = g.type === "felt" ? 0.96 : 0.92;
+    sheen = 0;
+  } else if (g.type === "knit") {
+    const fuzz = fbm(n, 256, 2, 13);
+    const Cx = cnt.knit, Cy = cnt.knitRows;
+    for (let y = 0; y < n; y++) {
+      const cv = frac(((y + 0.5) * Cy) / n);
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, [p, a] = knitStitch(frac(((x + 0.5) * Cx) / n), cv);
+        h[i] = 0.06 + 0.3 * (g.puff ?? 0.5) * p + 0.012 * fuzz[i];
+        shade[i] = 0.55 + 0.45 * p + 0.03 * fuzz[i];
+        c2[i] = Math.cos(2 * a); s2[i] = Math.sin(2 * a);
+      }
+    }
+    rough = 0.9;
+    sheen = Math.min(sheen, 0.12);
+  } else if (g.type === "tulle" || g.type === "bars" || g.type === "open") {
+    // Lace grounds are mostly holes: op carries how much thread covers each pixel.
+    op = new Float32Array(N);
+    if (g.type !== "open") {
+      const tulle = g.type === "tulle";
+      const Cx = cnt.c(tulle ? BASE.tulle : BASE.bars, g.density);
+      const Cy = 2 * Math.max(1, Math.round((Cx * 2) / Math.sqrt(3) / 2));
+      const w = tulle ? 0.13 : 0.2;
+      const fuzz = !tulle && sheen < 0.15 ? fbm(n, 256, 2, 19) : null;
+      for (let y = 0; y < n; y++) {
+        const v = (y + 0.5) / n;
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x, [t, a] = honeycomb((x + 0.5) / n, v, Cx, Cy, w, tulle ? 0 : 0.32);
+          const ply = tulle ? 1 : 0.82 + 0.18 * Math.sin(2 * Math.PI * (((x + 0.5) / n) * Cx * 3 + ((y + 0.5) / n) * Cy * 2));
+          h[i] = (tulle ? 0.07 : 0.16) * (0.4 + (g.puff ?? 0.5)) * t * ply + (fuzz ? 0.01 * fuzz[i] : 0);
+          shade[i] = 0.7 + 0.3 * t * ply;
+          op[i] = clamp01(t * 3);
+          c2[i] = Math.cos(2 * a); s2[i] = Math.sin(2 * a);
+        }
+      }
+    }
+    rough = sheen < 0.15 ? 0.92 : 0.6;
+  } else if (g.type === "pile" || g.type === "mosaic") {
+    const pile = g.type === "pile";
+    const C = cnt.c(pile ? BASE.pile : BASE.mosaic, g.density), jit = pile ? 0.38 : 0.22;
+    col = new Float32Array(N * 3);
+    labA = new Uint8Array(N);
+    if (!pile) { roughA = new Float32Array(N); groutA = new Float32Array(N); }
+    const cache = new Map();
+    for (let y = 0; y < n; y++) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, u = (x + 0.5) / n;
+        const [d1, d2, ci, cj, cx, cy] = voronoi(u, v, C, jit, 31);
+        const key = cj * C + ci;
+        let lab = cache.get(key);
+        if (lab === undefined) { lab = centreLabel(cx, cy); cache.set(key, lab); }
+        labA[i] = lab;
+        const tone = 1 + (pile ? 0.07 : 0.1) * hash(ci, cj, 41);
+        const c = cols[lab];
+        if (pile) {
+          // A tuft seen from above: a round cut end with a twist of fibres.
+          const t = Math.pow(clamp01(1 - d1 / 0.62), 0.6);
+          const twist = 0.85 + 0.15 * Math.sin(Math.atan2(v * C - cy * C, u * C - cx * C) * 3 + d1 * 9);
+          h[i] = 0.18 + 0.3 * (g.puff ?? 0.6) * t;
+          shade[i] = (0.55 + 0.45 * t * twist) * tone;
+        } else {
+          // A tessera: bevelled edges, a slight random tilt, grout between.
+          const e = (d2 - d1), gw = 0.07 + 0.08 * (g.puff ?? 0.6) * 0.5;
+          const g01 = clamp01((e - gw) / 0.05);
+          const tilt = 0.03 * (hash(ci, cj, 51) * (u * C - cx * C) + hash(ci, cj, 52) * (v * C - cy * C));
+          h[i] = 0.06 + g01 * (0.3 + 0.12 * Math.sqrt(clamp01(e / 0.3)) + tilt);
+          shade[i] = g01 * tone + (1 - g01) * 1;
+          roughA[i] = g01 * (0.28 + 0.12 * hash(ci, cj, 53)) + (1 - g01) * 0.95;
+          for (let k = 0; k < 3; k++) col[i * 3 + k] = g01 * c[k] + (1 - g01) * GROUT[k];
+          groutA[i] = 1 - g01;
+          continue;
+        }
+        col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+      }
+    }
+    rough = pile ? 0.96 : 0.35;
+    sheen = pile ? 0.05 : 0;
+  } else if (g.type === "enamel" || g.type === "glaze") {
+    const glaze = g.type === "glaze";
+    const bub = fbm(n, 200, 1, 61), crack = glaze ? 26 : 0, tiles = Math.max(1, Math.round(g.tiles ?? 2));
+    if (glaze) grout = new Float32Array(N);
+    for (let y = 0; y < n; y++) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, u = (x + 0.5) / n;
+        let s1 = 1 - 0.2 * clamp01((bub[i] - 2.4) * 2);
+        h[i] = 0.26;
+        if (glaze) {
+          // Crackle in the glaze, and grout lines between the ceramic tiles.
+          const [d1, d2] = voronoi(u, v, crack, 0.45, 71);
+          const c = clamp01(1 - (d2 - d1) / 0.035);
+          s1 *= 1 - 0.18 * c;
+          h[i] -= 0.015 * c;
+          const fu = Math.abs(frac(u * tiles + 0.5) - 0.5) / tiles, fv = Math.abs(frac(v * tiles + 0.5) - 0.5) / tiles;
+          const e = Math.min(fu, fv);
+          grout[i] = clamp01(1 - (e - 0.004) / 0.003);
+          const bevel = clamp01((e - 0.004) / 0.012);
+          h[i] = h[i] * (0.4 + 0.6 * Math.sqrt(bevel));
+        }
+        shade[i] = s1;
+      }
+    }
+    rough = glaze ? 0.07 : 0.05;
+    sheen = 0;
+  } else if (g.type === "metal") {
+    // Brushed metal: fine scratches running across the tile.
+    const brush = fbm(n, 6, 3, 81);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x, u = (x + 0.5) / n, v = (y + 0.5) / n;
+      const sc = 0.5 + 0.5 * Math.sin(2 * Math.PI * (v * 700 + 3 * brush[i])) * Math.sin(2 * Math.PI * (v * 230 + u * 2));
+      h[i] = 0.05 + 0.004 * sc;
+      shade[i] = 0.88 + 0.12 * sc;
+      c2[i] = 1;
+    }
+    rough = 0.36 - 0.18 * sheen;
+    metal = 1;
+  } else if (g.type === "leather" || g.type === "wood") {
+    const leather = g.type === "leather";
+    const warp = leather ? null : fbm(n, 4, 4, 91), fine = leather ? null : fbm(n, 64, 2, 92);
+    const K = cnt.c(leather ? BASE.leather : BASE.wood, g.density);
+    const depth2 = 0.16 * (g.puff ?? 0.5);
+    for (let y = 0; y < n; y++) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, u = (x + 0.5) / n;
+        if (leather) {
+          // Pebble grain: soft cells with creases between, and the odd pore.
+          const [d1, d2, ci, cj] = voronoi(u, v, K, 0.45, 101);
+          const pb = Math.pow(clamp01((d2 - d1) * 2.2), 0.45);
+          const pore = clamp01(1 - d1 / 0.09) * (hash(ci, cj, 103) > 0.6 ? 1 : 0);
+          h[i] = depth2 * (0.6 * pb - 0.25 * pore);
+          shade[i] = 0.8 + 0.2 * pb - 0.1 * pore;
+        } else {
+          // Wood: growth rings across the tile, bent by a slow warp, with fine fibres.
+          const ph = v * K + warp[i] * 1.6 + 0.15 * Math.sin(2 * Math.PI * u * 2);
+          const ring = frac(ph), late = clamp01((ring - 0.72) / 0.2) * clamp01((1 - ring) / 0.06);
+          const fib = 0.5 + 0.5 * Math.sin(2 * Math.PI * (ph * 18 + fine[i] * 0.6));
+          h[i] = depth2 * (0.5 - 0.35 * late + 0.06 * fib);
+          shade[i] = 0.74 + 0.2 * (1 - late) + 0.06 * fib;
+          c2[i] = 1;
+        }
+      }
+    }
+    rough = leather ? 0.55 : 0.62 - 0.4 * sheen;
+    if (leather) sheen = Math.min(sheen, 0.15);
+  } else if (g.type === "smooth") {
+    shade.fill(1);
+    rough = 0.6;
+    sheen = 0;
+  } else {
+    const T = g.type === "aida" ? cnt.cross : g.type === "twill" ? cnt.c(BASE.twill, g.density)
+      : g.type === "tweed" ? cnt.c(BASE.tweed, g.density) : cnt.linen;
+    const fuzz = g.type === "tweed" ? fbm(n, 320, 2, 17) : null;
+    const fine = g.type === "aida" ? cnt.cross * 4 : 0;
+    for (let y = 0; y < n; y++) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x++) {
+        const u = (x + 0.5) / n, i = y * n + x;
+        let p, vert;
+        if (g.type === "aida") {
+          const au = frac(u * T), av = frac(v * T);
+          const [w, vv] = weave(u * fine, v * fine, false);
+          p = (Math.sin(Math.PI * au) * Math.sin(Math.PI * av)) ** 0.35 * (0.85 + 0.15 * w);
+          vert = vv;
+        } else {
+          [p, vert] = weave(u * T, v * T, g.type !== "linen");
+        }
+        h[i] = depth * p;
+        shade[i] = 0.86 + 0.14 * p;
+        if (fuzz) {
+          // Tweed: flecks of lighter and darker wool, and a hairy surface.
+          const fleck = hash(Math.floor(u * T), Math.floor(v * T), 77);
+          h[i] += 0.02 * fuzz[i];
+          shade[i] = (0.78 + 0.18 * p) * (0.9 + 0.14 * fleck * Math.abs(fleck)) + 0.035 * fuzz[i];
+        }
+        c2[i] = vert ? -1 : 1; // doubled thread angle: vertical is 180 degrees
+      }
+    }
+    if (g.type === "twill") rough = 0.55;
+    if (g.type === "tweed") { rough = 0.93; sheen = 0; }
+  }
+  return { h, shade, c2, s2, rough, sheen, op, col, roughA, metal, grout, lab: labA, groutMask: groutA || grout };
+}
+
+// ---- Bake ------------------------------------------------------------------------
+
+function claimCells(m, zones, type, Cx, Cy, n) {
+  const cx = (x) => Math.floor(((x + 0.5) * Cx) / n), cy = (y) => Math.floor(((y + 0.5) * Cy) / n);
+  const sums = new Float32Array(4 * Cx * Cy);
+  for (let y = 0; y < n; y++) {
+    const r = cy(y) * Cx;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x, c = (r + cx(x)) * 4;
+      const a = m[0][i], b = m[1][i], d = m[2][i];
+      sums[c] += Math.max(0, 1 - a - b - d);
+      sums[c + 1] += a * 1.8; // lines are thin, so favour them in mixed cells
+      sums[c + 2] += b;
+      sums[c + 3] += d;
+    }
+  }
+  let label = new Uint8Array(Cx * Cy);
+  for (let c = 0; c < Cx * Cy; c++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (sums[c * 4 + k] > sums[c * 4 + best]) best = k;
+    label[c] = best;
+  }
+  // Tidy up: a lone cell that matches none of its eight neighbours, while the four beside it
+  // agree on one label, takes that label. This removes specks and fills pinholes, but keeps
+  // one-cell-wide lines, straight or diagonal, because a line cell always touches another.
+  const tidy = new Uint8Array(label);
+  for (let y = 0; y < Cy; y++) for (let x = 0; x < Cx; x++) {
+    const c = y * Cx + x, L = label[c];
+    const nb = [label[y * Cx + ((x + 1) % Cx)], label[y * Cx + ((x - 1 + Cx) % Cx)],
+      label[((y + 1) % Cy) * Cx + x], label[((y - 1 + Cy) % Cy) * Cx + x]];
+    const diag = [label[((y + 1) % Cy) * Cx + ((x + 1) % Cx)], label[((y + 1) % Cy) * Cx + ((x - 1 + Cx) % Cx)],
+      label[((y - 1 + Cy) % Cy) * Cx + ((x + 1) % Cx)], label[((y - 1 + Cy) % Cy) * Cx + ((x - 1 + Cx) % Cx)]];
+    if (nb.includes(L) || diag.includes(L)) continue; // diagonal lines touch only at corners
+    if (nb.every((v) => v === nb[0])) tidy[c] = nb[0];
+  }
+  label = tidy;
+  for (let y = 0; y < n; y++) {
+    const r = cy(y) * Cx;
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x, L = label[r + cx(x)];
+      const owner = L > 0 && zones[L - 1].type === type ? L - 1 : -1;
+      for (let k = 0; k < 3; k++) {
+        if (owner >= 0) m[k][i] = k === owner ? 1 : 0;
+        else if (zones[k].type === type) m[k][i] = 0;
+      }
+    }
+  }
+}
+
+// Stitch types whose edges fray. Grid stitches (cross, knit) and hard surfaces do not.
+const FRAYS = new Set(["satin", "wool", "tatami", "couched", "felt", "lacecloth"]);
+
+export function bake(mask, n, palette, mat, opt = {}) {
+  const N = n * n, cnt = counts(mat);
+  const cols = palette.map(hexRGB);
+  const zones = [mat.ink, mat.f1, mat.f2];
+  const m = [0, 1, 2].map((k) => {
+    const a = new Float32Array(N);
+    if (zones[k].type !== "none") for (let i = 0; i < N; i++) a[i] = mask[i * 4 + k] / 255;
+    return a;
+  });
+
+  // Cross-stitch and knit colourwork: give each stitch cell to whichever zone covers most of it.
+  const C = cnt.cross;
+  if (zones.some((z) => z.type === "cross")) claimCells(m, zones, "cross", C, C, n);
+  if (zones.some((z) => z.type === "knit")) claimCells(m, zones, "knit", cnt.knit, cnt.knitRows, n);
+
+  const wear = { dirt: 0, fade: 0, fray: 0, pilling: 0, tarnish: 0, variation: 0, seed: 1, ...(mat.wear || {}) };
+  const seed = (wear.seed | 0) * 101;
+  const damage = new Float32Array(N);
+  if (wear.fray > 0) {
+    const rag = fbm(n, 96, 3, seed + 1), holes = fbm(n, 220, 2, seed + 2);
+    for (let k = 0; k < 3; k++) {
+      if (!FRAYS.has(zones[k].type)) continue;
+      const e = blur(m[k], n, 2.5 / 2048), mk = m[k];
+      for (let i = 0; i < N; i++) {
+        if (e[i] < 0.002) continue;
+        // Edges: the noise moves the cut-off, so outlines turn ragged. Inside: sparse broken stitches.
+        const edge = clamp01((e[i] - 0.5 + 0.2 * wear.fray * rag[i]) * 6 + 0.5);
+        const hole = clamp01((holes[i] - (3.3 - 1.7 * wear.fray)) * 2);
+        const v = Math.min(mk[i], edge) * (1 - 0.85 * hole);
+        damage[i] = Math.max(damage[i], mk[i] - v);
+        mk[i] = v;
+      }
+    }
+  }
+
+  const brush = mat.strokes?.length ? brushField(mat.strokes, n) : null;
+  // Cellular grounds depend on the pattern, so only plain cloth and surfaces are cached.
+  let gr = CELLULAR.has(mat.ground.type) ? ground(mat, n, cnt, m, zones, cols)
+    : groundCache(`${n}:${JSON.stringify(mat.ground)}:${mat.scale ?? 1}:${mat.tileCm ?? BASE_TILE_CM}`, n, () => ground(mat, n, cnt, m, zones, cols));
+  // Carving needs room to go down, so lift the ground when anything is incised (on a copy).
+  if (zones.some((z) => z.type === "incised")) { gr = { ...gr, h: Float32Array.from(gr.h, (v) => v + 0.3) }; }
+  const H = new Float32Array(N), A = new Float32Array(N * 3), R = new Float32Array(N), M = new Float32Array(N);
+  const S = new Float32Array(N), D2c = new Float32Array(N), D2s = new Float32Array(N), W = new Float32Array(N);
+  const OP = new Float32Array(N);
+  // For recolouring in the engine: how much of each zone ends up in every pixel (a ColorMask
+  // that matches the stitches, not just the flat pattern), and the flat palette colour there.
+  const WZ = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], P = new Float32Array(N * 3);
+  let zk = -1;
+  const add = (i, w, h, col, shade, rough, metal, sheen, ang, op = 1) => {
+    H[i] += w * h;
+    P[i * 3] += w * col[0]; P[i * 3 + 1] += w * col[1]; P[i * 3 + 2] += w * col[2];
+    if (zk >= 0) WZ[zk][i] += w;
+    OP[i] += w * op;
+    A[i * 3] += w * col[0] * shade; A[i * 3 + 1] += w * col[1] * shade; A[i * 3 + 2] += w * col[2] * shade;
+    R[i] += w * rough; M[i] += w * metal; S[i] += w * sheen; W[i] += w;
+    if (ang !== null) { D2c[i] += w * Math.cos(2 * ang); D2s[i] += w * Math.sin(2 * ang); }
+  };
+
+  for (let k = 0; k < 3; k++) {
+    zk = k;
+    const z = zones[k], mk = m[k], col = cols[k + 1];
+    const puff = z.puff ?? 0.6, sheen = z.sheen ?? 0.7, dens = z.density ?? 1;
+    const silkRough = 0.6 - 0.35 * sheen;
+    if (z.type === "none") continue;
+    if (CELLULAR.has(z.type)) continue; // coloured by the ground's tufts or tiles
+    if (z.type === "satin" || z.type === "wool" || z.type === "couched" || z.type === "wire") {
+      let theta = smoothAngle(gradAngle([blur(mk, n, 4 / 2048), blur(mk, n, 14 / 2048)], n), n, 2.5 / 2048, mk);
+      // Satin and wool threads run along theta; couched gold runs across it.
+      if (brush) theta = steer(theta, brush, z.type === "couched" ? -Math.PI / 2 : 0);
+      const dome = blur(mk, n, 3 / 2048);
+      if (z.type === "wire") {
+        // Metal wire (cloisonné) or a flush inlay: polished, with a fine brushed highlight along it.
+        for (let i = 0; i < N; i++) {
+          if (mk[i] < 0.002) continue;
+          const d = Math.sqrt(clamp01(dome[i] * 1.6));
+          add(i, mk[i], (gr.h[i] + 0.22) * (1 - puff) + (0.34 + 0.3 * d) * puff + 0.02 * d, col, 0.9 + 0.1 * d,
+            0.2 - 0.12 * sheen, 1, sheen, theta[i] + Math.PI / 2);
+        }
+      } else if (z.type === "wool") {
+        // Crewel wool: fewer, fatter, rounder strands with a hairy, matte surface.
+        const sat = orientedStripes(theta, n, Math.PI / 2, cnt.c(BASE.wool, dens), (q) => Math.abs(Math.sin(Math.PI * q)) ** 0.9, mk);
+        const fuzz = fbm(n, 384, 2, 61 + k);
+        for (let i = 0; i < N; i++) {
+          if (mk[i] < 0.002) continue;
+          const d = Math.sqrt(clamp01(dome[i] * 1.6));
+          add(i, mk[i], 0.3 + 0.45 * puff * d + 0.2 * sat[i] + 0.025 * fuzz[i], col, 0.66 + 0.34 * sat[i] + 0.04 * fuzz[i],
+            0.9, 0, sheen, theta[i]);
+        }
+      } else if (z.type === "satin") {
+        const sat = orientedStripes(theta, n, Math.PI / 2, cnt.c(BASE.satin, dens), ridge, mk);
+        for (let i = 0; i < N; i++) {
+          if (mk[i] < 0.002) continue;
+          const d = Math.sqrt(clamp01(dome[i] * 1.6));
+          add(i, mk[i], 0.28 + 0.4 * puff * d + 0.14 * sat[i], col, 0.74 + 0.26 * sat[i], silkRough, 0, sheen, theta[i]);
+        }
+      } else {
+        const K = cnt.c(BASE.couched, dens);
+        const laid = orientedStripes(theta, n, 0, K, ridge, mk);
+        const tie = orientedStripes(theta, n, Math.PI / 2, Math.max(2, Math.round(K / 7)), bar, mk);
+        for (let i = 0; i < N; i++) {
+          if (mk[i] < 0.002) continue;
+          const d = Math.sqrt(clamp01(dome[i] * 1.6)), t = tie[i] * laid[i];
+          add(i, mk[i], 0.3 + 0.35 * puff * d + 0.2 * laid[i] - 0.1 * t, col, (0.72 + 0.28 * laid[i]) * (1 - 0.6 * t),
+            0.22 + 0.5 * t, 1 - t, sheen * (1 - t), t > 0.5 ? theta[i] : theta[i] + Math.PI / 2);
+        }
+      }
+    } else if (z.type === "tatami") {
+      const K = cnt.c(BASE.tatami, dens), K2 = Math.max(2, Math.round(K * 0.16));
+      const a = ((z.angle ?? 45) * Math.PI) / 180;
+      // Rows step across the threads; the row counts are multiples of 7 so the 3/7 stagger of the
+      // stitch ends wraps cleanly.
+      const ax = 7 * Math.round((K * Math.sin(a)) / 7), ay = 7 * Math.round((K * Math.cos(a)) / 7);
+      const bx = Math.round(K2 * Math.cos(a)), by = Math.round(-K2 * Math.sin(a));
+      const ang = Math.atan2(by, bx);
+      const dome = blur(mk, n, 2 / 2048);
+      for (let y = 0; y < n; y++) {
+        const v = (y + 0.5) / n;
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x;
+          if (mk[i] < 0.002) continue;
+          const u = (x + 0.5) / n;
+          const across = ax * u + ay * v, along = bx * u + by * v;
+          const row = Math.floor(across), stagger = ((((row * 3) % 7) + 7) % 7) / 7;
+          const brk = Math.abs(frac(along + stagger) - 0.5) * 2;
+          const t = ridge(across) * (0.75 + 0.25 * clamp01(brk * 3));
+          const d = Math.sqrt(clamp01(dome[i] * 1.4));
+          add(i, mk[i], 0.26 + 0.2 * puff * d + 0.16 * t, col, 0.78 + 0.22 * t, silkRough, 0, sheen, ang);
+        }
+      }
+    } else if (z.type === "knit") {
+      const Cx = cnt.knit, Cy = cnt.knitRows, fuzz = fbm(n, 256, 2, 71 + k);
+      for (let y = 0; y < n; y++) {
+        const cv = frac(((y + 0.5) * Cy) / n);
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x;
+          if (mk[i] < 0.5) continue;
+          const [q, a] = knitStitch(frac(((x + 0.5) * Cx) / n), cv);
+          add(i, mk[i], 0.06 + 0.3 * puff * q + 0.012 * fuzz[i], col, 0.55 + 0.45 * q + 0.03 * fuzz[i], 0.9, 0, Math.min(sheen, 0.12), a);
+        }
+      }
+    } else if (z.type === "cross") {
+      for (let y = 0; y < n; y++) {
+        const cv = frac(((y + 0.5) * C) / n);
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x;
+          if (mk[i] < 0.5) continue;
+          const cu = frac(((x + 0.5) * C) / n);
+          const da = Math.abs(cu - cv) / Math.SQRT2, db = Math.abs(cu + cv - 1) / Math.SQRT2;
+          const ra = Math.sqrt(clamp01(1 - (da / 0.2) ** 2)), rb = Math.sqrt(clamp01(1 - (db / 0.2) ** 2));
+          const twa = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu + cv) + 14 * da));
+          const twb = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu - cv) + 14 * db));
+          const top = rb >= ra * 0.92; // the second leg lies over the first
+          const prof = top ? rb * twb : ra * twa;
+          const on = clamp01(Math.max(ra, rb) * 3);
+          if (on <= 0) continue;
+          add(i, on, 0.25 + 0.5 * puff * (prof + (top ? 0.15 : 0)), col, 0.72 + 0.28 * prof, silkRough, 0, sheen,
+            top ? -Math.PI / 4 : Math.PI / 4);
+        }
+      }
+    } else if (z.type === "felt") {
+      const plate = blur(mk, n, 5 / 2048), fib = fbm(n, 96, 3, 41 + k);
+      for (let i = 0; i < N; i++) {
+        if (mk[i] < 0.002) continue;
+        add(i, mk[i], 0.18 + 0.3 * puff * clamp01(plate[i] * 2) + 0.03 * fib[i], col, 0.9 + 0.06 * fib[i], 0.96, 0, 0, null);
+      }
+    } else if (z.type === "enamel" || z.type === "glaze") {
+      const dome = blur(mk, n, 3 / 2048), bub = fbm(n, 220, 1, 77 + k);
+      for (let i = 0; i < N; i++) {
+        if (mk[i] < 0.002) continue;
+        const d = Math.sqrt(clamp01(dome[i] * 1.4));
+        // Glass pools thinner and darker at the edges of each cell.
+        const s1 = (0.8 + 0.2 * d) * (1 - 0.22 * clamp01((bub[i] - 2.4) * 2)) * (z.type === "glaze" ? gr.shade[i] : 1);
+        add(i, mk[i], 0.26 + 0.08 * puff * d, col, s1, z.type === "glaze" ? 0.07 : 0.05, 0, 0, null);
+      }
+    } else if (z.type === "embossed" || z.type === "incised") {
+      const up = z.type === "embossed";
+      const dome = blur(mk, n, (up ? 4 : 1.6) / 2048);
+      for (let i = 0; i < N; i++) {
+        if (mk[i] < 0.002) continue;
+        const d = clamp01(dome[i]), edge = clamp01(4 * d * (1 - d));
+        // Raised tooling darkens at its edges (antiquing); cut lines darken inside.
+        const hh = up ? gr.h[i] + 0.04 + 0.35 * puff * d : gr.h[i] - 0.28 * puff * d;
+        const s1 = up ? gr.shade[i] * (1 - 0.35 * edge) * (1 + 0.04 * d) : gr.shade[i] * (1 - 0.45 * d);
+        add(i, mk[i], hh, col, s1, gr.rough * (up ? 0.88 : 1), gr.metal, gr.sheen, null);
+        D2c[i] += mk[i] * gr.c2[i];
+      }
+    } else if (z.type === "lacecloth") {
+      // Cloth stitch: a fine, loose plain weave you can see light through between the threads.
+      const T = cnt.c(BASE.lacecloth, dens), dome = blur(mk, n, 3 / 2048);
+      for (let y = 0; y < n; y++) {
+        const v = (y + 0.5) / n;
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x;
+          if (mk[i] < 0.002) continue;
+          const [q, vert] = weave(((x + 0.5) / n) * T, v * T, false);
+          const d = Math.sqrt(clamp01(dome[i] * 1.6));
+          add(i, mk[i], 0.12 + 0.2 * puff * d + 0.1 * q, col, 0.78 + 0.22 * q, 0.7 - 0.3 * sheen, 0, sheen,
+            vert ? Math.PI / 2 : 0, clamp01((q - 0.1) * 4));
+        }
+      }
+    } else if (z.type === "raised") {
+      const b1 = blur(mk, n, 1.3 / 1024), b2 = blur(mk, n, 4.6 / 1024);
+      for (let i = 0; i < N; i++) {
+        if (mk[i] < 0.002) continue;
+        add(i, mk[i], gr.h[i] + 0.05 + 0.85 * puff * (0.7 * b1[i] + 0.3 * b2[i]), col, gr.shade[i], gr.rough * 0.95, 0, 0, null);
+      }
+    } else if (z.type === "print") {
+      for (let i = 0; i < N; i++) {
+        if (mk[i] < 0.002) continue;
+        add(i, mk[i], gr.h[i], col, gr.shade[i] * 0.96, Math.min(0.95, gr.rough + 0.04), 0, gr.sheen * 0.5, null, gr.op ? gr.op[i] : 1);
+        D2c[i] += mk[i] * gr.c2[i];
+      }
+    }
+  }
+
+  zk = -1;
+  // Ground fills whatever the zones leave uncovered.
+  const gcol = cols[0], tmp = new Float32Array(3);
+  for (let i = 0; i < N; i++) {
+    const w = Math.max(0, 1 - W[i]);
+    if (w <= 0) continue;
+    const c = gr.col ? (tmp[0] = gr.col[i * 3], tmp[1] = gr.col[i * 3 + 1], tmp[2] = gr.col[i * 3 + 2], tmp) : gcol;
+    zk = gr.lab && gr.lab[i] > 0 ? gr.lab[i] - 1 : -1;
+    add(i, w, gr.h[i], c, gr.shade[i], gr.roughA ? gr.roughA[i] : gr.rough, gr.metal, gr.sheen, null, gr.op ? gr.op[i] : 1);
+    D2c[i] += w * gr.c2[i];
+    D2s[i] += w * gr.s2[i];
+  }
+
+  if (gr.grout) {
+    // Grout between ceramic tiles sits over everything.
+    for (let i = 0; i < N; i++) {
+      const gt = gr.grout[i];
+      if (gt <= 0) continue;
+      H[i] = H[i] * (1 - gt) + 0.04 * gt;
+      for (let c = 0; c < 3; c++) { A[i * 3 + c] = A[i * 3 + c] * (1 - gt) + GROUT[c] * gt; P[i * 3 + c] = P[i * 3 + c] * (1 - gt) + GROUT[c] * gt; }
+      R[i] = R[i] * (1 - gt) + 0.95 * gt; M[i] *= 1 - gt; S[i] *= 1 - gt;
+    }
+  }
+
+  if (wear.pilling > 0) {
+    const pills = fbm(n, 300, 1, seed + 3), t = 2.7 - 1.3 * wear.pilling;
+    for (let i = 0; i < N; i++) {
+      const b = clamp01((pills[i] - t) * 2.5);
+      if (b <= 0) continue;
+      const grey = (A[i * 3] + A[i * 3 + 1] + A[i * 3 + 2]) / 3 * 1.08 + 0.03;
+      H[i] += 0.07 * b;
+      for (let c = 0; c < 3; c++) A[i * 3 + c] = A[i * 3 + c] * (1 - 0.3 * b) + 0.3 * b * grey;
+      R[i] = R[i] * (1 - b) + 0.95 * b;
+      S[i] *= 1 - b;
+      damage[i] = Math.max(damage[i], b);
+    }
+  }
+
+  let cut = false;
+  for (let i = 0; i < N; i++) {
+    const body = mask[i * 4 + 3] / 255;
+    if (body < 1) { H[i] *= body; OP[i] *= body; }
+    if (OP[i] < 0.98) cut = true;
+  }
+
+  // Slow dye variation, so large areas of one colour do not look printed.
+  const jitter = fbm(n, 8, 3, 3 + seed);
+  const jitter2 = fbm(n, 48, 2, 5 + seed);
+  const amp1 = 0.06 + 0.09 * wear.variation, amp2 = 0.035 + 0.035 * wear.variation;
+  const grime = wear.dirt > 0 || wear.tarnish > 0 ? fbm(n, 5, 4, seed + 4) : null;
+  const sun = wear.fade > 0 ? fbm(n, 4, 3, seed + 5) : null;
+  const dirtMask = wear.dirt > 0 ? new Float32Array(N) : null, fadeMask = wear.fade > 0 ? new Float32Array(N) : null;
+
+  // Normals from the wrapped height gradient. Stored with y pointing down the image,
+  // which is the DirectX convention.
+  const k = ((opt.strength ?? 1) * n) / 64;
+  const nrm = new Uint8ClampedArray(N * 4), alb = new Uint8ClampedArray(N * 4);
+  const dir = new Uint8ClampedArray(N * 4), orm = new Uint8ClampedArray(N * 4);
+  const ao1 = blur(H, n, 5 / 2048), ao2 = blur(H, n, 18 / 2048);
+  const ao = new Float32Array(N);
+  let hmax = 1e-6;
+  for (let i = 0; i < N; i++) if (H[i] > hmax) hmax = H[i];
+  for (let y = 0; y < n; y++) {
+    const up = ((y - 1 + n) % n) * n, dn = ((y + 1) % n) * n, row = y * n;
+    for (let x = 0; x < n; x++) {
+      const i = row + x, p = i * 4;
+      const gx = (H[row + ((x + 1) % n)] - H[row + ((x - 1 + n) % n)]) / 2;
+      const gy = (H[dn + x] - H[up + x]) / 2;
+      const nx = -gx * k, ny = -gy * k, len = Math.sqrt(nx * nx + ny * ny + 1 * 1);
+      nrm[p] = ((nx / len) * 0.5 + 0.5) * 255 + 0.5;
+      nrm[p + 1] = ((ny / len) * 0.5 + 0.5) * 255 + 0.5;
+      nrm[p + 2] = ((1 / len) * 0.5 + 0.5) * 255 + 0.5;
+      nrm[p + 3] = 255;
+      const j = 1 + amp1 * jitter[i] + amp2 * jitter2[i];
+      let r = A[i * 3] * j, g = A[i * 3 + 1] * j, b = A[i * 3 + 2] * j;
+      const cav = clamp01((ao2[i] - H[i]) * 5 + (ao1[i] - H[i]) * 3);
+      if (wear.tarnish > 0 && M[i] > 0.01) {
+        // Tarnish: metal darkens and browns, most in the recesses, and loses its polish.
+        const t = clamp01(wear.tarnish * (1.6 * cav + 0.7 + 0.3 * grime[i])) * M[i];
+        r = r * (1 - 0.62 * t) + 0.1 * t; g = g * (1 - 0.66 * t) + 0.085 * t; b = b * (1 - 0.72 * t) + 0.06 * t;
+        R[i] += 0.45 * t; M[i] -= 0.55 * t;
+      }
+      if (fadeMask) {
+        // Fade: colour drains and lightens, more on raised areas that catch the light.
+        const f = clamp01(wear.fade * (0.7 + 0.3 * sun[i]) * (0.55 + 0.45 * H[i] / hmax));
+        const l = 0.3 * r + 0.59 * g + 0.11 * b, q = 0.65 * f;
+        r += (l * 1.12 + 0.06 - r) * q; g += (l * 1.12 + 0.06 - g) * q; b += (l * 1.12 + 0.06 - b) * q;
+        fadeMask[i] = f;
+      }
+      if (dirtMask) {
+        // Dirt: settles in the grooves and in broad smudges, darkening and dulling.
+        const d = clamp01(wear.dirt * (2.2 * cav + 0.4 + 0.3 * grime[i]));
+        r = r * (1 - 0.6 * d) + 0.24 * 0.32 * d; g = g * (1 - 0.6 * d) + 0.2 * 0.32 * d; b = b * (1 - 0.6 * d) + 0.15 * 0.32 * d;
+        R[i] += 0.3 * d * (1 - R[i]); M[i] *= 1 - 0.6 * d; S[i] *= 1 - 0.7 * d;
+        dirtMask[i] = d;
+      }
+      alb[p] = clamp01(r) * 255 + 0.5;
+      alb[p + 1] = clamp01(g) * 255 + 0.5;
+      alb[p + 2] = clamp01(b) * 255 + 0.5;
+      alb[p + 3] = clamp01(OP[i]) * 255 + 0.5;
+      const dl = Math.sqrt(D2c[i] * D2c[i] + D2s[i] * D2s[i]) + 1e-6;
+      dir[p] = (D2c[i] / dl) * 127.5 + 127.5;
+      dir[p + 1] = (D2s[i] / dl) * 127.5 + 127.5;
+      dir[p + 2] = clamp01(S[i] * Math.min(1, dl * 1.5)) * 255 + 0.5;
+      dir[p + 3] = 255;
+      ao[i] = Math.min(1, Math.max(0.5, 1 - 1.5 * Math.max(0, ao1[i] - H[i]) - 0.8 * Math.max(0, ao2[i] - H[i])));
+      orm[p] = ao[i] * 255 + 0.5;
+      orm[p + 1] = clamp01(R[i]) * 255 + 0.5;
+      orm[p + 2] = clamp01(M[i]) * 255 + 0.5;
+      orm[p + 3] = 255;
+    }
+  }
+  const out = { n, alb, nrm, dir, orm, cut, hasMetal: zones.some((z) => z.type === "couched" || z.type === "wire") || mat.ground.type === "metal", counts: { cross: C, satin: cnt.satin, linen: cnt.linen } };
+  out.seam = Math.max(seamRatio(alb, n), seamRatio(nrm, n));
+  if (opt.full) {
+    const gray = (f) => {
+      const g = new Uint8ClampedArray(N * 4);
+      for (let i = 0; i < N; i++) { const v = clamp01(f(i)) * 255 + 0.5; g[i * 4] = g[i * 4 + 1] = g[i * 4 + 2] = v; g[i * 4 + 3] = 255; }
+      return g;
+    };
+    out.height = gray((i) => H[i] / hmax);
+    out.rough = gray((i) => R[i]);
+    out.ao = gray((i) => ao[i]);
+    if (out.hasMetal) out.metal = gray((i) => M[i]);
+    if (cut) out.opacity = gray((i) => OP[i]);
+    // Recolour pair: ColorMask (R ink, G fill A, B fill B, rest ground) and Shade, the final
+    // brightness relative to the flat palette colour, stored halved so 0.5 means unchanged.
+    const cm = new Uint8ClampedArray(N * 4), sh = new Uint8ClampedArray(N * 4);
+    for (let i = 0; i < N; i++) {
+      cm[i * 4] = WZ[0][i] * 255 + 0.5; cm[i * 4 + 1] = WZ[1][i] * 255 + 0.5; cm[i * 4 + 2] = WZ[2][i] * 255 + 0.5;
+      // Alpha: opacity for cut-out materials (lace); otherwise 1 minus grout coverage.
+      cm[i * 4 + 3] = (cut || !gr.groutMask ? clamp01(OP[i]) : 1 - gr.groutMask[i]) * 255 + 0.5;
+      const lp = 0.2126 * P[i * 3] + 0.7152 * P[i * 3 + 1] + 0.0722 * P[i * 3 + 2];
+      const lf = (0.2126 * alb[i * 4] + 0.7152 * alb[i * 4 + 1] + 0.0722 * alb[i * 4 + 2]) / 255;
+      const v = clamp01(lf / Math.max(lp, 0.02) / 2) * 255 + 0.5;
+      sh[i * 4] = sh[i * 4 + 1] = sh[i * 4 + 2] = v; sh[i * 4 + 3] = 255;
+    }
+    out.colormask = cm;
+    out.shade = sh;
+    if (dirtMask || fadeMask || wear.fray > 0 || wear.pilling > 0) {
+      // Wear mask: R dirt, G fade, B damage (fraying and pilling), for blending wear in the engine.
+      const w = new Uint8ClampedArray(N * 4);
+      for (let i = 0; i < N; i++) {
+        w[i * 4] = (dirtMask ? dirtMask[i] : 0) * 255 + 0.5;
+        w[i * 4 + 1] = (fadeMask ? fadeMask[i] : 0) * 255 + 0.5;
+        w[i * 4 + 2] = clamp01(damage[i]) * 255 + 0.5;
+        w[i * 4 + 3] = 255;
+      }
+      out.wear = w;
+    }
+    if (wear.variation > 0) {
+      // Variation: a soft, seamless mask meant to be tiled at a different scale from the main
+      // texture in the engine (for example 0.23x), to break up the repeat.
+      const v = fbm(n, 3, 5, seed + 6);
+      out.variation = gray((i) => 0.5 + 0.22 * v[i]);
+    }
+  }
+  return out;
+}
+
+// Change across the wrap (last column to first, last row to first) compared with the
+// 98th percentile of the change between every pair of neighbouring columns and rows.
+// A woven or gridded ground can put a thread boundary right on the edge, which is fine;
+// a real seam is larger than almost every interior step, so it scores above 1.
+export function seamRatio(px, n) {
+  const col = new Float32Array(n), row = new Float32Array(n);
+  for (let y = 0; y < n; y += 2) {
+    for (let x = 0; x < n; x++) {
+      const x1 = (x + 1) % n;
+      const a = (y * n + x) * 4, b = (y * n + x1) * 4, c = (x * n + y) * 4, d = (x1 * n + y) * 4;
+      for (let k = 0; k < 3; k++) {
+        col[x] += Math.abs(px[a + k] - px[b + k]);
+        row[x] += Math.abs(px[c + k] - px[d + k]);
+      }
+    }
+  }
+  const p98 = (arr) => { const s = Array.from(arr.subarray(0, n - 1)).sort((p, q) => p - q); return s[Math.floor(s.length * 0.98)] + 1e-6; };
+  return Math.max(col[n - 1] / p98(col), row[n - 1] / p98(row));
+}
