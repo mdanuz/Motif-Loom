@@ -37,11 +37,19 @@ python -I cells.py
 Re-running keeps the decisions stored in `data/review.json`. Candidate IDs depend on detection order,
 so if you change detection settings, re-check earlier approvals.
 
-Motifs are found on a quarter-size copy of each plate but traced from a half-size one, with the edge
+Motifs are found on a quarter-size copy of each plate but traced from the full-size scan, with the edge
 set between the paper and ink levels, so fine lines keep their drawn width and close lines (spiral
-turns, hatching) stay apart. Two settings can be changed through environment variables:
-`ML_LEAN` (0 = edge half-way between paper and ink, 1 = the plate's overall threshold, default 0.5;
-higher is bolder) and `ML_GROW` (how far past the detected ink hairlines are kept, default 13).
+turns, hatching) stay apart. The scans are enlarged from a smaller original, so outlines are smoothed
+along their length to remove the wobble (less on geometric plates, to keep corners). Settings, as
+environment variables:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `ML_LEAN` | 0.3 | 0 = edge half-way between paper and ink, 1 = the plate's overall threshold. Higher is bolder |
+| `ML_SMOOTH` | 4 | Outline smoothing. Lower follows the scan more closely, wobble included |
+| `ML_DETAIL` | 0.4 | Curve simplification. Lower gives rounder curves and bigger files |
+| `ML_FINE` | 4 | Tracing resolution: 4 = full scan, 2 = half |
+| `ML_GROW` | 13 | How far past the detected ink hairlines are kept |
 
 ## Files
 

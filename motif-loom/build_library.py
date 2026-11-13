@@ -18,9 +18,12 @@ import vectrace as tr  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 DATA = os.path.join(HERE, "data")
-LEAN = float(os.environ.get("ML_LEAN", 0.5))  # 0 = half-way edge, 1 = the plate's Otsu level
+LEAN = float(os.environ.get("ML_LEAN", 0.3))  # 0 = half-way edge, 1 = the plate's Otsu level
 MASK_GROW = int(os.environ.get("ML_GROW", 13))
-FINE = 2  # tracing resolution over the quarter-size detection plate (half the scan)
+FINE = int(os.environ.get("ML_FINE", 4))  # tracing resolution over the quarter-size plate: 2 = half scan, 4 = full scan
+SMOOTH = float(os.environ.get("ML_SMOOTH", 4.0))  # outline smoothing; lower keeps corners crisper
+DETAIL = float(os.environ.get("ML_DETAIL", 0.4))  # curve simplification; lower = rounder curves, more points
+PX = FINE / 2  # field pixels per half-scan pixel; the tracing settings below were tuned at FINE = 2
 
 FAMILIES = [
     (20, 27, "Figures & Animals"), (28, 31, "Plants & Lotus"), (32, 37, "Palmette & Foliage"),
@@ -154,10 +157,10 @@ def detect(page_path):
     im.draft("L", (W // 4, H // 4))
     im = im.convert("L")
     fine = Image.open(page_path)
-    fine.draft("L", (W // FINE, H // FINE))
+    fine.draft("L", (W * FINE // 4, H * FINE // 4))
     fine = fine.convert("L")
     # Same paper estimate as the detection plate, at twice its resolution.
-    fs = fine.resize((fine.width // 2, fine.height // 2), Image.BOX)
+    fs = fine.resize(im.size, Image.BOX)
     fbg = fs.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(25)).resize(fine.size, Image.BICUBIC)
     rf = np.clip(np.asarray(fine, float) / (np.asarray(fbg, float) + 1), 0, 1)
     r = ratio_image(im)
@@ -191,7 +194,7 @@ def detect(page_path):
         # Trace at FINE scale; the motif's own ink region (labels excluded) masks the crop.
         # Wider than the detection mask: hairline sprays and dots barely register at
         # quarter size, but they belong to the motif.
-        k2 = morph(keep.repeat(FINE, 0).repeat(FINE, 1), ImageFilter.MaxFilter(MASK_GROW)) & (groups[Y0:Y1, X0:X1] == g).repeat(FINE, 0).repeat(FINE, 1)
+        k2 = morph(keep.repeat(FINE, 0).repeat(FINE, 1), ImageFilter.MaxFilter(int(MASK_GROW * PX) | 1)) & (groups[Y0:Y1, X0:X1] == g).repeat(FINE, 0).repeat(FINE, 1)
         sub = rf[Y0 * FINE: Y1 * FINE, X0 * FINE: X1 * FINE]
         k2 = k2[: sub.shape[0], : sub.shape[1]]
         rr = np.where(k2, sub[: k2.shape[0], : k2.shape[1]], 1.0)
@@ -209,7 +212,7 @@ def make_field(rr):
     """Half-scan ratio crop -> lightly smoothed field. Traced from the scan itself rather
     than an enlarged quarter-size copy, so fine lines keep their drawn width and close
     lines (spiral turns, hatching) stay apart. The slight blur only removes JPEG noise."""
-    im = Image.fromarray((np.clip(rr, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))
+    im = Image.fromarray((np.clip(rr, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8 * PX))
     f = np.asarray(im, float) / 255
     f[:3] = 1
     f[-3:] = 1
@@ -309,9 +312,13 @@ def trace_candidate(c, page):
         return None
     geom = page in GEOMETRIC
     sigma, eps = (0.8, 0.9) if geom else (1.2, 0.45)
+    # The scans are enlarged from a much smaller original, so every edge carries a
+    # short wobble; smoothing along the outline irons it out. Geometric plates keep
+    # crisp corners, so they get only a little.
+    sigma, eps = sigma * PX * (min(SMOOTH, 1.5) if geom else SMOOTH), eps * PX * DETAIL
     x0, y0, x1, y1 = ink_bbox(f, level)
     W, H = x1 - x0, y1 - y0
-    min_area = 110
+    min_area = 110 * PX * PX
     extra = {}
 
     # Long strips: try to recover one seamless repeat along the long axis.
@@ -324,7 +331,7 @@ def trace_candidate(c, page):
             extra["rotated"] = True
         # Find the repeat on a softened copy: fine hand-drawn wobble lowers the match
         # score, and the old, blurrier trace found these periods reliably.
-        soft = np.asarray(Image.fromarray((np.clip(strip, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.0)), float) / 255
+        soft = np.asarray(Image.fromarray((np.clip(strip, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3.0 * PX)), float) / 255
         got = find_period(soft, level)
         # Needs a confident match, at least 1.5 repeats, and a period that is not
         # a sliver of the strip's height.
