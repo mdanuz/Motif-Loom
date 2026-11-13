@@ -131,7 +131,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if not isinstance(mat, dict) or not isinstance(mat.get("ground"), dict):
                         raise ValueError("That is not a material.")
                     pal = p.get("palette")
-                    if pal is not None and not (isinstance(pal, list) and len(pal) == 4 and all(isinstance(c, str) and re.match(r"^#[0-9a-fA-F]{6}$", c) for c in pal)):
+                    if pal is not None and not (isinstance(pal, list) and len(pal) in (4, 7, 10) and all(isinstance(c, str) and re.match(r"^#[0-9a-fA-F]{6}$", c) for c in pal)):
                         raise ValueError("Bad palette.")
                     entry = {"name": name, "material": mat, "palette": pal}
                 with LOCK:

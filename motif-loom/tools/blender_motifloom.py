@@ -11,9 +11,11 @@ or, from Python inside Blender:
 
 The material uses BaseColor, Normal, ORM (or Roughness/Metallic/AO), Height (as bump) and
 Opacity when present. With recolour=True it rebuilds the colour from ColorMask and Shade and
-exposes the four palette colours as RGB nodes you can change, the same maths as the engines:
+exposes the palette colours as RGB nodes you can change, the same maths as the engines:
 
     flat   = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B
+             (+ Ink 2, Fill A 2, Fill B 2 from ColorMask2 and set 3 from ColorMask3, when exported;
+              their weights also come off the ground)
     flat   = mix(grout, flat, ColorMask.A)        (only when the material is not cut out)
     colour = flat * Shade * 2
 
@@ -78,23 +80,28 @@ def build(folder, recolour=False, obj=None, bump=0.25, name=None):
         # Palette colours as editable RGB nodes.
         pal = meta.get("palette") or ["#808080"] * 4
         grout = exp.get("grout", [0.64, 0.62, 0.58])
-        sep = N.new("ShaderNodeSeparateColor"); sep.location = (-450, 700)
-        L.new(cmask.outputs["Color"], sep.inputs["Color"])
+        # One ColorMask per colour set: R, G, B are that set's ink, fill A and fill B.
+        masks = [cmask] + [m for m in (tex("ColorMask2", False, 1300), tex("ColorMask3", False, 1600)) if m]
+        zone_w = []
+        for j, mk in enumerate(masks):
+            sep = N.new("ShaderNodeSeparateColor"); sep.location = (-450, 700 + 300 * j)
+            L.new(mk.outputs["Color"], sep.inputs["Color"])
+            zone_w += [sep.outputs[0], sep.outputs[1], sep.outputs[2]]
         acc = None
-        weights = {}
-        # ground weight = 1 - R - G - B
-        s1 = N.new("ShaderNodeMath"); s1.operation = "ADD"; s1.location = (-250, 900)
-        L.new(sep.outputs[0], s1.inputs[0]); L.new(sep.outputs[1], s1.inputs[1])
-        s2 = N.new("ShaderNodeMath"); s2.operation = "ADD"; s2.location = (-100, 900)
-        L.new(s1.outputs[0], s2.inputs[0]); L.new(sep.outputs[2], s2.inputs[1])
-        gw = N.new("ShaderNodeMath"); gw.operation = "SUBTRACT"; gw.use_clamp = True; gw.location = (50, 900)
+        # ground weight = 1 - (sum of every zone weight)
+        total = zone_w[0]
+        for i, w in enumerate(zone_w[1:]):
+            ad = N.new("ShaderNodeMath"); ad.operation = "ADD"; ad.location = (-250 + 30 * i, 1400)
+            L.new(total, ad.inputs[0]); L.new(w, ad.inputs[1])
+            total = ad.outputs[0]
+        gw = N.new("ShaderNodeMath"); gw.operation = "SUBTRACT"; gw.use_clamp = True; gw.location = (50, 1400)
         gw.inputs[0].default_value = 1.0
-        L.new(s2.outputs[0], gw.inputs[1])
-        weights = [gw.outputs[0], sep.outputs[0], sep.outputs[1], sep.outputs[2]]
-        labels = ["Ground", "Ink", "Fill A", "Fill B"]
-        for k in range(4):
+        L.new(total, gw.inputs[1])
+        weights = [gw.outputs[0]] + zone_w
+        labels = ["Ground", "Ink", "Fill A", "Fill B", "Ink 2", "Fill A 2", "Fill B 2", "Ink 3", "Fill A 3", "Fill B 3"]
+        for k in range(len(weights)):
             rgb = N.new("ShaderNodeRGB"); rgb.label = labels[k]; rgb.location = (-250, 600 - 120 * k)
-            rgb.outputs[0].default_value = _hex(pal[k])
+            rgb.outputs[0].default_value = _hex(pal[k] if k < len(pal) else pal[1 + (k - 1) % 3])
             sc = N.new("ShaderNodeVectorMath"); sc.operation = "SCALE"; sc.location = (0, 600 - 120 * k)
             L.new(rgb.outputs[0], sc.inputs[0]); L.new(weights[k], sc.inputs["Scale"])
             if acc is None:

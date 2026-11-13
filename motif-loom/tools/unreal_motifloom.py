@@ -11,8 +11,9 @@ Creates, under <dest>/<name>/:
     (OpenGL normal maps get "Flip Green Channel", since Unreal expects DirectX);
   * M_<name>: the material straight from the maps (BaseColor, Normal, ORM, Opacity);
   * M_<name>_Recolour and MI_<name>_Recolour: the colour is rebuilt from ColorMask and Shade, and
-    the four palette colours are parameters (Ground, Ink, FillA, FillB) you change per instance:
-        flat   = Ground*(1-R-G-B) + Ink*R + FillA*G + FillB*B
+    the palette colours are parameters (Ground, Ink, FillA, FillB, and Ink2, FillA2, FillB2 ... when
+    the export has ColorMask2 or ColorMask3) you change per instance:
+        flat   = Ground*(1-R-G-B) + Ink*R + FillA*G + FillB*B   (+ the extra sets, also taken off Ground)
         flat   = lerp(Grout, flat, ColorMask.A)        (not for cut-out materials)
         colour = flat * pow(2*Shade, 2.2)
 Cut-out materials (lace, patches, trims) are set to Masked and two-sided.
@@ -25,6 +26,13 @@ import os
 import unreal
 
 AT = unreal.AssetToolsHelpers.get_asset_tools()
+PARAMS = ("Ground", "Ink", "FillA", "FillB", "Ink2", "FillA2", "FillB2", "Ink3", "FillA3", "FillB3")
+
+
+def _pal(pal, k):
+    # Colours of a set the palette does not list fall back to the same zone of set 1.
+    return pal[k] if k < len(pal) else pal[1 + (k - 1) % 3]
+
 MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
 
@@ -115,7 +123,7 @@ def build(folder, dest="/Game/MotifLoom"):
         if suffix == "Normal":
             asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
             asset.set_editor_property("flip_green_channel", gl)
-        elif suffix in ("ORM", "ColorMask", "Wear"):
+        elif suffix in ("ORM", "ColorMask", "ColorMask2", "ColorMask3", "Wear"):
             asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
         else:
             asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
@@ -139,24 +147,29 @@ def build(folder, dest="/Game/MotifLoom"):
         cm = _sample(r, tex["ColorMask"], "masks", -1400, -300)
         sh = _sample(r, tex["Shade"], "masks", -1400, 0)
         pal = meta.get("palette") or ["#808080"] * 4
+        # One ColorMask per colour set: R, G, B are that set's ink, fill A and fill B.
+        masks = [cm] + [_sample(r, tex[s], "masks", -1400, 300 + 300 * j) for j, s in enumerate(("ColorMask2", "ColorMask3")) if tex.get(s)]
+        zone_w = [(mk, ch) for mk in masks for ch in ("R", "G", "B")]
+        names = PARAMS[:1 + len(zone_w)]
         params = []
-        for k, label in enumerate(("Ground", "Ink", "FillA", "FillB")):
-            p = MEL.create_material_expression(r, unreal.MaterialExpressionVectorParameter, -1100, -700 + 120 * k)
+        for k, label in enumerate(names):
+            p = MEL.create_material_expression(r, unreal.MaterialExpressionVectorParameter, -1100, -700 - 120 * len(names) + 120 * k)
             p.set_editor_property("parameter_name", label)
-            p.set_editor_property("default_value", _lin(pal[k]))
+            p.set_editor_property("default_value", _lin(_pal(pal, k)))
             params.append(p)
-        # ground weight = saturate(1 - (R + G + B))
-        add1 = MEL.create_material_expression(r, unreal.MaterialExpressionAdd, -1100, -250)
-        MEL.connect_material_expressions(cm, "R", add1, "A"); MEL.connect_material_expressions(cm, "G", add1, "B")
-        add2 = MEL.create_material_expression(r, unreal.MaterialExpressionAdd, -950, -250)
-        MEL.connect_material_expressions(add1, "", add2, "A"); MEL.connect_material_expressions(cm, "B", add2, "B")
-        one_minus = MEL.create_material_expression(r, unreal.MaterialExpressionOneMinus, -800, -250)
-        MEL.connect_material_expressions(add2, "", one_minus, "")
-        gw = MEL.create_material_expression(r, unreal.MaterialExpressionSaturate, -650, -250)
+        # ground weight = saturate(1 - (sum of every zone weight))
+        total = zone_w[0]
+        for i, w in enumerate(zone_w[1:]):
+            a = MEL.create_material_expression(r, unreal.MaterialExpressionAdd, -1100 + 40 * i, -250)
+            MEL.connect_material_expressions(total[0], total[1], a, "A"); MEL.connect_material_expressions(w[0], w[1], a, "B")
+            total = (a, "")
+        one_minus = MEL.create_material_expression(r, unreal.MaterialExpressionOneMinus, -800, -200)
+        MEL.connect_material_expressions(total[0], total[1], one_minus, "")
+        gw = MEL.create_material_expression(r, unreal.MaterialExpressionSaturate, -650, -200)
         MEL.connect_material_expressions(one_minus, "", gw, "")
-        weights = [(gw, ""), (cm, "R"), (cm, "G"), (cm, "B")]
+        weights = [(gw, "")] + zone_w
         acc = None
-        for k in range(4):
+        for k in range(len(weights)):
             mul = MEL.create_material_expression(r, unreal.MaterialExpressionMultiply, -500, -700 + 120 * k)
             MEL.connect_material_expressions(params[k], "", mul, "A")
             MEL.connect_material_expressions(weights[k][0], weights[k][1], mul, "B")
@@ -193,8 +206,8 @@ def build(folder, dest="/Game/MotifLoom"):
             EAL.delete_asset(f"{dest}/{mi_name}")
         mi = AT.create_asset(mi_name, dest, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         MEL.set_material_instance_parent(mi, r)
-        for k, label in enumerate(("Ground", "Ink", "FillA", "FillB")):
-            MEL.set_material_instance_vector_parameter_value(mi, label, _lin(pal[k]))
+        for k, label in enumerate(names):
+            MEL.set_material_instance_vector_parameter_value(mi, label, _lin(_pal(pal, k)))
         EAL.save_loaded_asset(mi)
         report["M_Recolour"] = r.get_path_name()
         report["MI"] = mi.get_path_name()

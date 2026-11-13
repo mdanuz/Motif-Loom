@@ -67,6 +67,13 @@ button.primary:disabled { opacity: .55; cursor: progress; }
 .presets button.on { border-color: var(--accent); color: var(--accent); }
 .zonetabs { display: flex; margin: 8px 0 4px; }
 .zonetabs button { flex: 1; }
+.zonetabs.many { flex-wrap: wrap; }
+.zonetabs.many button { flex: 1 0 22%; }
+.setbadge { display: inline-block; min-width: 15px; margin-right: 5px; padding: 0 3px; border-radius: 3px; background: #6d5a2e; color: var(--text); font-size: 10px; text-align: center; }
+#presetTarget { margin: 4px 0 8px; }
+#presetTarget .hint { margin: 0 0 4px; }
+#presetTarget .seg { display: flex; }
+#presetTarget .seg button { flex: 1; }
 #materialGlobal { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
 
 .layouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }

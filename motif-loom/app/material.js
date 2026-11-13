@@ -74,6 +74,14 @@ export const MATERIAL_PRESETS = {
     ground: G("stone", { puff: 0.6 }), ink: Z("raised", { puff: 0.9 }), f1: Z("raised", { puff: 0.5 }), f2: Z("raised", { puff: 0.3 }) },
 };
 
+// Colour sets. Each layer draws with one set: its own Ink, Fill A and Fill B, each with its own
+// colour (palette entries 1 + 3*set ...) and its own material zone. Set 1 is the original three.
+export const MAX_SETS = 3;
+export const ZONE_KEYS = ["ink", "f1", "f2", "ink2", "f3", "f4", "ink3", "f5", "f6"];
+export const ZONE_LABELS = ["Ink", "Fill A", "Fill B", "Ink 2", "Fill A 2", "Fill B 2", "Ink 3", "Fill A 3", "Fill B 3"];
+// A zone the material does not define yet behaves like the same zone of set 1.
+export const zoneOf = (mat, k) => mat[ZONE_KEYS[k]] ?? mat[ZONE_KEYS[k % 3]];
+
 export function presetMaterial(key) {
   const p = MATERIAL_PRESETS[key];
   return { preset: key, scale: 1, tileCm: 30, ...JSON.parse(JSON.stringify({ ground: p.ground, ink: p.ink, f1: p.f1, f2: p.f2 })) };
@@ -391,8 +399,13 @@ function ground(mat, n, cnt, m, zones, cols) {
     // Which colour the cell takes: the zone covering its centre, if that zone joins the cells.
     const x = Math.min(n - 1, Math.max(0, Math.floor((((cu % 1) + 1) % 1) * n))), y = Math.min(n - 1, Math.max(0, Math.floor((((cv % 1) + 1) % 1) * n)));
     const i = y * n + x;
-    let best = 0, bv = Math.max(0, 1 - m[0][i] - m[1][i] - m[2][i]);
-    for (let k = 0; k < 3; k++) if (CELLULAR.has(zones[k].type) && m[k][i] * (k === 0 ? 1.4 : 1) > bv) { bv = m[k][i] * (k === 0 ? 1.4 : 1); best = k + 1; }
+    let sum = 0;
+    for (let k = 0; k < m.length; k++) sum += m[k][i];
+    let best = 0, bv = Math.max(0, 1 - sum);
+    for (let k = 0; k < m.length; k++) {
+      const v = m[k][i] * (k % 3 === 0 ? 1.4 : 1); // ink lines are thin, so favour them
+      if (CELLULAR.has(zones[k].type) && v > bv) { bv = v; best = k + 1; }
+    }
     return best;
   };
   const depth = 0.16 * (g.puff ?? 0.5);
@@ -595,22 +608,25 @@ function ground(mat, n, cnt, m, zones, cols) {
 
 function claimCells(m, zones, type, Cx, Cy, n) {
   const cx = (x) => Math.floor(((x + 0.5) * Cx) / n), cy = (y) => Math.floor(((y + 0.5) * Cy) / n);
-  const sums = new Float32Array(4 * Cx * Cy);
+  const Z = m.length, L1 = Z + 1;
+  const sums = new Float32Array(L1 * Cx * Cy);
   for (let y = 0; y < n; y++) {
     const r = cy(y) * Cx;
     for (let x = 0; x < n; x++) {
-      const i = y * n + x, c = (r + cx(x)) * 4;
-      const a = m[0][i], b = m[1][i], d = m[2][i];
-      sums[c] += Math.max(0, 1 - a - b - d);
-      sums[c + 1] += a * 1.8; // lines are thin, so favour them in mixed cells
-      sums[c + 2] += b;
-      sums[c + 3] += d;
+      const i = y * n + x, c = (r + cx(x)) * L1;
+      let cover = 0;
+      for (let k = 0; k < Z; k++) {
+        const a = m[k][i];
+        cover += a;
+        sums[c + k + 1] += k % 3 === 0 ? a * 1.8 : a; // lines are thin, so favour them in mixed cells
+      }
+      sums[c] += Math.max(0, 1 - cover);
     }
   }
   let label = new Uint8Array(Cx * Cy);
   for (let c = 0; c < Cx * Cy; c++) {
     let best = 0;
-    for (let k = 1; k < 4; k++) if (sums[c * 4 + k] > sums[c * 4 + best]) best = k;
+    for (let k = 1; k < L1; k++) if (sums[c * L1 + k] > sums[c * L1 + best]) best = k;
     label[c] = best;
   }
   // Tidy up: a lone cell that matches none of its eight neighbours, while the four beside it
@@ -632,7 +648,7 @@ function claimCells(m, zones, type, Cx, Cy, n) {
     for (let x = 0; x < n; x++) {
       const i = y * n + x, L = label[r + cx(x)];
       const owner = L > 0 && zones[L - 1].type === type ? L - 1 : -1;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < Z; k++) {
         if (owner >= 0) m[k][i] = k === owner ? 1 : 0;
         else if (zones[k].type === type) m[k][i] = 0;
       }
@@ -643,15 +659,27 @@ function claimCells(m, zones, type, Cx, Cy, n) {
 // Stitch types whose edges fray. Grid stitches (cross, knit) and hard surfaces do not.
 const FRAYS = new Set(["satin", "wool", "tatami", "couched", "felt", "lacecloth"]);
 
-export function bake(mask, n, palette, mat, opt = {}) {
-  const N = n * n, cnt = counts(mat);
-  const cols = palette.map(hexRGB);
-  const zones = [mat.ink, mat.f1, mat.f2];
-  const m = [0, 1, 2].map((k) => {
+// masks: one RGBA colour mask per colour set (R ink, G fill A, B fill B of that set; alpha of the
+// first is the trim or patch body). A single mask is set 1 only, as before.
+export function bake(masks, n, palette, mat, opt = {}) {
+  if (!Array.isArray(masks)) masks = [masks];
+  const mask = masks[0];
+  const N = n * n, cnt = counts(mat), Z = masks.length * 3;
+  const cols = [];
+  for (let k = 0; k <= Z; k++) cols.push(hexRGB(palette[k] ?? palette[k === 0 ? 0 : 1 + ((k - 1) % 3)]));
+  const zones = [];
+  const m = [];
+  for (let k = 0; k < Z; k++) {
+    const src = masks[Math.floor(k / 3)], c = k % 3;
+    let z = zoneOf(mat, k);
     const a = new Float32Array(N);
-    if (zones[k].type !== "none") for (let i = 0; i < N; i++) a[i] = mask[i * 4 + k] / 255;
-    return a;
-  });
+    let any = false;
+    if (z.type !== "none") for (let i = 0; i < N; i++) { const v = src[i * 4 + c]; if (v) { a[i] = v / 255; any = true; } }
+    // An extra set with nothing drawn in a zone costs nothing and adds no metal or carving.
+    if (k >= 3 && !any) z = { ...z, type: "none" };
+    zones.push(z);
+    m.push(a);
+  }
 
   // Cross-stitch and knit colourwork: give each stitch cell to whichever zone covers most of it.
   const C = cnt.cross;
@@ -663,7 +691,7 @@ export function bake(mask, n, palette, mat, opt = {}) {
   const damage = new Float32Array(N);
   if (wear.fray > 0) {
     const rag = fbm(n, 96, 3, seed + 1), holes = fbm(n, 220, 2, seed + 2);
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < Z; k++) {
       if (!FRAYS.has(zones[k].type)) continue;
       const e = blur(m[k], n, 2.5 / 2048), mk = m[k];
       for (let i = 0; i < N; i++) {
@@ -689,7 +717,7 @@ export function bake(mask, n, palette, mat, opt = {}) {
   const OP = new Float32Array(N);
   // For recolouring in the engine: how much of each zone ends up in every pixel (a ColorMask
   // that matches the stitches, not just the flat pattern), and the flat palette colour there.
-  const WZ = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], P = new Float32Array(N * 3);
+  const WZ = Array.from({ length: Z }, () => new Float32Array(N)), P = new Float32Array(N * 3);
   let zk = -1;
   const add = (i, w, h, col, shade, rough, metal, sheen, ang, op = 1) => {
     H[i] += w * h;
@@ -701,7 +729,7 @@ export function bake(mask, n, palette, mat, opt = {}) {
     if (ang !== null) { D2c[i] += w * Math.cos(2 * ang); D2s[i] += w * Math.sin(2 * ang); }
   };
 
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < Z; k++) {
     zk = k;
     const z = zones[k], mk = m[k], col = cols[k + 1];
     const puff = z.puff ?? 0.6, sheen = z.sheen ?? 0.7, dens = z.density ?? 1;
@@ -996,6 +1024,15 @@ export function bake(mask, n, palette, mat, opt = {}) {
       sh[i * 4] = sh[i * 4 + 1] = sh[i * 4 + 2] = v; sh[i * 4 + 3] = 255;
     }
     out.colormask = cm;
+    // Extra colour sets: ColorMask2 (R ink 2, G fill A 2, B fill B 2), ColorMask3 likewise.
+    for (let s = 1; s < masks.length; s++) {
+      const c2 = new Uint8ClampedArray(N * 4);
+      for (let i = 0; i < N; i++) {
+        c2[i * 4] = WZ[s * 3][i] * 255 + 0.5; c2[i * 4 + 1] = WZ[s * 3 + 1][i] * 255 + 0.5; c2[i * 4 + 2] = WZ[s * 3 + 2][i] * 255 + 0.5;
+        c2[i * 4 + 3] = 255;
+      }
+      out["colormask" + (s + 1)] = c2;
+    }
     out.shade = sh;
     if (dirtMask || fadeMask || wear.fray > 0 || wear.pilling > 0) {
       // Wear mask: R dirt, G fade, B damage (fraying and pilling), for blending wear in the engine.

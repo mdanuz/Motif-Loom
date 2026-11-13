@@ -88,6 +88,8 @@ function addContour(path, c, smooth) {
   path.closePath();
 }
 
+import { ZONE_KEYS } from "./material.js";
+
 const shapeCache = new Map();
 export function shapeOf(motif, clean) {
   const useClean = clean && motif.clean;
@@ -178,8 +180,11 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     if (!motif || layer.hidden) continue;
     const shape = shapeOf(motif, layer.clean);
     const mats = matricesFor(layer, motif, info, W, Ht, shift);
-    const inkColour = pal[layer.inkSlot || "ink"];
-    const [c1, c2] = layer.swap ? [pal.f2, pal.f1] : [pal.f1, pal.f2];
+    // Each layer draws with one colour set; its line colour picks within that set.
+    const base = 3 * (layer.set || 0), slot = layer.inkSlot || "ink";
+    const inkColour = slot === "ground" ? pal.ground : pal[ZONE_KEYS[base + ["ink", "f1", "f2"].indexOf(slot)]] ?? pal.ink;
+    const [f1, f2] = [pal[ZONE_KEYS[base + 1]] ?? pal.f1, pal[ZONE_KEYS[base + 2]] ?? pal.f2];
+    const [c1, c2] = layer.swap ? [f2, f1] : [f1, f2];
     const paint = (path, colour, m) => {
       ctx.fillStyle = colour;
       ctx.strokeStyle = colour;
@@ -395,13 +400,25 @@ function drawTrim(ctx, W, Ht, tr, pal, shift) {
   }
 }
 
-export function paletteFor(mode, project) {
-  const [ground, ink, f1, f2] = project.palette;
-  if (mode === "mask") return { ground: "#000000", ink: "#ff0000", f1: "#00ff00", f2: "#0000ff" };
-  if (mode === "height") return project.invertRelief
-    ? { ground: "#ffffff", ink: "#000000", f1: "#8c8c8c", f2: "#b3b3b3" }
-    : { ground: "#000000", ink: "#ffffff", f1: "#737373", f2: "#4d4d4d" };
-  return { ground, ink, f1, f2 };
+// Colours keyed by zone (ground, ink, f1, f2, ink2, f3, f4, ink3, f5, f6). The mask for colour
+// set s paints that set's zones red, green and blue and everything else black, so a layer of
+// another set on top correctly hides what it covers.
+export function paletteFor(mode, project, set = 0) {
+  const p = project.palette, out = {};
+  if (mode === "mask") {
+    out.ground = "#000000";
+    ZONE_KEYS.forEach((k, i) => { out[k] = Math.floor(i / 3) === set ? ["#ff0000", "#00ff00", "#0000ff"][i % 3] : "#000000"; });
+    return out;
+  }
+  if (mode === "height") {
+    const g = project.invertRelief ? ["#ffffff", "#000000", "#8c8c8c", "#b3b3b3"] : ["#000000", "#ffffff", "#737373", "#4d4d4d"];
+    out.ground = g[0];
+    ZONE_KEYS.forEach((k, i) => { out[k] = g[1 + (i % 3)]; });
+    return out;
+  }
+  out.ground = p[0];
+  ZONE_KEYS.forEach((k, i) => { out[k] = p[i + 1] ?? p[1 + (i % 3)]; });
+  return out;
 }
 
 export function newCanvas(w, h) {
@@ -411,10 +428,10 @@ export function newCanvas(w, h) {
   return c;
 }
 
-export function renderTile(size, mode, project, motifs) {
+export function renderTile(size, mode, project, motifs, set = 0) {
   const c = newCanvas(size, size);
   const ctx = c.getContext("2d", { willReadFrequently: mode === "height" || mode === "normal" });
-  drawLayers(ctx, size, size, project, motifs, paletteFor(mode === "normal" ? "height" : mode, project));
+  drawLayers(ctx, size, size, project, motifs, paletteFor(mode === "normal" ? "height" : mode, project, set));
   if (mode === "height" || mode === "normal") return finishRelief(c, ctx, size, mode, project);
   return c;
 }

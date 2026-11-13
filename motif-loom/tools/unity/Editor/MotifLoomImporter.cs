@@ -6,7 +6,7 @@
 //       metallic/smoothness map Unity expects from ORM, and creates a Lit material.
 //   Assets > Motif Loom > Recolour…                bakes a new BaseColor from ColorMask and Shade
 //       with four colours you pick, using the same maths as the Studio:
-//         flat   = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B
+//         flat   = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B   (+ sets 2 and 3 from ColorMask2/3)
 //         flat   = lerp(grout, flat, ColorMask.a)   (not for cut-out materials)
 //         colour = flat * Shade * 2                  (in display space)
 //
@@ -15,6 +15,7 @@
 //
 // NOT TESTED: Unity was not available when this was written.
 
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -100,23 +101,40 @@ public static class MotifLoomImporter
         return t;
     }
 
-    public static void Recolour(string folder, Color ground, Color ink, Color fillA, Color fillB)
+    public static void Recolour(string folder, Color ground, Color ink, Color fillA, Color fillB) =>
+        Recolour(folder, new[] { ground, ink, fillA, fillB });
+
+    // colours: Ground, then Ink, Fill A, Fill B of each colour set (sets 2 and 3 read ColorMask2 and 3).
+    public static void Recolour(string folder, Color[] colours)
     {
         string name = Path.GetFileName(folder);
-        var cm = Readable($"{folder}/T_{name}_ColorMask.png").GetPixels();
+        var masks = new List<Color[]>();
+        for (int s = 1; s <= 3; s++)
+        {
+            string p = $"{folder}/T_{name}_ColorMask{(s == 1 ? "" : s.ToString())}.png";
+            if (File.Exists(p)) masks.Add(Readable(p).GetPixels()); else break;
+        }
+        var cm = masks[0];
         var sh = Readable($"{folder}/T_{name}_Shade.png").GetPixels();
         bool cut = File.Exists($"{folder}/T_{name}_Opacity.png");
         var grout = new Color(0.64f, 0.62f, 0.58f);
         var size = Readable($"{folder}/T_{name}_Shade.png");
+        Color Col(int k) => k < colours.Length ? colours[k] : colours[1 + (k - 1) % 3];
         var outPx = new Color[cm.Length];
         for (int i = 0; i < cm.Length; i++)
         {
-            Color m = cm[i];
-            float g = Mathf.Clamp01(1 - m.r - m.g - m.b);
-            Color flat = ground * g + ink * m.r + fillA * m.g + fillB * m.b;
-            if (!cut) flat = Color.Lerp(grout, flat, m.a);
-            float s = sh[i].r * 2;
-            outPx[i] = new Color(Mathf.Clamp01(flat.r * s), Mathf.Clamp01(flat.g * s), Mathf.Clamp01(flat.b * s), cut ? m.a : 1);
+            Color flat = Color.black;
+            float used = 0;
+            for (int s = 0; s < masks.Count; s++)
+            {
+                Color m = masks[s][i];
+                flat += Col(1 + 3 * s) * m.r + Col(2 + 3 * s) * m.g + Col(3 + 3 * s) * m.b;
+                used += m.r + m.g + m.b;
+            }
+            flat += Col(0) * Mathf.Clamp01(1 - used);
+            if (!cut) flat = Color.Lerp(grout, flat, cm[i].a);
+            float sv = sh[i].r * 2;
+            outPx[i] = new Color(Mathf.Clamp01(flat.r * sv), Mathf.Clamp01(flat.g * sv), Mathf.Clamp01(flat.b * sv), cut ? cm[i].a : 1);
         }
         var tex = new Texture2D(size.width, size.height, TextureFormat.RGBA32, false);
         tex.SetPixels(outPx); tex.Apply();
@@ -129,8 +147,12 @@ public static class MotifLoomImporter
 
 public class MotifLoomRecolourWindow : EditorWindow
 {
+    static readonly string[] Labels = { "Ground", "Ink", "Fill A", "Fill B", "Ink 2", "Fill A 2", "Fill B 2", "Ink 3", "Fill A 3", "Fill B 3" };
     string folder = "";
-    Color ground = new Color(0.08f, 0.19f, 0.37f), ink = new Color(0.88f, 0.72f, 0.31f), fillA = new Color(0.15f, 0.33f, 0.6f), fillB = new Color(0.05f, 0.13f, 0.26f);
+    Color[] colours = {
+        new Color(0.08f, 0.19f, 0.37f), new Color(0.88f, 0.72f, 0.31f), new Color(0.15f, 0.33f, 0.6f), new Color(0.05f, 0.13f, 0.26f),
+        new Color(0.79f, 0.59f, 0.18f), new Color(0.11f, 0.23f, 0.29f), new Color(0.49f, 0.17f, 0.16f),
+        new Color(0.83f, 0.72f, 0.42f), new Color(0.11f, 0.48f, 0.33f), new Color(0.04f, 0.16f, 0.12f) };
 
     [MenuItem("Assets/Motif Loom/Recolour…")]
     static void Open() => GetWindow<MotifLoomRecolourWindow>("Motif Loom Recolour");
@@ -139,11 +161,12 @@ public class MotifLoomRecolourWindow : EditorWindow
     {
         EditorGUILayout.LabelField("Imported folder (Assets/MotifLoom/<name>)");
         folder = EditorGUILayout.TextField(folder);
-        ground = EditorGUILayout.ColorField("Ground", ground);
-        ink = EditorGUILayout.ColorField("Ink", ink);
-        fillA = EditorGUILayout.ColorField("Fill A", fillA);
-        fillB = EditorGUILayout.ColorField("Fill B", fillB);
+        // Show the colours of every colour set the export has (ColorMask2, ColorMask3).
+        string name = Path.GetFileName(folder);
+        int sets = 1;
+        while (sets < 3 && File.Exists($"{folder}/T_{name}_ColorMask{sets + 1}.png")) sets++;
+        for (int k = 0; k < 1 + 3 * sets; k++) colours[k] = EditorGUILayout.ColorField(Labels[k], colours[k]);
         if (GUILayout.Button("Bake recoloured BaseColor") && Directory.Exists(folder))
-            MotifLoomImporter.Recolour(folder, ground, ink, fillA, fillB);
+            MotifLoomImporter.Recolour(folder, colours);
     }
 }

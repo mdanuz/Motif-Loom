@@ -1,5 +1,5 @@
 import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon } from "./engine.js";
-import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts } from "./material.js";
+import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 
 const $ = (id) => document.getElementById(id);
@@ -33,13 +33,46 @@ const DEFAULTS = {
 const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
-  zoneTab: "ink", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
+  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
 let project = null;
 
 function name(c) { return state.review[c.id]?.name || `${c.family} ${c.id.slice(1)}`; }
 function approved() { return state.catalog.filter((c) => state.review[c.id]?.status === "approved"); }
+
+// ---- Colour sets -------------------------------------------------------------------
+// Each layer draws with one colour set. Set 1 is Ink, Fill A and Fill B; sets 2 and 3 add three
+// more colours and three more material zones each, so layers can differ in colour and stitch.
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const SET_SEEDS = [1, 5, 10]; // palettes that give sets 2 and 3 their starting colours
+function setsUsed(p = project) {
+  return 1 + Math.min(MAX_SETS - 1, Math.max(0, ...p.layers.map((l) => l.set || 0)));
+}
+// Give every set in use its colours and material zones (copied from set 1 the first time).
+function ensureSets(p = project) {
+  const sets = setsUsed(p);
+  for (let k = 0; k < 3 * sets; k++) {
+    if (p.palette.length < k + 2) p.palette.push(k < 3 ? "#808080" : PALETTES[SET_SEEDS[Math.floor(k / 3)]][2 + (k % 3)]);
+    if (p.material?.ground && !p.material[ZONE_KEYS[k]]) p.material[ZONE_KEYS[k]] = clone(zoneOf(p.material, k));
+  }
+}
+// A material preset applied to all sets, or to one set's zones only (set 1 also takes the ground).
+function applyPreset(keep, key, target = "all") {
+  const fresh = presetMaterial(key);
+  if (target === "all") {
+    const mat = { ...fresh, scale: keep.scale ?? 1, tileCm: keep.tileCm ?? 30, wear: keep.wear, strokes: keep.strokes };
+    for (let k = 3; k < ZONE_KEYS.length; k++) if (keep[ZONE_KEYS[k]]) mat[ZONE_KEYS[k]] = clone(fresh[ZONE_KEYS[k % 3]]);
+    return mat;
+  }
+  const s = +target, mat = { ...keep, preset: "custom" };
+  if (s === 0) mat.ground = clone(fresh.ground);
+  for (let c = 0; c < 3; c++) mat[ZONE_KEYS[3 * s + c]] = clone(fresh[ZONE_KEYS[c]]);
+  return mat;
+}
+// Swap in a four-colour palette without losing the colours of sets 2 and 3.
+const withExtras = (cols, old = project.palette) => [...cols, ...old.slice(cols.length)];
 
 async function loadMotif(id) {
   if (state.motifs.has(id)) return state.motifs.get(id);
@@ -99,8 +132,9 @@ function bakeKey() {
 }
 
 function runBake(worker, n, full = false, proj = project) {
-  const mask = renderTile(n, "mask", proj, state.motifs);
-  const data = mask.getContext("2d").getImageData(0, 0, n, n).data;
+  // One colour mask per colour set in use.
+  const masks = [];
+  for (let s = 0; s < setsUsed(proj); s++) masks.push(renderTile(n, "mask", proj, state.motifs, s).getContext("2d").getImageData(0, 0, n, n).data.buffer);
   const id = ++bake.seq;
   return new Promise((resolve, reject) => {
     const on = (e) => {
@@ -112,8 +146,8 @@ function runBake(worker, n, full = false, proj = project) {
     const fail = (e) => { worker.removeEventListener("message", on); reject(new Error(e.message || "The material worker stopped.")); };
     worker.addEventListener("message", on);
     worker.addEventListener("error", fail);
-    worker.postMessage({ id, n, mask: data.buffer, palette: proj.palette, material: materialOf(proj),
-      strength: proj.normalStrength ?? 1, full }, [data.buffer]);
+    worker.postMessage({ id, n, masks, palette: proj.palette, material: materialOf(proj),
+      strength: proj.normalStrength ?? 1, full }, masks);
   });
 }
 
@@ -460,6 +494,7 @@ function renderLayers() {
     const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") },
       el("img", { src: `/data/svg/${l.id}.svg`, alt: "" }),
       el("span", { className: "nm", textContent: c ? name(c) : l.id }));
+    if (l.set) row.querySelector(".nm").prepend(el("span", { className: "setbadge", textContent: l.set + 1, title: `Colour set ${l.set + 1}` }));
     const up = el("button", { className: "icon", textContent: "↑", title: "Move up", disabled: i === project.layers.length - 1 });
     const eye = el("button", { className: "icon", textContent: l.hidden ? "Show" : "Hide" });
     const del = el("button", { className: "icon", textContent: "✕", title: "Remove layer", disabled: project.layers.length === 1 });
@@ -508,6 +543,15 @@ function renderLayerControls() {
     sel.append(el("option", { value: v, textContent: t, selected: l.inkSlot === v })));
   sel.onchange = () => mutate(() => { l.inkSlot = sel.value; });
   host.append(el("div", { className: "field" }, el("label", { htmlFor: slotId, textContent: "Line colour" }), sel));
+  const sets = el("div", { className: "seg" });
+  for (let s = 0; s < MAX_SETS; s++) {
+    const b = el("button", { textContent: String(s + 1), className: (l.set || 0) === s ? "on" : "", title: `Colour set ${s + 1}` });
+    b.onclick = () => mutate(() => { if (s) l.set = s; else delete l.set; ensureSets(); }, true);
+    sets.append(b);
+  }
+  host.append(el("div", { className: "field" }, el("label", { textContent: "Colour set" }), sets));
+  if (project.layers.length > 1 || l.set)
+    host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   const t = el("div", { className: "toggles" });
   if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
   toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
@@ -516,8 +560,8 @@ function renderLayerControls() {
 }
 
 function renderColour() {
-  const labels = ["Ground", "Ink", "Fill A", "Fill B"];
-  $("swatches").replaceChildren(...project.palette.map((c, i) => {
+  const labels = ["Ground", ...ZONE_LABELS];
+  $("swatches").replaceChildren(...project.palette.slice(0, 1 + 3 * setsUsed()).map((c, i) => {
     const input = el("input", { type: "color", value: c, ariaLabel: labels[i] });
     let started = false;
     input.oninput = () => {
@@ -533,7 +577,7 @@ function renderColour() {
     const b = el("button", { className: "pal" },
       el("i", {}, ...cols.map((c) => { const s = el("b"); s.style.background = c; return s; })),
       el("span", { textContent: n }));
-    b.onclick = () => mutate(() => { project.palette = [...cols]; }, true);
+    b.onclick = () => mutate(() => { project.palette = withExtras(cols); }, true);
     return b;
   }));
 }
@@ -595,7 +639,7 @@ function markPresets() {
   $("presets").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.key === cur.preset));
   $("presetHint").textContent = MATERIAL_PRESETS[cur.preset]?.hint
     ?? (cur.preset?.startsWith("saved:") ? `Team preset "${cur.preset.slice(6)}", stored in data/presets.json.` : "Custom material. Pick a preset to start again.");
-  const c = counts(cur), cm = cur.tileCm ?? 30, zones = [cur.ink, cur.f1, cur.f2];
+  const c = counts(cur), cm = cur.tileCm ?? 30, zones = Array.from({ length: 3 * setsUsed() }, (_, k) => zoneOf(cur, k));
   const usesCross = cur.ground.type === "aida" || zones.some((z) => z.type === "cross");
   const usesKnit = cur.ground.type === "knit" || zones.some((z) => z.type === "knit");
   $("scaleHint").textContent = usesKnit
@@ -623,11 +667,13 @@ function renderMaterial() {
       el("img", { src: `icons/${k}.png`, alt: "" }), el("span", { textContent: p.label }));
     b.dataset.key = k;
     b.onclick = () => {
+      const target = setsUsed() > 1 ? state.presetSet : "all";
       mutate(() => {
-        const keep = project.material;
-        project.material = { ...presetMaterial(k), scale: keep.scale ?? 1, tileCm: keep.tileCm ?? 30, wear: keep.wear, strokes: keep.strokes };
+        project.material = applyPreset(project.material, k, target);
+        ensureSets();
         // Lace is usually a border, so the first lace preset switches the trim edge on.
-        if (["netlace", "guipure", "crochet"].includes(k) && project.trim === undefined) project.trim = { ...TRIM_DEFAULTS, on: true };
+        if (["netlace", "guipure", "crochet"].includes(k) && project.trim === undefined && (target === "all" || target === "0"))
+          project.trim = { ...TRIM_DEFAULTS, on: true };
       }, true);
       if (k !== "flat" && !glMode() && !state.sawMaterial) { state.sawMaterial = true; setMode("3d"); }
     };
@@ -648,7 +694,8 @@ function renderMaterial() {
     b.onclick = () => mutate(() => {
       const keep = project.material;
       project.material = { ...JSON.parse(JSON.stringify(sp.material)), preset: "saved:" + sp.name, strokes: keep.strokes };
-      if (sp.palette) project.palette = [...sp.palette];
+      if (sp.palette) project.palette = withExtras(sp.palette);
+      ensureSets();
     }, true);
     $("presets").append(b);
   }
@@ -668,7 +715,27 @@ function renderMaterial() {
     persist();
   };
   $("presets").append(save);
-  $("zoneTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.zone === state.zoneTab));
+  const nSets = setsUsed(), target = $("presetTarget");
+  target.hidden = nSets < 2;
+  if (nSets > 1) {
+    if (state.presetSet !== "all" && +state.presetSet >= nSets) state.presetSet = "all";
+    const seg = el("div", { className: "seg" });
+    for (const [v, t] of [["all", "All sets"], ...Array.from({ length: nSets }, (_, s) => [String(s), `Set ${s + 1}`])]) {
+      const b = el("button", { textContent: t, className: state.presetSet === v ? "on" : "" });
+      b.onclick = () => { state.presetSet = v; renderMaterial(); };
+      seg.append(b);
+    }
+    target.replaceChildren(el("p", { className: "hint", textContent: "Presets apply to" }), seg);
+  }
+  const tabs = ["ground", ...ZONE_KEYS.slice(0, 3 * nSets)];
+  if (!tabs.includes(state.zoneTab)) state.zoneTab = "ink";
+  $("zoneTabs").classList.toggle("many", nSets > 1);
+  $("zoneTabs").replaceChildren(...tabs.map((k) => {
+    const b = el("button", { textContent: k === "ground" ? "Ground" : ZONE_LABELS[ZONE_KEYS.indexOf(k)], className: k === state.zoneTab ? "on" : "" });
+    b.dataset.zone = k;
+    b.onclick = () => { state.zoneTab = k; $("zoneTabs").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); renderZoneControls(); };
+    return b;
+  }));
   renderZoneControls();
   const g = $("materialGlobal");
   g.replaceChildren();
@@ -768,7 +835,7 @@ function renderWear() {
   const again = el("button", { className: "ghost small", textContent: "New pattern", title: "Same amounts, different placement" });
   again.onclick = () => mutate(() => { project.material.wear = { ...w, seed: ((w.seed ?? 1) % 997) + 1 }; });
   host.append(el("div", { className: "row" }, el("h2", { textContent: "Wear" }), again));
-  const hasMetal = ["ink", "f1", "f2"].some((k) => ["couched", "wire"].includes(project.material[k].type)) || project.material.ground.type === "metal";
+  const hasMetal = ZONE_KEYS.slice(0, 3 * setsUsed()).some((k, i) => ["couched", "wire"].includes(zoneOf(project.material, i).type)) || project.material.ground.type === "metal";
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
     slider(host, label, w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
@@ -779,7 +846,9 @@ function renderWear() {
 function renderZoneControls() {
   const host = $("zoneControls");
   host.replaceChildren();
-  const key = state.zoneTab, z = project.material[key];
+  const key = state.zoneTab;
+  if (key !== "ground" && !project.material[key]) project.material[key] = clone(zoneOf(project.material, ZONE_KEYS.indexOf(key)));
+  const z = project.material[key];
   const restructure = (fn) => { mutate(() => editMaterial(fn)); renderZoneControls(); };
   if (key === "ground") {
     pickList(host, "Cloth", GROUND_TYPES, z.type, (v) => restructure((m) => { m.ground.type = v; }));
@@ -911,6 +980,7 @@ async function exportMaterial(folder, size, status, A = 1) {
   if (out.wear) maps.push(["Wear", out.wear]);
   if (out.variation) maps.push(["Variation", out.variation]);
   maps.push(["ColorMask", out.colormask || null]);
+  for (const s of [2, 3]) if (out["colormask" + s]) maps.push(["ColorMask" + s, out["colormask" + s]]);
   if (out.shade) maps.push(["Shade", out.shade]);
   for (const [suffix, px] of maps) {
     status.textContent = `Writing ${suffix}…`;
@@ -924,12 +994,16 @@ async function exportMaterial(folder, size, status, A = 1) {
   if (out.seam > 3 && !project.patch?.on) problems.push(`material edges change ${out.seam.toFixed(1)}× faster than the interior`);
   const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1`, ms: out.ms, materialSeamRatio: +out.seam.toFixed(3), counts: out.counts,
     orm: "R = ambient occlusion, G = roughness, B = metallic", wear: "R = dirt, G = fade, B = fraying and pilling",
-    recolour: "flat = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B; if not cut out, flat = mix(grout, flat, ColorMask.A); colour = flat * Shade * 2",
+    recolour: RECOLOUR, zones: zoneNames(),
     grout: [0.64, 0.62, 0.58], cut: !!out.cut, palette: project.palette,
     variation: "Tile at a different scale from the texture (for example 0.23x) and multiply into colour or roughness", normal: project.normalFormat } };
   await fetch(`/api/export?folder=${folder}&file=${folder}_project.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
   return { count: maps.length, problems, ms: out.ms };
 }
+
+const RECOLOUR = "flat = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B; if not cut out, flat = mix(grout, flat, ColorMask.A); colour = flat * Shade * 2. "
+  + "With ColorMask2 (and 3), their R, G, B are ink, fill A and fill B of set 2 (and 3): add them the same way and take them off the ground weight too.";
+const zoneNames = () => ["Ground", ...ZONE_LABELS.slice(0, 3 * setsUsed())];
 
 const safeName = (s) => String(s || "tile").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) || "tile";
 
@@ -960,11 +1034,12 @@ async function exportOne(folder, size, A, status) {
   }
   {
     const maps = [["BaseColor", "color"], ["ColorMask", "mask"], ["Height", "height"], ["Normal", "normal"]];
+    for (let s = 1; s < setsUsed(); s++) maps.push(["ColorMask" + (s + 1), "mask", s]);
     let failure = null;
-    for (const [suffix, mode] of maps) {
+    for (const [suffix, mode, set] of maps) {
       status.textContent = `Rendering ${suffix} at ${size}…`;
       await new Promise((r) => setTimeout(r, 20));
-      const c = stripOf(renderTile(size, mode, project, state.motifs), A);
+      const c = stripOf(renderTile(size, mode, project, state.motifs, set), A);
       if (mode === "color" && !project.patch?.on) {
         const s = seamReport(project, state.motifs, Math.min(size, 2048));
         if (!s.ok) failure = `Seam check failed: ${(s.bad * 100).toFixed(2)}% of edge pixels differ.`;
@@ -972,7 +1047,7 @@ async function exportOne(folder, size, A, status) {
       const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${suffix}.png`, { method: "POST", body: await blobOf(c) });
       if (!res.ok) throw new Error(`The server refused ${suffix}.`);
     }
-    let count = 4;
+    let count = maps.length;
     if (project.trim?.on || project.patch?.on) {
       // Opacity from the strip's alpha, for engines that want it as its own map.
       const m = renderTile(size, "mask", project, state.motifs), d = m.getContext("2d").getImageData(0, 0, size, size);
@@ -981,7 +1056,7 @@ async function exportOne(folder, size, A, status) {
       if (!res.ok) throw new Error("The server refused Opacity.");
       count++;
     }
-    const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1` } };
+    const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1`, recolour: RECOLOUR, zones: zoneNames() } };
     await fetch(`/api/export?folder=${folder}&file=${folder}_project.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
     return (failure ? failure + " " : "") + `Saved ${count} maps (${size * A} × ${size}) to exports/${folder}/`;
   }
@@ -1016,10 +1091,10 @@ async function runBatch(mats, pals, go, out) {
       const pj = JSON.parse(JSON.stringify(base));
       const saved = m.startsWith("saved:") ? state.presets.find((p) => "saved:" + p.name === m) : null;
       const keep = materialOf(base);
-      pj.material = saved ? JSON.parse(JSON.stringify(saved.material))
-        : { ...presetMaterial(m), scale: keep.scale ?? 1, tileCm: keep.tileCm ?? 30, wear: keep.wear, strokes: keep.strokes };
+      pj.material = saved ? JSON.parse(JSON.stringify(saved.material)) : applyPreset(keep, m);
       const palName = pv === "current" ? "Current" : PALETTES[+pv][0];
-      pj.palette = pv === "current" ? (saved?.palette ? [...saved.palette] : [...base.palette]) : PALETTES[+pv].slice(1);
+      pj.palette = withExtras(pv === "current" ? (saved?.palette ?? base.palette) : PALETTES[+pv].slice(1), base.palette);
+      ensureSets(pj);
       const folder = safeName(`${base.name}_${saved ? saved.name : MATERIAL_PRESETS[m].label}_${palName}`);
       project = pj;
       out.textContent = `Exporting ${done + 1} of ${total}: ${folder}…`;
@@ -1071,9 +1146,9 @@ async function exportSheet(go, out, sheetName) {
   const folder = safeName(sheetName);
   go.disabled = true;
   try {
-    const names = ["BaseColor", "Normal", "Height", "Roughness", "AO", "ORM", "Metallic", "Opacity", "ColorMask", "Shade"];
+    const names = ["BaseColor", "Normal", "Height", "Roughness", "AO", "ORM", "Metallic", "Opacity", "ColorMask", "ColorMask2", "ColorMask3", "Shade"];
+    const used = new Set(names.filter((k) => !["Metallic", "ColorMask2", "ColorMask3"].includes(k)));
     const sheets = Object.fromEntries(names.map((k) => { const c = newCanvas(S, S); return [k, c]; }));
-    let metal = false;
     const layout = [];
     for (let r = 0; r < rows.length; r++) {
       const pj = rows[r].project;
@@ -1083,9 +1158,11 @@ async function exportSheet(go, out, sheetName) {
       if (project.normalFormat === "opengl") for (let i = 1; i < o.nrm.length; i += 4) o.nrm[i] = 255 - o.nrm[i];
       const opaque = (px) => { const g = new Uint8ClampedArray(px.length); for (let i = 0; i < px.length; i += 4) { g[i] = g[i + 1] = g[i + 2] = px[i + 3]; g[i + 3] = 255; } return g; };
       const black = new Uint8ClampedArray(h * h * 4); for (let i = 3; i < black.length; i += 4) black[i] = 255;
-      if (o.metal) metal = true;
+      if (o.metal) used.add("Metallic");
+      if (o.colormask2) used.add("ColorMask2");
+      if (o.colormask3) used.add("ColorMask3");
       const px = { BaseColor: o.alb, Normal: o.nrm, Height: o.height, Roughness: o.rough, AO: o.ao, ORM: o.orm,
-        Metallic: o.metal || black, Opacity: o.opacity || opaque(o.alb), ColorMask: o.colormask, Shade: o.shade };
+        Metallic: o.metal || black, Opacity: o.opacity || opaque(o.alb), ColorMask: o.colormask, ColorMask2: o.colormask2 || black, ColorMask3: o.colormask3 || black, Shade: o.shade };
       for (const k of names) {
         const tile = canvasOf(px[k], h);
         sheets[k].getContext("2d").drawImage(stripOf(tile, slots), 0, r * h);
@@ -1093,7 +1170,7 @@ async function exportSheet(go, out, sheetName) {
       layout.push({ row: r, label: rows[r].label, y: r * h, height: h, v0: r / slots, v1: (r + 1) / slots });
     }
     for (const k of names) {
-      if (k === "Metallic" && !metal) continue;
+      if (!used.has(k)) continue;
       out.textContent = `Writing ${k}…`;
       const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${k}.png`, { method: "POST", body: await blobOf(sheets[k]) });
       if (!res.ok) throw new Error(`The server refused ${k}.`);
@@ -1246,6 +1323,7 @@ async function boot() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem("motifloom.project")); } catch { /* start fresh */ }
   project = saved?.layers?.every((l) => review[l.id]?.status === "approved") && LAYOUTS[saved.layout] ? saved : defaultProject();
+  ensureSets();
   await Promise.all(project.layers.map((l) => loadMotif(l.id)));
 
   document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => setView(t.dataset.view); });
@@ -1257,7 +1335,6 @@ async function boot() {
   segmented("previewRepeat", "r", (r) => { state.repeat = +r; paintView(); });
   segmented("shape3d", "shape", (s) => { state.viewer.view.shape = s; paintView(); });
   segmented("backdrop", "bg", (b) => { state.viewer.view.backdrop = b; paintView(); });
-  segmented("zoneTabs", "zone", (z) => { state.zoneTab = z; renderZoneControls(); });
   $("search").oninput = (e) => { state.filter.q = e.target.value; renderLibrary(); };
   $("seams").onchange = (e) => { state.showSeams = e.target.checked; paintView(); };
   $("undo").onclick = undo;
@@ -1274,16 +1351,16 @@ async function boot() {
   sizeHint();
   $("name").onchange = (e) => mutate(() => { project.name = e.target.value.trim() || "tile"; });
   $("engine").onchange = (e) => mutate(() => { project.normalFormat = e.target.value; });
-  $("harmony").onclick = () => mutate(() => { project.palette = harmony(); }, true);
+  $("harmony").onclick = () => mutate(() => { project.palette = withExtras(harmony()); }, true);
   $("shuffle").onclick = () => mutate(() => {
     const p = project.palette, a = [p[2], p[3], p[0], p[1]];
-    project.palette = Math.random() < 0.5 ? a : [p[1], p[0], p[3], p[2]];
+    project.palette = withExtras(Math.random() < 0.5 ? a : [p[1], p[0], p[3], p[2]]);
   }, true);
   $("paletteImage").onchange = (e) => {
     const f = e.target.files[0];
     if (!f) return;
     const img = new Image();
-    img.onload = () => { mutate(() => { project.palette = extractPalette(img); }, true); URL.revokeObjectURL(img.src); };
+    img.onload = () => { mutate(() => { project.palette = withExtras(extractPalette(img)); }, true); URL.revokeObjectURL(img.src); };
     img.src = URL.createObjectURL(f);
     e.target.value = "";
   };

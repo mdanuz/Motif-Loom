@@ -95,6 +95,21 @@ Click **Import artwork** above the Library and choose a PNG, JPG or SVG.
 Imports are approved automatically and listed under **Mine**. Hover a card and click ✕ to remove one.
 Files live in `data/motifs`, `data/svg` and `data/crops` with a `u_` prefix, listed in `data/user.json`.
 
+## Colour sets: more colours, a material per layer
+
+Every layer draws with one **colour set**. Set 1 is the usual Ink, Fill A and Fill B. Pick **2** or
+**3** under Colour set in the layer controls, and that layer gets three colours of its own (Ink 2,
+Fill A 2, Fill B 2, and so on), up to ten colours with the ground. Each set also has its own material
+zones, so one layer can be satin stitch while another is couched gold. Layers in sets 2 and 3 show a
+small number badge in the layer list.
+
+- The Colour panel shows the extra swatches once a layer uses the set. Palette buttons, Generate,
+  Shuffle and From image change the first four colours and keep the others.
+- The Material panel adds tabs for the extra zones. **Presets apply to** chooses whether a preset
+  sets every set at once, or only one set's zones. Set 1 also takes the preset's ground.
+- Exports add `T_<name>_ColorMask2.png` (and `ColorMask3`) for recolouring, laid out like ColorMask.
+- Sets cost nothing when unused. A project with one set exports exactly as before.
+
 ## Materials
 
 The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
@@ -136,6 +151,7 @@ With any preset other than Flat, Export writes:
 | `T_<name>_Roughness.png`, `_AO.png`, `_Metallic.png` | Metallic only when a zone is couched gold |
 | `T_<name>_ORM.png` | R = AO, G = roughness, B = metallic (Unreal packing) |
 | `T_<name>_ColorMask.png` | How much of each zone ends up in every pixel: R ink, G fill A, B fill B. A is grout (mosaic, tile) or opacity (lace) |
+| `T_<name>_ColorMask2.png`, `_ColorMask3.png` | The same for colour sets 2 and 3, when a layer uses them |
 | `T_<name>_Shade.png` | Brightness relative to the flat palette colour, halved (0.5 means unchanged) |
 | `T_<name>_Opacity.png` | Lace, trims and patches only |
 | `T_<name>_Wear.png` | R dirt, G fade, B fraying and pilling, when Wear is used |
@@ -146,10 +162,13 @@ With any preset other than Flat, Export writes:
 One export gives any colourway:
 
     flat   = ground*(1-R-G-B) + ink*R + fillA*G + fillB*B      (R, G, B from ColorMask)
+             + ink2*R2 + fillA2*G2 + fillB2*B2, with R2+G2+B2 also taken off the ground weight
+                                                               (from ColorMask2; set 3 the same way)
     flat   = mix(grout, flat, ColorMask.A)                     (not for cut-out materials)
     colour = flat * Shade * 2                                  (display space; in linear: flat * (2*Shade)^2.2)
 
 Grout is (0.64, 0.62, 0.58). Checked against fresh bakes in a second palette: within 2 of 255 for every material.
+With two colour sets the rebuild is as close as with one (median 1 of 255 at 512 px, in the Studio and in Blender).
 
 ## Patches, batch export and trim sheets
 
@@ -163,10 +182,10 @@ Grout is (0.64, 0.62, 0.58). Checked against fresh bakes in a second palette: wi
 
 | Tool | File | Tested |
 |---|---|---|
-| Blender | `tools/blender_motifloom.py` | Yes, Blender 5.1 render: DirectX and OpenGL exports match exactly, recolour and lace cut-outs work |
-| Unreal Engine 5 | `tools/unreal_motifloom.py` | Yes, UE 5.6 headless: textures, both materials and the instance build correctly. Not viewed in a lit viewport |
+| Blender | `tools/blender_motifloom.py` | Yes, Blender 5.1 render: DirectX and OpenGL exports match exactly, recolour (with colour sets) and lace cut-outs work |
+| Unreal Engine 5 | `tools/unreal_motifloom.py` | Yes, UE 5.6 headless: textures, both materials and the instance build correctly, with Ink2, FillA2, FillB2 parameters for colour sets. Not viewed in a lit viewport |
 | Substance Painter | `tools/substance_painter_motifloom.py` | No, Painter was not running |
-| Unity (Built-in, URP) | `tools/unity/Editor/MotifLoomImporter.cs` | No, Unity is not installed |
+| Unity (Built-in, URP) | `tools/unity/Editor/MotifLoomImporter.cs` | No, Unity is not installed (the recolour window lists colour-set colours when the export has them) |
 
 Each file explains how to run it. Unreal and Blender get a recolour material whose palette colours are
 parameters. Unity gets an editor tool that bakes a recoloured BaseColor.
