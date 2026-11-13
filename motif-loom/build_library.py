@@ -7,6 +7,7 @@ import glob
 import json
 import os
 import sys
+import time
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -17,7 +18,9 @@ import vectrace as tr  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 DATA = os.path.join(HERE, "data")
-UP = 2  # field upsample over the quarter-size plate
+LEAN = float(os.environ.get("ML_LEAN", 0.5))  # 0 = half-way edge, 1 = the plate's Otsu level
+MASK_GROW = int(os.environ.get("ML_GROW", 13))
+FINE = 2  # tracing resolution over the quarter-size detection plate (half the scan)
 
 FAMILIES = [
     (20, 27, "Figures & Animals"), (28, 31, "Plants & Lotus"), (32, 37, "Palmette & Foliage"),
@@ -150,6 +153,13 @@ def detect(page_path):
     W, H = im.size
     im.draft("L", (W // 4, H // 4))
     im = im.convert("L")
+    fine = Image.open(page_path)
+    fine.draft("L", (W // FINE, H // FINE))
+    fine = fine.convert("L")
+    # Same paper estimate as the detection plate, at twice its resolution.
+    fs = fine.resize((fine.width // 2, fine.height // 2), Image.BOX)
+    fbg = fs.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(25)).resize(fine.size, Image.BICUBIC)
+    rf = np.clip(np.asarray(fine, float) / (np.asarray(fbg, float) + 1), 0, 1)
     r = ratio_image(im)
     t = otsu(r)
     ink = r < t
@@ -178,17 +188,29 @@ def detect(page_path):
         region = groups[Y0:Y1, X0:X1] == g
         sel = ink[Y0:Y1, X0:X1] & region
         keep = morph(sel, ImageFilter.MaxFilter(5))
-        rr = np.where(keep, r[Y0:Y1, X0:X1], 1.0)
-        out.append({"box": (X0, Y0, X1, Y1), "ratio": rr, "t": t})
+        # Trace at FINE scale; the motif's own ink region (labels excluded) masks the crop.
+        # Wider than the detection mask: hairline sprays and dots barely register at
+        # quarter size, but they belong to the motif.
+        k2 = morph(keep.repeat(FINE, 0).repeat(FINE, 1), ImageFilter.MaxFilter(MASK_GROW)) & (groups[Y0:Y1, X0:X1] == g).repeat(FINE, 0).repeat(FINE, 1)
+        sub = rf[Y0 * FINE: Y1 * FINE, X0 * FINE: X1 * FINE]
+        k2 = k2[: sub.shape[0], : sub.shape[1]]
+        rr = np.where(k2, sub[: k2.shape[0], : k2.shape[1]], 1.0)
+        dark = rr[rr < t]
+        paper = float(np.median(rr[k2 & (rr >= t)])) if (k2 & (rr >= t)).any() else 1.0
+        inkv = float(np.percentile(dark, 10)) if dark.size else t - 0.2
+        # Half-way between paper and ink: the edge sits where the drawn line's edge is.
+        half = (paper + inkv) / 2
+        level = min(max(half + LEAN * (t - half), 0.3), 0.8)
+        out.append({"box": (X0, Y0, X1, Y1), "ratio": rr, "t": t, "level": level})
     return im, out
 
 
 def make_field(rr):
-    """Quarter-size ratio crop -> upsampled, smoothed field. Scans are 6x upscales,
-    so this blur removes interpolation stair-steps without losing real detail."""
-    im = Image.fromarray((rr * 255).astype(np.uint8))
-    up = im.resize((im.width * UP, im.height * UP), Image.BICUBIC).filter(ImageFilter.GaussianBlur(2.0))
-    f = np.asarray(up, float) / 255
+    """Half-scan ratio crop -> lightly smoothed field. Traced from the scan itself rather
+    than an enlarged quarter-size copy, so fine lines keep their drawn width and close
+    lines (spiral turns, hatching) stay apart. The slight blur only removes JPEG noise."""
+    im = Image.fromarray((np.clip(rr, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))
+    f = np.asarray(im, float) / 255
     f[:3] = 1
     f[-3:] = 1
     f[:, :3] = 1
@@ -282,7 +304,7 @@ def rotational_order(f, level):
 
 def trace_candidate(c, page):
     f = make_field(c["ratio"])
-    level = min(c["t"] + 0.03, 0.8)
+    level = c["level"]
     if not (f < level).any():
         return None
     geom = page in GEOMETRIC
@@ -300,7 +322,10 @@ def trace_candidate(c, page):
         if H > W:
             strip = np.rot90(strip)
             extra["rotated"] = True
-        got = find_period(strip, level)
+        # Find the repeat on a softened copy: fine hand-drawn wobble lowers the match
+        # score, and the old, blurrier trace found these periods reliably.
+        soft = np.asarray(Image.fromarray((np.clip(strip, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.0)), float) / 255
+        got = find_period(soft, level)
         # Needs a confident match, at least 1.5 repeats, and a period that is not
         # a sliver of the strip's height.
         if got and got[1] >= 0.58 and strip.shape[1] >= 1.5 * got[0] and got[0] >= 0.4 * strip.shape[0]:
@@ -342,6 +367,20 @@ def trace_candidate(c, page):
     return out
 
 
+def write(path, text):
+    """Write, retrying briefly: on Windows a virus scanner or indexer can hold a file
+    that was just rewritten, and open() then fails with EINVAL or a permission error."""
+    for attempt in range(20):
+        try:
+            with open(path, "w") as f:
+                f.write(text)
+            return
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scans", required=True)
@@ -367,12 +406,10 @@ def main():
             motif = {"id": mid, **m, "ink": paths["ink"], "z": paths["z"]}
             if clean:
                 motif["clean"] = clean
-            with open(os.path.join(DATA, "motifs", mid + ".json"), "w") as f:
-                json.dump(motif, f, separators=(",", ":"))
+            write(os.path.join(DATA, "motifs", mid + ".json"), json.dumps(motif, separators=(",", ":")))
             w, h = m["w"], m["h"]
             box = (-w / 2 - 20, -h / 2 - 20, w + 40, h + 40) if m["kind"] == "stamp" else (-540, -h / 2 - 40, 1080, h + 80)
-            with open(os.path.join(DATA, "svg", mid + ".svg"), "w") as f:
-                f.write(tr.svg_of(paths, box))
+            write(os.path.join(DATA, "svg", mid + ".svg"), tr.svg_of(paths, box))
             crop = im.crop(c["box"]).convert("L")
             crop.thumbnail((220, 220))
             crop.save(os.path.join(DATA, "crops", mid + ".jpg"), quality=70)

@@ -37,6 +37,12 @@ python -I cells.py
 Re-running keeps the decisions stored in `data/review.json`. Candidate IDs depend on detection order,
 so if you change detection settings, re-check earlier approvals.
 
+Motifs are found on a quarter-size copy of each plate but traced from a half-size one, with the edge
+set between the paper and ink levels, so fine lines keep their drawn width and close lines (spiral
+turns, hatching) stay apart. Two settings can be changed through environment variables:
+`ML_LEAN` (0 = edge half-way between paper and ink, 1 = the plate's overall threshold, default 0.5;
+higher is bolder) and `ML_GROW` (how far past the detected ink hairlines are kept, default 13).
+
 ## Files
 
 | Path | Purpose |
