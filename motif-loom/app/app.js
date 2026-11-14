@@ -593,8 +593,8 @@ function paletteNote() {
 }
 
 // A colour-theory palette for set 1, with matching colours for any extra sets in use.
-function theoryPalette(opts = {}) {
-  const g = generate(opts), extra = setsUsed() > 1 ? companions(g.colours, setsUsed() - 1) : [];
+function theoryPalette(opts = {}, sets = setsUsed()) {
+  const g = generate(opts), extra = sets > 1 ? companions(g.colours, sets - 1) : [];
   state.paletteName = g.name;
   return [...g.colours, ...extra, ...project.palette.slice(4 + extra.length)];
 }
@@ -934,60 +934,169 @@ function wireKeep() {
   document.addEventListener("click", (e) => { if (k.open && !k.contains(e.target)) k.open = false; });
 }
 
+// Randomize composes a tile the way a pattern designer would, from one of several recipes,
+// and varies every layer setting (size, turn, mirror, fills, line weight, colour set). A short
+// memory keeps it from reusing recent motifs, families, layouts and recipes.
+const RECENT = { ids: [], families: [], layouts: [], recipes: [] };
+const remember = (list, v, max) => { list.push(v); if (list.length > max) list.shift(); };
+const RECIPES = [
+  ["solo", 20], ["duet", 22], ["trio", 12], ["frieze", 14], ["bandfield", 10], ["scatter", 10], ["cellover", 7], ["mixed", 5],
+];
+
 async function randomize() {
   const keep = keeps();
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const rnd = Math.random, range = (a, b) => a + (b - a) * rnd();
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const weighted = (pairs) => { let t = pairs.reduce((s, p) => s + p[1], 0) * rnd(); for (const [v, w] of pairs) if ((t -= w) <= 0) return v; return pairs[0][0]; };
   const list = approved();
-  const stamps = list.filter((c) => c.kind === "stamp");
+  const stamps = list.filter((c) => c.kind === "stamp"), bands = list.filter((c) => c.kind === "band");
   const cells = list.filter((c) => c.kind === "cell");
-  const bands = list.filter((c) => c.kind === "band");
-  const layout = keep.has("layout") ? project.layout : pick(Object.keys(LAYOUTS));
-  const L = LAYOUTS[layout];
-  // Motifs drawn on the same plate, or of the same family, were made to go together, so a
-  // second motif comes from the first one's plate or family three times in four.
-  const partner = (first, pool) => {
-    const kin = pool.filter((c) => c.id !== first.id && (c.page === first.page || c.family === first.family));
-    return kin.length && Math.random() < 0.75 ? pick(kin) : pick(pool);
+  // A motif not used lately, from a family not used lately (if the pool allows). With `like`,
+  // it prefers the same plate or family, since those were drawn to go together.
+  const fresh = (pool, like = null) => {
+    let p = pool.filter((c) => !RECENT.ids.includes(c.id));
+    if (like) {
+      const kin = p.filter((c) => c.id !== like.id && (c.page === like.page || c.family === like.family));
+      if (kin.length && rnd() < 0.6) p = kin;
+    } else {
+      const other = p.filter((c) => !RECENT.families.includes(c.family));
+      if (other.length) p = other;
+    }
+    const c = pick(p.length ? p : pool);
+    remember(RECENT.ids, c.id, 40);
+    return c;
   };
-  let layers = null;
-  if (!keep.has("motifs")) {
+  const layoutKeys = Object.keys(LAYOUTS).filter((k) => !RECENT.layouts.includes(k));
+  const layout = keep.has("layout") ? project.layout : pick(layoutKeys);
+  const L = LAYOUTS[layout];
+  const wrap1 = (v) => ((v % 1) + 1) % 1;
+  // Per-layer flair, so two tiles with the same motif still differ.
+  const flair = (l, accent = false) => {
+    if (rnd() < 0.3) l.flip = true;
+    if (rnd() < 0.3) l.swap = true;
+    if (rnd() < 0.3) l.weight = Math.round(rnd() < 0.35 ? range(-5, -1) : range(2, accent ? 8 : 12));
+    const slot = rnd();
+    if (slot > 0.9) l.inkSlot = "f1"; else if (slot > 0.85) l.inkSlot = "ground";
+    return l;
+  };
+  const turn = () => pick([0, 0, 0, 45, 90, 180, Math.round(range(-30, 30)), Math.round(range(-180, 180))]);
+  const stamp = async (c, x, y, scale, accent = false) => {
+    await loadMotif(c.id);
+    return flair({ id: c.id, ...DEFAULTS.stamp, x: wrap1(x), y: wrap1(y), scale: +scale.toFixed(3), rot: turn() }, accent);
+  };
+  const band = async (c, y, extra = {}) => {
+    await loadMotif(c.id);
+    return flair({ id: c.id, ...DEFAULTS.band, y: wrap1(y), n: 2 + Math.floor(rnd() * 7), rows: 1 + Math.floor(rnd() * 3),
+      yscale: +range(0.6, 1.6).toFixed(2), ...extra });
+  };
+  const [px, py] = L.pos;
+
+  // How much of the tile the pattern covers, from a small black-on-white render.
+  const coverage = (ls, d) => {
+    // Without trim edge or patch, which would count as covered.
+    const test = { ...clone(project), layout, density: d ?? project.density, layers: ls, palette: ["#ffffff", ...Array(9).fill("#000000")], trim: null, patch: null };
+    const c = renderTile(96, "color", test, state.motifs), cv = c.canvas || c;
+    const px = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+    let on = 0, all = 0;
+    for (let i = 0; i < px.length; i += 4) { if (px[i + 3] < 128) continue; all++; if (px[i] < 128) on++; }
+    return all ? on / all : 0;
+  };
+
+  let layers = null, recipe = null, density = null, best = null;
+  // Compose, and try again (up to six times) when the tile comes out nearly empty or clogged;
+  // if none fits, the attempt closest to a comfortable coverage wins.
+  for (let attempt = 0; attempt < 6 && !keep.has("motifs"); attempt++) {
+    const usable = RECIPES.filter(([r]) => !RECENT.recipes.includes(r)
+      && (!["frieze", "bandfield", "mixed"].includes(r) || bands.length) && (r !== "cellover" || cells.length));
+    recipe = weighted(usable.length ? usable : RECIPES);
+    remember(RECENT.recipes, recipe, 2);
     layers = [];
-    const style = Math.random();
-    if (style < 0.25 && cells.length) {
+    const S = L.scale;
+    if (recipe === "solo") {
+      layers.push(await stamp(fresh(stamps), px, py, S * range(0.7, 1.15)));
+      density = pick([1, 2, 2, 3]);
+    } else if (recipe === "duet" || recipe === "trio") {
+      // A main motif, with smaller accents in the gaps between its repeats.
+      const main = fresh(stamps);
+      layers.push(await stamp(main, px, py, S * range(0.75, 1.05)));
+      const spots = recipe === "duet" ? [[0.5, 0.5]] : [[0.5, 0], [0, 0.5]];
+      for (const [dx, dy] of spots) {
+        const a = await stamp(fresh(stamps, main), px + dx, py + dy, S * range(0.28, 0.5), true);
+        if (rnd() < 0.5) a.set = 1;
+        layers.push(a);
+      }
+      density = pick([1, 2, 2, 3]);
+    } else if (recipe === "frieze") {
+      // Stacked borders, sometimes two different ones, otherwise a motif between them.
+      const b1 = fresh(bands);
+      layers.push(await band(b1, 0));
+      if (rnd() < 0.5) { const b2 = await band(fresh(bands, b1), 0.5); if (rnd() < 0.5) b2.set = 1; layers.push(b2); }
+      else layers.push(await stamp(fresh(stamps, b1), px, 0.5, S * range(0.35, 0.6), true));
+      density = pick([1, 1, 2]);
+    } else if (recipe === "bandfield") {
+      const b = fresh(bands);
+      layers.push(await band(b, 0, { rows: 1 }));
+      const s2 = await stamp(fresh(stamps, b), px, 0.5, S * range(0.4, 0.7), true);
+      if (rnd() < 0.5) s2.set = 1;
+      layers.push(s2);
+      density = pick([2, 3, 4]);
+    } else if (recipe === "scatter") {
+      // Small motifs, densely repeated: an all-over texture rather than a feature.
+      layers.push(await stamp(fresh(stamps), px, py, S * range(0.45, 0.8)));
+      density = pick([4, 5, 6]);
+    } else if (recipe === "cellover") {
       const c = pick(cells);
       await loadMotif(c.id);
-      layers.push({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(Math.random() * 5) });
-    } else if (style < 0.45 && bands.length) {
-      const c = pick(bands);
-      await loadMotif(c.id);
-      layers.push({ id: c.id, ...DEFAULTS.band, n: 3 + Math.floor(Math.random() * 5), rows: 1 + Math.floor(Math.random() * 3) });
-      if (stamps.length) {
-        const s2 = partner(c, stamps);
-        await loadMotif(s2.id);
-        layers.push({ id: s2.id, ...DEFAULTS.stamp, x: L.pos[0], y: L.pos[1], scale: L.scale * 0.5, rot: 0 });
-      }
-    } else if (stamps.length) {
-      const c = pick(stamps);
-      await loadMotif(c.id);
-      layers.push({ id: c.id, ...DEFAULTS.stamp, x: L.pos[0], y: L.pos[1], scale: L.scale, rot: 0 });
+      layers.push(flair({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(rnd() * 5) }));
+      const s2 = await stamp(fresh(stamps), px, py, S * range(0.3, 0.55), true);
+      s2.set = 1;
+      layers.push(s2);
+      density = pick([1, 2]);
+    } else {
+      // Mixed: a border, a main motif and an accent, each in its own colour set.
+      const b = fresh(bands);
+      layers.push(await band(b, 0, { rows: 1 }));
+      const main = await stamp(fresh(stamps, b), px, 0.5, S * range(0.5, 0.75));
+      main.set = 1;
+      layers.push(main);
+      const acc = await stamp(fresh(stamps, b), px + 0.5, 0.5, S * range(0.22, 0.35), true);
+      acc.set = 2;
+      layers.push(acc);
+      density = pick([1, 2]);
     }
     if (!layers.length) return;
+    const cov = coverage(layers, density), off = Math.max(0, 0.16 - cov, cov - 0.82);
+    if (!best || off < best.off) best = { layers, density, recipe, off };
+    if (!off) break;
   }
+  if (best) ({ layers, density, recipe } = best);
+  if (layers && !layers.length) return;
+  if (!keep.has("layout")) remember(RECENT.layouts, layout, 5);
+  const lead = layers?.find((l) => !l.set) || layers?.[0];
+  if (lead) remember(RECENT.families, state.byId.get(lead.id)?.family, 4);
+
+  // Colour sets the new layers use, so the palette brings colours for each.
+  const sets = layers ? 1 + Math.max(0, ...layers.map((l) => l.set || 0)) : setsUsed();
   let palette = null;
   if (!keep.has("colours")) {
-    if (Math.random() < 0.45) {
+    if (rnd() < 0.4) {
       const [n, ...cols] = pick(PALETTES);
       state.paletteName = n + " (historical)";
-      palette = withExtras(cols);
-    } else palette = theoryPalette();
+      palette = [...cols, ...(sets > 1 ? companions(cols, sets - 1) : []), ...project.palette.slice(4 + 3 * (sets - 1))];
+    } else palette = theoryPalette({}, sets);
+  } else if (layers && sets > setsUsed()) {
+    // Keeping colours, but the new layers need more sets: add matching ones.
+    palette = [...project.palette.slice(0, 4), ...companions(project.palette.slice(0, 4), sets - 1)];
   }
   const material = keep.has("material") ? null : presetMaterial(pick(Object.keys(MATERIAL_PRESETS)));
   mutate(() => {
-    if (!keep.has("layout")) { project.layout = layout; project.density = pick([1, 2, 2, 3, 3, 4]); }
+    if (!keep.has("layout")) { project.layout = layout; if (density) project.density = density; }
     if (layers) { project.layers = layers; state.activeLayer = 0; }
     if (palette) project.palette = palette;
     if (material) project.material = { ...material, wear: project.material?.wear };
+    ensureSets();
   }, true);
+  state.recipe = recipe;
 }
 
 // ---- Export -----------------------------------------------------------------------

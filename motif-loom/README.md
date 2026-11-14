@@ -128,10 +128,19 @@ always read. Colours too vivid for the screen are pulled in by lowering chroma, 
 true. The line under the buttons names the palette and warns when Ink is too close to the ground or
 two fills look alike, whichever way the colours were chosen.
 
-**Randomize** picks a layout, motifs and colours (about half historical, half generated). **Keep**
-beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you untick it.
-When it combines a band with a stamp, the stamp comes from the same plate or motif family three
-times in four, since those were drawn to go together.
+**Randomize** composes a tile from one of eight recipes, the way a pattern designer would: a single
+motif; a main motif with one or two smaller accents in the gaps between its repeats; stacked borders,
+sometimes two different ones, with a motif between them; a border with a field of motifs; a dense
+all-over scatter; a cell pattern with a motif over it; or a border, main motif and accent, each in
+its own colour set. Every layer gets its own size, turn, mirror, swapped fills, line weight and
+sometimes line colour, and accents often go into colour set 2 or 3 with matching colours.
+Accents come from the same plate or motif family as the main motif more often than not, since
+those were drawn to go together. A short memory keeps it off the last 40 motifs, the last few
+families and layouts, and the last two recipes, and a quick check re-rolls tiles that come out
+nearly empty or clogged. Colours are about half historical and half generated.
+
+**Keep** beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you
+untick it.
 
 ## Colour sets: more colours, a material per layer
 
