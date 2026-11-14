@@ -192,15 +192,47 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
       ctx.fill(path, shape.rule);
       ctx.stroke(path); // tucks fills under the ink so no hairlines show between them
     };
+    // Line weight, in motif units (a motif spans 1000). Positive grows the ink outward
+    // from every edge; negative trims it, and the fills grow to close the gap.
+    const wgt = layer.weight || 0;
     for (const m of mats) {
       ctx.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
       if (shape.f1) paint(shape.f1, c1, m);
       if (shape.f2) paint(shape.f2, c2, m);
+      if (wgt < 0) {
+        ctx.lineWidth = -2 * wgt;
+        if (shape.f1) { ctx.strokeStyle = c1; ctx.stroke(shape.f1); }
+        if (shape.f2) { ctx.strokeStyle = c2; ctx.stroke(shape.f2); }
+      }
+    }
+    if (wgt < 0) {
+      // Trim on a layer of its own so the cut does not reach the layers underneath.
+      const c = newCanvas(ctx.canvas.width, ctx.canvas.height), g = c.getContext("2d");
+      g.fillStyle = inkColour;
+      g.lineJoin = "round";
+      g.lineWidth = -2 * wgt;
+      for (const m of mats) {
+        g.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
+        g.fill(shape.ink, "evenodd");
+      }
+      g.globalCompositeOperation = "destination-out";
+      for (const m of mats) {
+        g.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
+        g.stroke(shape.ink);
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(c, 0, 0);
+      ctx.restore();
+      continue;
     }
     ctx.fillStyle = inkColour;
+    ctx.strokeStyle = inkColour;
+    ctx.lineWidth = 2 * wgt;
     for (const m of mats) {
       ctx.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
       ctx.fill(shape.ink, "evenodd");
+      if (wgt > 0) ctx.stroke(shape.ink);
     }
   }
   if (project.patch?.on) drawPatch(ctx, W, Ht, { ...PATCH_DEFAULTS, ...project.patch }, pal);

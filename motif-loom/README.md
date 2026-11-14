@@ -109,6 +109,13 @@ Click **Import artwork** above the Library and choose a PNG, JPG or SVG.
 Imports are approved automatically and listed under **Mine**. Hover a card and click ✕ to remove one.
 Files live in `data/motifs`, `data/svg` and `data/crops` with a `u_` prefix, listed in `data/user.json`.
 
+## Line weight
+
+Every layer has a **Line weight** slider. At "As drawn" the motif is exactly as traced. Move it right to
+thicken the lines, left to thin them; when lines get thinner the fills inside them grow to meet them,
+so no gaps open up. It works on the ink outlines, so very fine lines disappear if you thin them further
+than they are wide. Exports and material bakes use the same weight.
+
 ## Colour sets: more colours, a material per layer
 
 Every layer draws with one **colour set**. Set 1 is the usual Ink, Fill A and Fill B. Pick **2** or

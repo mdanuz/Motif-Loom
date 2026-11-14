@@ -537,6 +537,8 @@ function renderLayerControls() {
     slider(host, "Offset X", l.x, 0, 1, 0.005, (v) => { l.x = v; }, (v) => v.toFixed(2));
     slider(host, "Offset Y", l.y, 0, 1, 0.005, (v) => { l.y = v; }, (v) => v.toFixed(2));
   }
+  slider(host, "Line weight", l.weight || 0, -12, 30, 1, (v) => { if (v) l.weight = v; else delete l.weight; },
+    (v) => (v > 0 ? "+" + v : v < 0 ? "−" + -v : "As drawn"));
   const slotId = "slot";
   const sel = el("select", { id: slotId });
   [["ink", "Ink"], ["f1", "Fill A"], ["f2", "Fill B"], ["ground", "Ground"]].forEach(([v, t]) =>
