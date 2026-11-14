@@ -116,6 +116,23 @@ thicken the lines, left to thin them; when lines get thinner the fills inside th
 so no gaps open up. It works on the ink outlines, so very fine lines disappear if you thin them further
 than they are wide. Exports and material bakes use the same weight.
 
+## Colour and Randomize
+
+**Palettes.** The twelve palette buttons are historical: colours taken from the periods the motifs
+come from (Greek black-figure, Byzantine gold, Egyptian faience and so on). **Generate** builds a new
+palette from colour theory instead. Pick a scheme beside it (monochromatic, analogous,
+complementary, split-complementary, triadic or square) or leave it on Any. It works in OKLCH, where
+equal steps look equally different, and assigns roles by the 60-30-10 rule: a calm Ground, Fill A
+as the secondary colour, Fill B and Ink as accents, with Ink on the far side of lightness so lines
+always read. Colours too vivid for the screen are pulled in by lowering chroma, so the hue stays
+true. The line under the buttons names the palette and warns when Ink is too close to the ground or
+two fills look alike, whichever way the colours were chosen.
+
+**Randomize** picks a layout, motifs and colours (about half historical, half generated). **Keep**
+beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you untick it.
+When it combines a band with a stamp, the stamp comes from the same plate or motif family three
+times in four, since those were drawn to go together.
+
 ## Colour sets: more colours, a material per layer
 
 Every layer draws with one **colour set**. Set 1 is the usual Ink, Fill A and Fill B. Pick **2** or
@@ -124,8 +141,9 @@ Fill A 2, Fill B 2, and so on), up to ten colours with the ground. Each set also
 zones, so one layer can be satin stitch while another is couched gold. Layers in sets 2 and 3 show a
 small number badge in the layer list.
 
-- The Colour panel shows the extra swatches once a layer uses the set. Palette buttons, Generate,
-  Shuffle and From image change the first four colours and keep the others.
+- The Colour panel shows the extra swatches once a layer uses the set. Palette buttons, Shuffle and
+  From image change the first four colours and keep the others; Generate also gives the extra sets
+  matching colours (the same scheme, turned 30° around the wheel).
 - The Material panel adds tabs for the extra zones. **Presets apply to** chooses whether a preset
   sets every set at once, or only one set's zones. Set 1 also takes the preset's ground.
 - Exports add `T_<name>_ColorMask2.png` (and `ColorMask3`) for recolouring, laid out like ColorMask.

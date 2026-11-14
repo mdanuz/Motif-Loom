@@ -186,3 +186,11 @@ body.icons-s .layouts button.tile, body.icons-s .presets button.tile { padding: 
 body.icons-s .tile.add b { font-size: 16px; }
 body.icons-l .layouts, body.icons-l .presets { grid-template-columns: repeat(3, 1fr); gap: 6px; }
 body.icons-l .tile span { font-size: 12px; }
+
+/* Randomize: which parts to keep */
+.keep { position: relative; }
+.keep > summary { list-style: none; display: inline-block; }
+.keep > summary::-webkit-details-marker { display: none; }
+.keep[open] > summary { border-color: #5a5242; }
+.keepmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 6px; padding: 10px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); white-space: nowrap; }

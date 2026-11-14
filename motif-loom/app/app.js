@@ -1,6 +1,7 @@
 import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
+import { generate, checkPalette, companions } from "./colour.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -572,16 +573,30 @@ function renderColour() {
       schedule();
       persist();
     };
-    input.onchange = () => { started = false; };
+    input.onchange = () => { started = false; state.paletteName = null; paletteNote(); };
     return el("label", {}, input, labels[i]);
   }));
   $("palettes").replaceChildren(...PALETTES.map(([n, ...cols]) => {
     const b = el("button", { className: "pal" },
       el("i", {}, ...cols.map((c) => { const s = el("b"); s.style.background = c; return s; })),
       el("span", { textContent: n }));
-    b.onclick = () => mutate(() => { project.palette = withExtras(cols); }, true);
+    b.onclick = () => { state.paletteName = n + " (historical)"; mutate(() => { project.palette = withExtras(cols); }, true); };
     return b;
   }));
+  paletteNote();
+}
+
+// Names the palette and flags colours that will not read well on the tile.
+function paletteNote() {
+  const issues = checkPalette(project.palette.slice(0, 4));
+  $("paletteNote").textContent = [state.paletteName, ...issues].filter(Boolean).join(" ");
+}
+
+// A colour-theory palette for set 1, with matching colours for any extra sets in use.
+function theoryPalette(opts = {}) {
+  const g = generate(opts), extra = setsUsed() > 1 ? companions(g.colours, setsUsed() - 1) : [];
+  state.paletteName = g.name;
+  return [...g.colours, ...extra, ...project.palette.slice(4 + extra.length)];
 }
 
 function renderRelief() {
@@ -903,52 +918,75 @@ function renderPanels() {
 
 // ---- Generators -------------------------------------------------------------------
 
-function harmony(hue = Math.random() * Math.PI * 2) {
-  const scheme = Math.floor(Math.random() * 3);
-  const offset = [Math.PI, (2 * Math.PI) / 3, 0.5][scheme];
-  const light = Math.random() < 0.5;
-  const ground = oklchToHex(light ? 0.82 : 0.32, 0.08, hue);
-  const ink = oklchToHex(light ? 0.24 : 0.84, 0.07, hue + offset);
-  const a = oklchToHex(light ? 0.62 : 0.5, 0.13, hue + offset);
-  const b = oklchToHex(light ? 0.5 : 0.62, 0.11, hue - offset * 0.6);
-  return [ground, ink, a, b];
+// Which parts Randomize leaves alone, remembered per browser.
+const KEEP_KEY = "motifloom.keep";
+function keeps() {
+  return new Set([...document.querySelectorAll("#keep input:checked")].map((i) => i.value));
+}
+function wireKeep() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEEP_KEY)); } catch { /* private window */ }
+  for (const i of document.querySelectorAll("#keep input")) {
+    if (Array.isArray(saved)) i.checked = saved.includes(i.value);
+    i.onchange = () => { try { localStorage.setItem(KEEP_KEY, JSON.stringify([...keeps()])); } catch { /* ignore */ } };
+  }
+  const k = $("keep");
+  document.addEventListener("click", (e) => { if (k.open && !k.contains(e.target)) k.open = false; });
 }
 
 async function randomize() {
+  const keep = keeps();
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const list = approved();
   const stamps = list.filter((c) => c.kind === "stamp");
   const cells = list.filter((c) => c.kind === "cell");
   const bands = list.filter((c) => c.kind === "band");
-  const style = Math.random();
-  const keys = Object.keys(LAYOUTS);
-  const layout = pick(keys);
+  const layout = keep.has("layout") ? project.layout : pick(Object.keys(LAYOUTS));
   const L = LAYOUTS[layout];
-  const layers = [];
-  const addStamp = async (scale, x, y) => {
-    const c = pick(stamps);
-    await loadMotif(c.id);
-    layers.push({ id: c.id, ...DEFAULTS.stamp, x, y, scale, rot: 0 });
+  // Motifs drawn on the same plate, or of the same family, were made to go together, so a
+  // second motif comes from the first one's plate or family three times in four.
+  const partner = (first, pool) => {
+    const kin = pool.filter((c) => c.id !== first.id && (c.page === first.page || c.family === first.family));
+    return kin.length && Math.random() < 0.75 ? pick(kin) : pick(pool);
   };
-  if (style < 0.25 && cells.length) {
-    const c = pick(cells);
-    await loadMotif(c.id);
-    layers.push({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(Math.random() * 5) });
-  } else if (style < 0.45 && bands.length) {
-    const c = pick(bands);
-    await loadMotif(c.id);
-    layers.push({ id: c.id, ...DEFAULTS.band, n: 3 + Math.floor(Math.random() * 5), rows: 1 + Math.floor(Math.random() * 3) });
-    if (stamps.length) await addStamp(L.scale * 0.5, L.pos[0], L.pos[1]);
-  } else if (stamps.length) {
-    await addStamp(L.scale, L.pos[0], L.pos[1]);
+  let layers = null;
+  if (!keep.has("motifs")) {
+    layers = [];
+    const style = Math.random();
+    if (style < 0.25 && cells.length) {
+      const c = pick(cells);
+      await loadMotif(c.id);
+      layers.push({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(Math.random() * 5) });
+    } else if (style < 0.45 && bands.length) {
+      const c = pick(bands);
+      await loadMotif(c.id);
+      layers.push({ id: c.id, ...DEFAULTS.band, n: 3 + Math.floor(Math.random() * 5), rows: 1 + Math.floor(Math.random() * 3) });
+      if (stamps.length) {
+        const s2 = partner(c, stamps);
+        await loadMotif(s2.id);
+        layers.push({ id: s2.id, ...DEFAULTS.stamp, x: L.pos[0], y: L.pos[1], scale: L.scale * 0.5, rot: 0 });
+      }
+    } else if (stamps.length) {
+      const c = pick(stamps);
+      await loadMotif(c.id);
+      layers.push({ id: c.id, ...DEFAULTS.stamp, x: L.pos[0], y: L.pos[1], scale: L.scale, rot: 0 });
+    }
+    if (!layers.length) return;
   }
-  if (!layers.length) return;
+  let palette = null;
+  if (!keep.has("colours")) {
+    if (Math.random() < 0.45) {
+      const [n, ...cols] = pick(PALETTES);
+      state.paletteName = n + " (historical)";
+      palette = withExtras(cols);
+    } else palette = theoryPalette();
+  }
+  const material = keep.has("material") ? null : presetMaterial(pick(Object.keys(MATERIAL_PRESETS)));
   mutate(() => {
-    project.layout = layout;
-    project.density = 1 + Math.floor(Math.random() * 4);
-    project.layers = layers;
-    project.palette = Math.random() < 0.65 ? PALETTES[Math.floor(Math.random() * PALETTES.length)].slice(1) : harmony();
-    state.activeLayer = 0;
+    if (!keep.has("layout")) { project.layout = layout; project.density = pick([1, 2, 2, 3, 3, 4]); }
+    if (layers) { project.layers = layers; state.activeLayer = 0; }
+    if (palette) project.palette = palette;
+    if (material) project.material = { ...material, wear: project.material?.wear };
   }, true);
 }
 
@@ -1341,6 +1379,7 @@ async function boot() {
   $("seams").onchange = (e) => { state.showSeams = e.target.checked; paintView(); };
   $("undo").onclick = undo;
   $("randomize").onclick = randomize;
+  wireKeep();
   $("export").onclick = exportSet;
   const sizeHint = () => {
     const A = +$("shape").value, w = +$("size").value, h = w / A;
@@ -1353,8 +1392,9 @@ async function boot() {
   sizeHint();
   $("name").onchange = (e) => mutate(() => { project.name = e.target.value.trim() || "tile"; });
   $("engine").onchange = (e) => mutate(() => { project.normalFormat = e.target.value; });
-  $("harmony").onclick = () => mutate(() => { project.palette = withExtras(harmony()); }, true);
+  $("harmony").onclick = () => { const pal = theoryPalette({ scheme: $("scheme").value }); mutate(() => { project.palette = pal; }, true); };
   $("shuffle").onclick = () => mutate(() => {
+    state.paletteName = null;
     const p = project.palette, a = [p[2], p[3], p[0], p[1]];
     project.palette = withExtras(Math.random() < 0.5 ? a : [p[1], p[0], p[3], p[2]]);
   }, true);
@@ -1362,7 +1402,7 @@ async function boot() {
     const f = e.target.files[0];
     if (!f) return;
     const img = new Image();
-    img.onload = () => { mutate(() => { project.palette = withExtras(extractPalette(img)); }, true); URL.revokeObjectURL(img.src); };
+    img.onload = () => { state.paletteName = "From your image"; mutate(() => { project.palette = withExtras(extractPalette(img)); }, true); URL.revokeObjectURL(img.src); };
     img.src = URL.createObjectURL(f);
     e.target.value = "";
   };

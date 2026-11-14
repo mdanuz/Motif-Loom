@@ -15,7 +15,16 @@
   </nav>
   <div class="spacer"></div>
   <button id="undo" class="ghost" title="Undo (Ctrl+Z)">Undo</button>
-  <button id="randomize" class="primary" title="New layout, motifs and colours">Randomize</button>
+  <details id="keep" class="keep">
+    <summary class="ghost" title="Parts Randomize leaves alone">Keep</summary>
+    <div class="keepmenu">
+      <label class="check"><input type="checkbox" value="layout"> Layout</label>
+      <label class="check"><input type="checkbox" value="motifs"> Motifs</label>
+      <label class="check"><input type="checkbox" value="colours"> Colours</label>
+      <label class="check"><input type="checkbox" value="material" checked> Material</label>
+    </div>
+  </details>
+  <button id="randomize" class="primary" title="New layout, motifs and colours; tick Keep to hold any of them">Randomize</button>
 </header>
 
 <main id="studio" class="studio">
@@ -80,10 +89,20 @@
       <div id="swatches" class="swatches"></div>
       <div id="palettes" class="palettes"></div>
       <div class="row wrap">
-        <button id="harmony" class="ghost small">Generate</button>
+        <button id="harmony" class="ghost small" title="A new palette from colour theory">Generate</button>
+        <select id="scheme" class="ghost small" aria-label="Colour scheme for Generate">
+          <option value="any">Any scheme</option>
+          <option value="monochrome">Monochromatic</option>
+          <option value="analogous">Analogous</option>
+          <option value="complementary">Complementary</option>
+          <option value="split">Split-complementary</option>
+          <option value="triadic">Triadic</option>
+          <option value="square">Square</option>
+        </select>
         <button id="shuffle" class="ghost small">Shuffle</button>
         <label class="ghost small file">From image<input id="paletteImage" type="file" accept="image/*"></label>
       </div>
+      <p id="paletteNote" class="hint" role="status"></p>
     </section>
     <section>
       <div class="row" id="materialHead"><h2>Material</h2></div>
