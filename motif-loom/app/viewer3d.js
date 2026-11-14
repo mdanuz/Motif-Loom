@@ -59,10 +59,12 @@ void main() {
   // Kajiya-Kay: a bright band across each thread, tinted by the thread colour.
   float th = dot(Td, H);
   float sinTH = sqrt(max(1.0 - th * th, 0.0));
-  float expo = mix(30.0, 220.0, 1.0 - rough);
-  float kk = pow(sinTH, expo) * (expo + 2.0) / (2.0 * PI) * mix(0.026, 0.05, metal);
+  // Silk and wool scatter light inside the fibre, so their band is broad, soft and takes the
+  // thread colour; only metal thread gets the tight, bright glint.
+  float expo = mix(mix(8.0, 40.0, 1.0 - rough), mix(30.0, 220.0, 1.0 - rough), metal);
+  float kk = pow(sinTH, expo) * (expo + 2.0) / (2.0 * PI) * mix(0.022, 0.05, metal);
   float kk2 = pow(sqrt(max(1.0 - pow(dot(Td, normalize(H + N * 0.25)), 2.0), 0.0)), expo * 0.4) * 0.05;
-  vec3 tint = mix(vec3(1.0), alb / max(max(alb.r, alb.g), max(alb.b, 0.05)), 0.7 + 0.3 * metal);
+  vec3 tint = mix(vec3(1.0), alb / max(max(alb.r, alb.g), max(alb.b, 0.05)), 0.9 + 0.1 * metal);
   vec3 thread = (kk * tint + kk2 * alb) * sheen * smoothstep(0.0, 0.25, ndl);
 
   vec3 diffuse = alb * (1.0 - metal) / PI;

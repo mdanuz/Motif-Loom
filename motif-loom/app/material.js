@@ -733,7 +733,8 @@ export function bake(masks, n, palette, mat, opt = {}) {
     zk = k;
     const z = zones[k], mk = m[k], col = cols[k + 1];
     const puff = z.puff ?? 0.6, sheen = z.sheen ?? 0.7, dens = z.density ?? 1;
-    const silkRough = 0.6 - 0.35 * sheen;
+    // Thread is never glossy like paint: even full sheen keeps it fairly rough.
+    const silkRough = 0.78 - 0.3 * sheen;
     if (z.type === "none") continue;
     if (CELLULAR.has(z.type)) continue; // coloured by the ground's tufts or tiles
     if (z.type === "satin" || z.type === "wool" || z.type === "couched" || z.type === "wire") {
