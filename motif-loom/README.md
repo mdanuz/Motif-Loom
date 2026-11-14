@@ -128,16 +128,33 @@ always read. Colours too vivid for the screen are pulled in by lowering chroma, 
 true. The line under the buttons names the palette and warns when Ink is too close to the ground or
 two fills look alike, whichever way the colours were chosen.
 
-**Randomize** composes a tile from one of eight recipes, the way a pattern designer would: a single
-motif; a main motif with one or two smaller accents in the gaps between its repeats; stacked borders,
-sometimes two different ones, with a motif between them; a border with a field of motifs; a dense
-all-over scatter; a cell pattern with a motif over it; or a border, main motif and accent, each in
-its own colour set. Every layer gets its own size, turn, mirror, swapped fills, line weight and
-sometimes line colour, and accents often go into colour set 2 or 3 with matching colours.
-Accents come from the same plate or motif family as the main motif more often than not, since
-those were drawn to go together. A short memory keeps it off the last 40 motifs, the last few
-families and layouts, and the last two recipes, and a quick check re-rolls tiles that come out
-nearly empty or clogged. Colours are about half historical and half generated.
+**Styles.** The chips above the tile pick a style; clicking one makes a pattern in that style at
+once, and Randomize keeps using it (remembered per browser):
+
+| Style | What it makes |
+|---|---|
+| Any | The full mix of recipes below, the richest results |
+| Minimal Geometric | One or two simple geometric motifs on a straight or square grid, two-tone colours |
+| Simple Pattern | Tidy straight repeats of simpler motifs, calm colours |
+| Simple Geometric | Simple geometric motifs, including kaleidoscope arrangements |
+| Simple Abstract | Spirals, discs, scrolls and waves at free angles |
+| Minimal Texture | Small motifs densely repeated, tone-on-tone: a texture rather than a pattern |
+| Modern Pattern | Big interlocking kaleidoscopes and scale contrast in vivid colour-theory palettes |
+| Simple Line Pattern | Spirals, plaits, key patterns and borders drawn in line only (fills take the ground) |
+| Geometric Pattern | Rich geometric lattices, cell grounds and layered compositions |
+
+A style chooses the motif families, how simple the motifs are (by their point count), the recipes,
+layouts and density, how much each layer varies, and how the colours are made.
+
+**Randomize** composes a tile from recipes built on three ideas that make a repeat hold the eye:
+**kaleidoscope** (a large motif placed off the symmetry centre, so its turned and mirrored copies
+interlock into rosettes and lattices), **depth** (a tone-on-tone underlay, just lighter or darker
+than the ground, under a bold motif) and **scale contrast** (a big main motif against small
+accents). Other recipes stack borders around a field, lay a motif over a cell pattern, or scatter
+two sizes of motif densely. Layers vary in size, turn, mirror, swapped fills and line weight, and
+accents often get their own colour set. Accents come from the main motif's plate or family more
+often than not. A short memory keeps it off the last 40 motifs and the last few families, layouts
+and recipes, and a quick check re-rolls tiles that come out nearly empty or clogged.
 
 **Keep** beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you
 untick it.

@@ -121,6 +121,16 @@ function generateOnce(opts, r) {
   return { colours: [ground, ink, a, b], name: `${scheme.label}, ${light ? "light" : "dark"} ground, ${mood.label}` };
 }
 
+// Tone-on-tone: three colours just off the ground (same hue, a little lighter or darker), for an
+// underlay pattern that adds depth without competing with the main motif.
+// strength scales the lightness step (1 for an underlay, about 2 for a texture you should see).
+export function tonal(ground, r = Math.random, strength = 1) {
+  const [L, A, B] = hexToOklab(ground);
+  const C = Math.hypot(A, B), h = (Math.atan2(B, A) * 180) / Math.PI;
+  const dir = L > 0.55 ? -1 : 1, s = (0.75 + 0.5 * r()) * strength;
+  return [lch(L + dir * 0.11 * s, C * 1.2 + 0.01, h), lch(L + dir * 0.06 * s, C * 1.1 + 0.01, h), lch(L + dir * 0.085 * s, C + 0.015, h + 8)];
+}
+
 // Extra colour sets (2 and 3) that belong with set 1: same scheme, the wheel turned a little.
 export function companions(colours, count, r = Math.random) {
   const out = [];
