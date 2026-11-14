@@ -68,7 +68,15 @@ void main() {
   vec3 thread = (kk * tint + kk2 * alb) * sheen * smoothstep(0.0, 0.25, ndl);
 
   vec3 diffuse = alb * (1.0 - metal) / PI;
-  vec3 direct = (diffuse + spec * (1.0 - 0.7 * sheen) + thread) * ndl * 3.2;
+  // Cloth: light scatters through the fibres, so shading wraps softly past the terminator, and
+  // loose fibres catch a soft rim of light at grazing angles. Rough non-metal surfaces only.
+  float cloth = smoothstep(0.45, 0.8, rough) * (1.0 - metal);
+  float w = 0.35 * cloth;
+  float ndlW = max((dot(N, L) + w) / (1.0 + w), 0.0);
+  // The rim follows the cloth surface, not each stitch, so steep stitch edges do not sparkle.
+  float rim = pow(1.0 - max(dot(Ng, V), 0.0), 4.0) * cloth * smoothstep(-0.2, 0.4, dot(N, L));
+  vec3 direct = diffuse * ndlW * 3.2 + (spec * (1.0 - 0.7 * sheen) + thread) * ndl * 3.2
+    + rim * mix(alb, vec3(1.0), 0.35) * 0.55;
   float sky = 0.5 + 0.5 * N.y;
   vec3 amb = alb * (1.0 - metal) * mix(vec3(0.10, 0.09, 0.08), vec3(0.24, 0.24, 0.26), sky);
   vec3 R = reflect(-V, N);

@@ -221,6 +221,10 @@ function fbmRaw(n, cells, octaves, seed) {
   return out;
 }
 
+// How much sub-thread detail (ply twist) a map can show: none when one period would be under
+// about 3 pixels, full from about 6.
+const plyAmp = (n, perTile) => clamp01((n / perTile - 3) / 3);
+
 const ridge = (p) => Math.abs(Math.sin(Math.PI * p)) ** 0.55;
 const bar = (p) => clamp01(1 - Math.abs(p - Math.round(p)) / 0.09);
 
@@ -574,6 +578,10 @@ function ground(mat, n, cnt, m, zones, cols) {
       : g.type === "tweed" ? cnt.c(BASE.tweed, g.density) : cnt.linen;
     const fuzz = g.type === "tweed" ? fbm(n, 320, 2, 17) : null;
     const fine = g.type === "aida" ? cnt.cross * 4 : 0;
+    // Real yarn is uneven: each thread has its own thickness and tone, swells into slubs along
+    // its length, and has loose fibres on top. Linen shows this most.
+    const TT = fine || T, slubAmp = g.type === "linen" ? 1 : g.type === "twill" ? 0.45 : 0.7;
+    const fib = fbm(n, Math.min(512, n >> 1), 2, 91);
     for (let y = 0; y < n; y++) {
       const v = (y + 0.5) / n;
       for (let x = 0; x < n; x++) {
@@ -582,13 +590,21 @@ function ground(mat, n, cnt, m, zones, cols) {
         if (g.type === "aida") {
           const au = frac(u * T), av = frac(v * T);
           const [w, vv] = weave(u * fine, v * fine, false);
-          p = (Math.sin(Math.PI * au) * Math.sin(Math.PI * av)) ** 0.35 * (0.85 + 0.15 * w);
+          // Blocks of threads with real holes at their corners, where the needle goes through.
+          const blk = (Math.sin(Math.PI * au) * Math.sin(Math.PI * av)) ** 0.35;
+          p = blk * (0.85 + 0.15 * w);
           vert = vv;
         } else {
           [p, vert] = weave(u * T, v * T, g.type !== "linen");
         }
-        h[i] = depth * p;
-        shade[i] = 0.86 + 0.14 * p;
+        const idx = Math.floor((vert ? u : v) * TT), along = (vert ? v : u) * TT;
+        const cells = Math.max(2, Math.round(TT / 5)), s = (along / TT) * cells, s0 = Math.floor(s), st = s - s0, sm = st * st * (3 - 2 * st);
+        const slub = hash(idx, s0 % cells, 41) * (1 - sm) + hash(idx, (s0 + 1) % cells, 41) * sm;
+        const thick = 1 + slubAmp * (0.1 * hash(idx, 0, 37) + 0.16 * slub);
+        p *= thick;
+        h[i] = depth * p + 0.008 * fib[i];
+        shade[i] = (0.86 + 0.14 * p) * (1 + slubAmp * (0.045 * hash(idx, 0, 53) + 0.025 * slub)) + 0.018 * fib[i];
+        if (g.type === "aida") shade[i] *= 0.72 + 0.28 * Math.min(1, p * 3);
         if (fuzz) {
           // Tweed: flecks of lighter and darker wool, and a hairy surface.
           const fleck = hash(Math.floor(u * T), Math.floor(v * T), 77);
@@ -761,11 +777,18 @@ export function bake(masks, n, palette, mat, opt = {}) {
             0.9, 0, sheen, theta[i]);
         }
       } else if (z.type === "satin") {
-        const sat = orientedStripes(theta, n, Math.PI / 2, cnt.c(BASE.satin, dens), ridge, mk);
+        const K = cnt.c(BASE.satin, dens);
+        const sat = orientedStripes(theta, n, Math.PI / 2, K, ridge, mk);
+        // Ply: the twisted strands of each thread show as fine slanted lines across it. Only
+        // where the map has the pixels for it; below that it would just shimmer.
+        const pa = plyAmp(n, K * 1.4);
+        const ply = pa > 0 ? orientedStripes(theta, n, Math.PI / 2 + 0.7, Math.round(K * 1.4), (q) => Math.sin(2 * Math.PI * q), mk) : null;
+        const tone = fbm(n, Math.min(n >> 2, Math.round(K / 3)), 2, 131 + k);
         for (let i = 0; i < N; i++) {
           if (mk[i] < 0.002) continue;
-          const d = Math.sqrt(clamp01(dome[i] * 1.6));
-          add(i, mk[i], 0.28 + 0.4 * puff * d + 0.14 * sat[i], col, 0.74 + 0.26 * sat[i], silkRough, 0, sheen, theta[i]);
+          const d = Math.sqrt(clamp01(dome[i] * 1.6)), tw = ply ? pa * ply[i] * sat[i] : 0;
+          add(i, mk[i], 0.28 + 0.4 * puff * d + 0.14 * sat[i] + 0.025 * tw + 0.012 * tone[i], col,
+            (0.74 + 0.26 * sat[i]) * (1 + 0.06 * tw + 0.035 * tone[i]), silkRough, 0, sheen, theta[i]);
         }
       } else {
         const K = cnt.c(BASE.couched, dens);
@@ -787,6 +810,8 @@ export function bake(masks, n, palette, mat, opt = {}) {
       const bx = Math.round(K2 * Math.cos(a)), by = Math.round(-K2 * Math.sin(a));
       const ang = Math.atan2(by, bx);
       const dome = blur(mk, n, 2 / 2048);
+      // Tone drifts from thread to thread, and each thread shows its twisted ply.
+      const tone = fbm(n, Math.min(n >> 2, Math.round(K / 2)), 2, 151 + k), pa = plyAmp(n, K * 1.3);
       for (let y = 0; y < n; y++) {
         const v = (y + 0.5) / n;
         for (let x = 0; x < n; x++) {
@@ -797,8 +822,10 @@ export function bake(masks, n, palette, mat, opt = {}) {
           const row = Math.floor(across), stagger = ((((row * 3) % 7) + 7) % 7) / 7;
           const brk = Math.abs(frac(along + stagger) - 0.5) * 2;
           const t = ridge(across) * (0.75 + 0.25 * clamp01(brk * 3));
+          const tw = pa * t * Math.sin(2 * Math.PI * (across + 5 * along));
           const d = Math.sqrt(clamp01(dome[i] * 1.4));
-          add(i, mk[i], 0.26 + 0.2 * puff * d + 0.16 * t, col, 0.78 + 0.22 * t, silkRough, 0, sheen, ang);
+          add(i, mk[i], 0.26 + 0.2 * puff * d + 0.16 * t + 0.02 * tw + 0.012 * tone[i], col,
+            (0.78 + 0.22 * t) * (1 + 0.06 * tw + 0.04 * tone[i]), silkRough, 0, sheen, ang);
         }
       }
     } else if (z.type === "knit") {
@@ -813,22 +840,28 @@ export function bake(masks, n, palette, mat, opt = {}) {
         }
       }
     } else if (z.type === "cross") {
+      const cfz = fbm(n, Math.min(512, n >> 1), 2, 241 + k); // loose fibres on the thread
       for (let y = 0; y < n; y++) {
         const cv = frac(((y + 0.5) * C) / n);
         for (let x = 0; x < n; x++) {
           const i = y * n + x;
           if (mk[i] < 0.5) continue;
-          const cu = frac(((x + 0.5) * C) / n);
-          const da = Math.abs(cu - cv) / Math.SQRT2, db = Math.abs(cu + cv - 1) / Math.SQRT2;
-          const ra = Math.sqrt(clamp01(1 - (da / 0.2) ** 2)), rb = Math.sqrt(clamp01(1 - (db / 0.2) ** 2));
-          const twa = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu + cv) + 14 * da));
-          const twb = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu - cv) + 14 * db));
+          const cu0 = frac(((x + 0.5) * C) / n);
+          // Hand-sewn: every cell's X is a little different in tension (leg width), lie, and tone.
+          const ci = Math.floor(((x + 0.5) * C) / n) % C, cj = Math.floor(((y + 0.5) * C) / n) % C;
+          const ha = hash(ci, cj, 211), hb = hash(ci, cj, 223), hc = hash(ci, cj, 227);
+          const cu = cu0 + 0.035 * ha, cvv = cv + 0.035 * hb;
+          const wa = 0.2 * (1 + 0.16 * hb), wb = 0.2 * (1 + 0.16 * hc);
+          const da = Math.abs(cu - cvv) / Math.SQRT2, db = Math.abs(cu + cvv - 1) / Math.SQRT2;
+          const ra = Math.sqrt(clamp01(1 - (da / wa) ** 2)), rb = Math.sqrt(clamp01(1 - (db / wb) ** 2));
+          const twa = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu + cvv) + 14 * da + ha));
+          const twb = 0.82 + 0.18 * Math.sin(2 * Math.PI * (5 * (cu - cvv) + 14 * db + hb));
           const top = rb >= ra * 0.92; // the second leg lies over the first
           const prof = top ? rb * twb : ra * twa;
           const on = clamp01(Math.max(ra, rb) * 3);
           if (on <= 0) continue;
-          add(i, on, 0.25 + 0.5 * puff * (prof + (top ? 0.15 : 0)), col, 0.72 + 0.28 * prof, silkRough, 0, sheen,
-            top ? -Math.PI / 4 : Math.PI / 4);
+          add(i, on, 0.25 + 0.5 * puff * (prof + (top ? 0.15 : 0)) * (1 + 0.1 * hc) + 0.015 * cfz[i], col,
+            (0.72 + 0.28 * prof) * (1 + 0.07 * ha + 0.035 * cfz[i]), silkRough, 0, sheen, (top ? -Math.PI / 4 : Math.PI / 4) + 0.06 * hc);
         }
       }
     } else if (z.type === "felt") {
