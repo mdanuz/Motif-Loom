@@ -12,16 +12,16 @@ const el = (tag, props = {}, ...kids) => {
 
 const PALETTES = [
   ["Black-Figure", "#b5562b", "#16110d", "#d9a066", "#7f3519"],
-  ["Lapis & Gold", "#14305e", "#e0b84f", "#25549a", "#0d2042"],
+  ["Lapis & Gold", "#14305e", "#e0b84f", "#25549a", "#6d8dc3"],
   ["Pompeian", "#7a1f1d", "#e8d9b0", "#2a2422", "#b5892f"],
   ["Verdigris", "#2e6f66", "#d8cfae", "#1f4b46", "#8fae9c"],
   ["Faience", "#39b6b0", "#10343d", "#e9f0dc", "#1c7f8c"],
   ["Ravenna", "#c9962e", "#1b3a4b", "#efe0b3", "#7e2c2a"],
   ["Bone & Iron", "#ded4bf", "#26241f", "#9c9281", "#5e584c"],
-  ["Tyrian", "#431a4f", "#e6c67b", "#7b2f7b", "#2b1033"],
+  ["Tyrian", "#431a4f", "#e6c67b", "#7b2f7b", "#a37bb0"],
   ["Minoan Sea", "#e8dcc2", "#1f4f7a", "#c8553d", "#7fb0c2"],
   ["Basalt", "#2b2d30", "#b9b2a3", "#46494d", "#8a6a3f"],
-  ["Malachite", "#123f2f", "#d4b86a", "#1d7a54", "#0a2a1f"],
+  ["Malachite", "#123f2f", "#d4b86a", "#1d7a54", "#509e81"],
   ["Ochre Earth", "#c79a56", "#3a2415", "#e5c98f", "#8c5a2b"],
 ];
 
