@@ -672,6 +672,35 @@ function claimCells(m, zones, type, Cx, Cy, n) {
   }
 }
 
+// Fuzz: soft patches of tone plus loose fibres lying on the surface, which break up the
+// too-perfect look of a baked cloth. On by default for fabrics, off for hard surfaces.
+const FABRIC = new Set(["linen", "aida", "twill", "knit", "tweed", "tulle", "bars", "pile", "felt"]);
+export const fuzzOf = (mat) => mat.wear?.fuzz ?? (FABRIC.has(mat.ground.type) ? 0.5 : 0);
+
+// Loose fibres: short, slightly curved hairs scattered over the tile (wrapping at the edges).
+// Lengths are fractions of the tile, so a preview and an export get the same fibres.
+function fibres(n, amount, tileCm, seed) {
+  const out = new Float32Array(n * n);
+  const count = Math.round(amount * 9000 * Math.min(4, (tileCm / BASE_TILE_CM) ** 2));
+  const px = n / 1024, rnd = (a, b) => (hash(a, b, seed) + 1) / 2;
+  for (let f = 0; f < count; f++) {
+    let x = rnd(f, 1) * n, y = rnd(f, 2) * n, a = rnd(f, 3) * Math.PI * 2;
+    const len = (5 + 16 * rnd(f, 4) ** 2) * px, bend = (rnd(f, 5) - 0.5) * 0.25 / px, str = 0.35 + 0.65 * rnd(f, 6);
+    const steps = Math.ceil(len * 2);
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, v = str * Math.sin(Math.PI * t) ** 0.5;
+      // Bilinear splat: the fibre is about a pixel wide in the preview, thinner in exports.
+      const fx = Math.floor(x), fy = Math.floor(y), tx = x - fx, ty = y - fy;
+      const x0 = ((fx % n) + n) % n, x1 = (x0 + 1) % n, y0 = ((fy % n) + n) % n, y1 = (y0 + 1) % n;
+      out[y0 * n + x0] += v * (1 - tx) * (1 - ty); out[y0 * n + x1] += v * tx * (1 - ty);
+      out[y1 * n + x0] += v * (1 - tx) * ty; out[y1 * n + x1] += v * tx * ty;
+      x += Math.cos(a) * 0.5; y += Math.sin(a) * 0.5; a += bend * 0.5;
+    }
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.min(1, out[i]);
+  return out;
+}
+
 // Stitch types whose edges fray. Grid stitches (cross, knit) and hard surfaces do not.
 const FRAYS = new Set(["satin", "wool", "tatami", "couched", "felt", "lacecloth"]);
 
@@ -973,6 +1002,21 @@ export function bake(masks, n, palette, mat, opt = {}) {
   const sun = wear.fade > 0 ? fbm(n, 4, 3, seed + 5) : null;
   const dirtMask = wear.dirt > 0 ? new Float32Array(N) : null, fadeMask = wear.fade > 0 ? new Float32Array(N) : null;
 
+  // Fuzz: loose fibres sit on top (a touch raised, matte, lighter where they catch the light),
+  // and soft patches at two scales vary tone and roughness, so no area looks machine-even.
+  const fz = fuzzOf(mat);
+  const hair = fz > 0 ? fibres(n, fz, mat.tileCm ?? BASE_TILE_CM, 307 + seed) : null;
+  const mot1 = fz > 0 ? fbm(n, 6, 4, 311 + seed) : null, mot2 = fz > 0 ? fbm(n, 28, 3, 313 + seed) : null;
+  if (hair) {
+    for (let i = 0; i < N; i++) {
+      const hv = hair[i] * (1 - M[i]) * Math.min(1, OP[i] * 2);
+      H[i] += 0.025 * hv;
+      R[i] = R[i] * (1 - hv) + 0.95 * hv + fz * 0.05 * mot1[i] * (1 - M[i]);
+      S[i] *= 1 - 0.8 * hv;
+      hair[i] = hv;
+    }
+  }
+
   // Normals from the wrapped height gradient. Stored with y pointing down the image,
   // which is the DirectX convention.
   const k = ((opt.strength ?? 1) * n) / 64;
@@ -995,6 +1039,12 @@ export function bake(masks, n, palette, mat, opt = {}) {
       nrm[p + 3] = 255;
       const j = 1 + amp1 * jitter[i] + amp2 * jitter2[i];
       let r = A[i * 3] * j, g = A[i * 3 + 1] * j, b = A[i * 3 + 2] * j;
+      if (hair) {
+        const mo = 1 + fz * (0.11 * mot1[i] + 0.06 * mot2[i]), q = 0.55 * hair[i];
+        r *= mo; g *= mo; b *= mo;
+        // A fibre is the same dye but scatters more light, so it reads paler and softer.
+        r += (r * 1.3 + 0.06 - r) * q; g += (g * 1.3 + 0.06 - g) * q; b += (b * 1.3 + 0.06 - b) * q;
+      }
       const cav = clamp01((ao2[i] - H[i]) * 5 + (ao1[i] - H[i]) * 3);
       if (wear.tarnish > 0 && M[i] > 0.01) {
         // Tarnish: metal darkens and browns, most in the recesses, and loses its polish.

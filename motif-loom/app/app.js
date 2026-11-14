@@ -1,5 +1,5 @@
 import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon } from "./engine.js";
-import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf } from "./material.js";
+import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 
 const $ = (id) => document.getElementById(id);
@@ -829,7 +829,7 @@ function wireBrush() {
   };
 }
 
-const WEAR = [["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
+const WEAR = [["fuzz", "Fuzz"], ["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
 function renderWear() {
   const host = $("wearControls");
   host.replaceChildren();
@@ -840,7 +840,7 @@ function renderWear() {
   const hasMetal = ZONE_KEYS.slice(0, 3 * setsUsed()).some((k, i) => ["couched", "wire"].includes(zoneOf(project.material, i).type)) || project.material.ground.type === "metal";
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
-    slider(host, label, w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
+    slider(host, label, key === "fuzz" ? fuzzOf(project.material) : w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
       (v) => Math.round(v * 100) + "%");
   }
 }

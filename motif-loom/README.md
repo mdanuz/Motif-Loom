@@ -149,7 +149,8 @@ Stitch counts are whole repeats per tile and every blur wraps, so material maps 
 look the same at 1024 and 4096. A 1K preview bake takes 0.2 to 0.8 s. While a slider moves, the
 preview bakes at half size, then once more at full size when you stop. A 2K export bake takes about 3 s.
 
-**Wear** adds dirt in the grooves, sun fade, fraying edges and broken stitches, pilling, tarnish on
+**Wear** starts with **Fuzz**: soft patches of tone and loose fibres lying on the cloth, which break up the
+too-even look of a baked texture. It is on (50%) for fabrics and off for hard surfaces. Wear also adds dirt in the grooves, sun fade, fraying edges and broken stitches, pilling, tarnish on
 metal and broader colour variation. **New pattern** reshuffles where it falls.
 
 **Stitch direction**: tick "Paint direction", then drag on the Lit view along the way the threads should
