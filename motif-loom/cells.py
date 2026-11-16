@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import vectrace as tr  # noqa: E402
+import gen_patterns as gen  # noqa: E402
 
 DATA = os.path.join(HERE, "data")
 N = 1024
@@ -247,6 +248,43 @@ def periodic_paths(mask, sigma_eps):
     return tr.build_paths(f, 0.5, sigma=0, eps=sigma_eps, min_area=12, to_units=units)
 
 
+def stamp_paths(mask, sigma_eps):
+    """Trace a 0/1 single-motif mask (ground all round it)."""
+    h, w = mask.shape
+    m = 8
+    ext = np.pad(mask.astype(float), m)
+    blurred = np.asarray(Image.fromarray((ext * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0)), float) / 255
+    f = np.pad(1 - blurred, 2, constant_values=1.0)
+    off = m + 2
+    k = 1000 / w
+
+    def units(p):
+        return np.column_stack(((p[:, 0] - off - w / 2) * k, (p[:, 1] - off - h / 2) * k))
+
+    return tr.build_paths(f, 0.5, sigma=0, eps=sigma_eps, min_area=12, to_units=units)
+
+
+def build(idx, kind, eps=0.45):
+    trace = periodic_paths if kind == "cell" else stamp_paths
+    ink = trace(idx == 1, eps)
+    fx = []
+    for zone, value in ((1, 2), (2, 3)):
+        if (idx == value).any():
+            fx.append([zone, trace(idx == value, eps)["ink"]])
+    return ink, fx
+
+
+def svg_zones(ink, fx, box):
+    """SVG with fills under the ink, so fill-only patterns still show in the library."""
+    x0, y0, w, h = box
+    parts = []
+    for colour, contours in [("#c08a52", fx[0][1] if len(fx) > 0 else []), ("#5f7f8f", fx[1][1] if len(fx) > 1 else []), ("#1b1612", ink["ink"])]:
+        d = "".join("M" + "L".join(f"{c[i]:.1f} {c[i+1]:.1f}" for i in range(0, len(c), 2)) + "Z" for c in contours)
+        if d:
+            parts.append(f'<path fill="{colour}" fill-rule="evenodd" d="{d}"/>')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.1f} {y0:.1f} {w:.1f} {h:.1f}">{"".join(parts)}</svg>'
+
+
 def main():
     os.makedirs(os.path.join(DATA, "motifs"), exist_ok=True)
     os.makedirs(os.path.join(DATA, "svg"), exist_ok=True)
@@ -272,6 +310,26 @@ def main():
                         "flags": [], "sym": 0, "points": sum(len(c) // 2 for c in ink["ink"]), "name": name,
                         "note": f"Redrawn from the pattern type on page {page:04d}"})
         print(mid, len(ink["ink"]), "contours", catalog[-1]["points"], "points")
+    for kind, entries in (("cell", gen.CELLS), ("stamp", gen.STAMPS)):
+        for key, fn, name, family, geom in entries:
+            idx = fn()
+            h, w = idx.shape
+            ink, fx = build(idx, kind)
+            H = round(1000 * h / w, 3)
+            mid = ("cell_" if kind == "cell" else "gen_") + key
+            m = {"id": mid, "kind": kind, "w": 1000, "h": H, "geom": geom,
+                 "ink": ink["ink"], "z": [0] * len(ink["ink"]), "fx": fx}
+            if kind == "cell":
+                m.update(period=1000, periodY=H)
+            with open(os.path.join(DATA, "motifs", mid + ".json"), "w") as f:
+                json.dump(m, f, separators=(",", ":"))
+            with open(os.path.join(DATA, "svg", mid + ".svg"), "w") as f:
+                f.write(svg_zones(ink, fx, (-500, -H / 2, 1000, H)))
+            pts = sum(len(c) // 2 for c in ink["ink"]) + sum(len(c) // 2 for _, cs in fx for c in cs)
+            catalog.append({"id": mid, "page": None, "family": family, "kind": kind, "w": 1000, "h": H,
+                            "flags": ["generated"], "sym": 0, "points": pts, "name": name,
+                            "note": "Generated in code"})
+            print(mid, len(ink["ink"]), "ink contours", pts, "points")
     with open(os.path.join(DATA, "cells.json"), "w") as f:
         json.dump(catalog, f, separators=(",", ":"))
     path = os.path.join(DATA, "review.json")

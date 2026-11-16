@@ -144,3 +144,23 @@ export function companions(colours, count, r = Math.random) {
   }
   return out;
 }
+
+// ---- Gradient helpers -------------------------------------------------------------------
+
+const toLch = (hex) => { const [L, A, B] = hexToOklab(hex); return [L, Math.hypot(A, B), (Math.atan2(B, A) * 180) / Math.PI]; };
+
+// Mix two colours in OKLab (even-looking steps, no muddy grey middle).
+export function mixHex(a, b, t) {
+  const p = hexToOklab(a), q = hexToOklab(b);
+  const [L, A, B] = p.map((v, i) => v + (q[i] - v) * t);
+  return lch(L, Math.hypot(A, B), (Math.atan2(B, A) * 180) / Math.PI);
+}
+
+// The colour a gradient runs to. mix: "partner" (toward the other colour given), "hue" (turned
+// round the wheel) or "light" (lighter if dark, darker if light). amt 0..1 sets how far.
+export function gradientEnd(hex, partner, mix, amt) {
+  if (mix === "partner" && partner) return mixHex(hex, partner, amt);
+  const [L, C, h] = toLch(hex);
+  if (mix === "hue") return lch(L, Math.max(C, 0.06), h + 120 * amt);
+  return lch(Math.min(0.97, Math.max(0.08, L + (L > 0.55 ? -0.45 : 0.45) * amt)), C, h);
+}

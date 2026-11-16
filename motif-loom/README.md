@@ -57,7 +57,8 @@ environment variables:
 |---|---|
 | `build_library.py` | Removes paper, detects motifs, finds band repeats, measures symmetry |
 | `vectrace.py` | Field-to-vector contour tracing |
-| `cells.py` | Hand-rebuilt geometric repeats and the seed approval list |
+| `cells.py` | Hand-rebuilt geometric repeats, tracing of the generated patterns, and the seed approval list |
+| `gen_patterns.py` | Code-generated tilings, procedural repeats, Voronoi cells and medallions |
 | `serve.py` | Local server, review storage, export writer |
 | `app/engine.js` | Layouts, periodic drawing, relief maps, seam test |
 | `app/app.js` | Studio and Review interface |
@@ -128,6 +129,33 @@ always read. Colours too vivid for the screen are pulled in by lowering chroma, 
 true. The line under the buttons names the palette and warns when Ink is too close to the ground or
 two fills look alike, whichever way the colours were chosen.
 
+**Generated patterns.** Besides the traced plates, the library holds 60 patterns computed in code
+(`gen_patterns.py`), so each repeats exactly. The **Generated** filter in the library shows them.
+- **Generated Geometry** (tiles): tumbling blocks, tortoise-shell hexagons, star-and-hexagon
+  lattice, hemp leaf, herringbone, running bond, chevron, eight-point star and cross, ogee, wave
+  fans, deco fans, houndstooth, argyle, op-art squares, linked rings, half-square quilt, triangle
+  mosaic, cross-and-dot grid, diamond trellis.
+- **Procedural** (tiles): Truchet arcs, diagonal maze, op-art waves, topographic contours, marbled
+  bands, moire rings, spiral field, wave interference, halftone wave, stripe weave. They are built
+  from seamless noise, wave sums and seeded random tiles.
+- **Voronoi** (tiles): mosaic, stained glass, crackle and fine crackle, pebbles, cells and nuclei,
+  organic honeycomb, angular shards (city-block distance), block cells (square distance), agate
+  rings, crystal facets, packed circles, lace. Every distance wraps round the tile, so the cells
+  run seamlessly across its edges.
+- **Medallions** (motifs): five-, six-, eight- and twelve-point stars, nested hexagons, squares and
+  triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
+  of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
+
+**Gradients.** Any layer can run its colours into second colours (Layer panel > Gradient):
+- **Type:** Linear or Radial.
+- **Colours:** into the other fill, round the colour wheel, or light to dark. Colours are mixed in
+  OKLab, so the middle of the gradient does not turn grey.
+- **Amount,** plus the angle for a linear gradient.
+
+The gradient is set inside each motif, so every repeat carries it and the tile stays seamless. On
+tiles it runs out and back, across or down, so neighbouring cells match at their edges. Gradients
+show in colour and in the albedo, but not in masks or relief.
+
 **Styles.** The chips above the tile pick a style; clicking one makes a pattern in that style at
 once, and Randomize keeps using it (remembered per browser):
 
@@ -150,11 +178,14 @@ layouts and density, how much each layer varies, and how the colours are made.
 **kaleidoscope** (a large motif placed off the symmetry centre, so its turned and mirrored copies
 interlock into rosettes and lattices), **depth** (a tone-on-tone underlay, just lighter or darker
 than the ground, under a bold motif) and **scale contrast** (a big main motif against small
-accents). Other recipes stack borders around a field, lay a motif over a cell pattern, or scatter
+accents). A **tiling** recipe uses a generated geometric, procedural or Voronoi tile as the pattern
+itself, sometimes with a small motif dotted over it. Other recipes stack borders around a field, lay a motif over a cell pattern, or scatter
 two sizes of motif densely. Layers vary in size, turn, mirror, swapped fills and line weight, and
 accents often get their own colour set. Accents come from the main motif's plate or family more
 often than not. A short memory keeps it off the last 40 motifs and the last few families, layouts
-and recipes, and a quick check re-rolls tiles that come out nearly empty or clogged.
+and recipes, and a quick check re-rolls tiles that come out nearly empty or clogged. About a third
+of fresh picks come from the generated set. Some layers get a gradient: most often in Modern,
+least often in the minimal styles.
 
 **Keep** beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you
 untick it.

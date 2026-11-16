@@ -241,11 +241,11 @@ function renderLibrary() {
   const lib = $("library");
   const { q, kind } = state.filter;
   const needle = q.toLowerCase();
-  const items = approved().filter((c) => (!kind || (kind === "mine" ? c.user : c.kind === kind))
+  const items = approved().filter((c) => (!kind || (kind === "mine" ? c.user : kind === "gen" ? c.flags?.includes("generated") : c.kind === kind))
     && (!needle || name(c).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle)));
   const active = project.layers[state.activeLayer]?.id;
   lib.replaceChildren(...items.map((c) => {
-    const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family} · page ${c.page}`;
+    const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
     const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
       el("img", { src: `/data/svg/${c.id}.svg`, alt: name(c), loading: "lazy" }));
     if (c.kind !== "stamp") b.append(el("span", { className: "tag", textContent: c.kind === "cell" ? "tile" : c.kind }));
@@ -555,11 +555,35 @@ function renderLayerControls() {
   host.append(el("div", { className: "field" }, el("label", { textContent: "Colour set" }), sets));
   if (project.layers.length > 1 || l.set)
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
+  gradientControls(host, l, m);
   const t = el("div", { className: "toggles" });
   if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
   toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
   if (m.clean) toggle(t, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
   host.append(t);
+}
+
+// Gradient: each of the layer's colours runs to a second colour across every motif.
+const GRAD_MIX = [["partner", "Into the other fill"], ["hue", "Round the colour wheel"], ["light", "Light to dark"]];
+function gradientControls(host, l, m) {
+  const g = l.grad || {};
+  const type = el("select", { id: "gradType" });
+  [["", "None"], ["linear", "Linear"], ["radial", "Radial"]].forEach(([v, t]) => type.append(el("option", { value: v, textContent: t, selected: (g.type || "") === v })));
+  type.onchange = () => mutate(() => {
+    if (type.value) l.grad = { mix: "partner", amt: 0.7, angle: 90, ...l.grad, type: type.value };
+    else delete l.grad;
+  }, true);
+  host.append(el("div", { className: "field" }, el("label", { htmlFor: "gradType", textContent: "Gradient" }), type));
+  if (!g.type) return;
+  const mix = el("select", { id: "gradMix" });
+  GRAD_MIX.forEach(([v, t]) => mix.append(el("option", { value: v, textContent: t, selected: (g.mix || "partner") === v })));
+  mix.onchange = () => mutate(() => { l.grad.mix = mix.value; });
+  host.append(el("div", { className: "field" }, el("label", { htmlFor: "gradMix", textContent: "Gradient colours" }), mix));
+  slider(host, "Gradient amount", g.amt ?? 0.7, 0.1, 1, 0.01, (v) => { l.grad.amt = v; }, (v) => Math.round(v * 100) + "%");
+  if (g.type === "linear") {
+    if (m.kind === "cell") slider(host, "Gradient direction", g.angle ?? 90, 0, 90, 90, (v) => { l.grad.angle = v; }, (v) => (v ? "Down" : "Across"));
+    else slider(host, "Gradient angle", g.angle ?? 90, -180, 180, 5, (v) => { l.grad.angle = v; }, (v) => v + "°");
+  }
 }
 
 function renderColour() {
@@ -950,32 +974,34 @@ const remember = (list, v, max) => { list.push(v); if (list.length > max) list.s
 const SYMMETRIC = ["p2", "pm", "pg", "cm", "pmm", "pmg", "pgg", "cmm", "p4", "p4m", "p4g", "p3", "p3m1", "p31m", "p6", "p6m"];
 const STRAIGHT = ["grid", "halfdrop", "brick", "hexgrid"];
 const GEOMETRIC = ["Triangles & Rhombs", "Chequers & Squares", "Crosses", "Key Patterns", "Steps & Pavements",
-  "Metopes & Right Angles", "Circles", "Waves, Mats & Zigzags", "Rebuilt Geometry"];
-const LINEAR = ["Spirals", "Twists & Plaits", "Key Patterns", "Waves, Mats & Zigzags", "Skirls", "Festoons & Scales", "Arabesque & Borders"];
-const ABSTRACT = ["Spirals", "Skirls", "Emblems & Waves", "Arabesque & Borders", "Shields & Discs", "Circles", "Festoons & Scales", "Twists & Plaits"];
+  "Metopes & Right Angles", "Circles", "Waves, Mats & Zigzags", "Rebuilt Geometry", "Generated Geometry", "Voronoi"];
+const LINEAR = ["Spirals", "Twists & Plaits", "Key Patterns", "Waves, Mats & Zigzags", "Skirls", "Festoons & Scales", "Arabesque & Borders",
+  "Generated Geometry", "Procedural", "Voronoi"];
+const ABSTRACT = ["Spirals", "Skirls", "Emblems & Waves", "Arabesque & Borders", "Shields & Discs", "Circles", "Festoons & Scales", "Twists & Plaits",
+  "Procedural", "Voronoi"];
 
 // families: motif families to draw from (all if left out). simple: keep the simplest share of
 // motifs by point count (0.35 = the simplest 35%). plain: no line-weight or line-colour changes,
 // and only square turns. colours: how the palette is made.
 const STYLES = {
-  any: { label: "Any", recipes: [["kaleido", 26], ["layered", 22], ["duet", 14], ["frieze", 14], ["cellover", 8], ["scatter", 8], ["mixed", 8]] },
+  any: { label: "Any", recipes: [["kaleido", 24], ["layered", 20], ["tiling", 16], ["duet", 12], ["frieze", 12], ["cellover", 8], ["scatter", 8], ["mixed", 6]] },
   minimalGeo: { label: "Minimal Geometric", families: GEOMETRIC, simple: 0.35, plain: true, cov: [0.12, 0.45],
-    recipes: [["solo", 60], ["duet", 25], ["kaleido", 15]], layouts: STRAIGHT.concat(["p4", "pmm", "cmm"]), density: [1, 2, 2, 3],
+    recipes: [["solo", 50], ["duet", 20], ["tiling", 15], ["kaleido", 15]], grad: 0.1, layouts: STRAIGHT.concat(["p4", "pmm", "cmm"]), density: [1, 2, 2, 3],
     colours: "minimal" },
   simple: { label: "Simple Pattern", simple: 0.5, plain: true, cov: [0.18, 0.6],
-    recipes: [["solo", 55], ["duet", 30], ["frieze", 15]], layouts: STRAIGHT, density: [2, 2, 3, 3, 4], colours: "calm" },
+    recipes: [["solo", 45], ["duet", 25], ["tiling", 15], ["frieze", 15]], grad: 0.15, layouts: STRAIGHT, density: [2, 2, 3, 3, 4], colours: "calm" },
   simpleGeo: { label: "Simple Geometric", families: GEOMETRIC, simple: 0.55, plain: true, cov: [0.2, 0.7],
-    recipes: [["solo", 40], ["kaleido", 30], ["duet", 30]], density: [1, 2, 2, 3], colours: "calm" },
+    recipes: [["solo", 30], ["kaleido", 25], ["tiling", 25], ["duet", 20]], density: [1, 2, 2, 3], colours: "calm", grad: 0.2 },
   simpleAbstract: { label: "Simple Abstract", families: ABSTRACT, simple: 0.5, cov: [0.18, 0.65],
-    recipes: [["solo", 35], ["kaleido", 35], ["duet", 30]], density: [1, 2, 2, 3], colours: "calm", freeTurn: true },
+    recipes: [["solo", 30], ["kaleido", 30], ["tiling", 20], ["duet", 20]], density: [1, 2, 2, 3], colours: "calm", freeTurn: true, grad: 0.35 },
   minimalTexture: { label: "Minimal Texture", simple: 0.4, plain: true, cov: [0.15, 0.6],
-    recipes: [["scatter", 70], ["solo", 30]], density: [4, 5, 6], small: true, colours: "tonal" },
+    recipes: [["scatter", 55], ["tiling", 25], ["solo", 20]], density: [4, 5, 6], small: true, colours: "tonal", grad: 0.15 },
   modern: { label: "Modern Pattern", families: GEOMETRIC.concat(ABSTRACT), simple: 0.6, cov: [0.3, 0.8],
-    recipes: [["kaleido", 45], ["duet", 30], ["layered", 25]], layouts: SYMMETRIC.concat(STRAIGHT), density: [1, 1, 2], big: true, colours: "bold" },
+    recipes: [["kaleido", 35], ["tiling", 25], ["duet", 20], ["layered", 20]], layouts: SYMMETRIC.concat(STRAIGHT), density: [1, 1, 2], big: true, colours: "bold", grad: 0.55 },
   line: { label: "Simple Line Pattern", families: LINEAR, simple: 0.6, plain: true, cov: [0.08, 0.5],
-    recipes: [["solo", 40], ["kaleido", 35], ["frieze", 25]], density: [1, 2, 2, 3], colours: "line" },
+    recipes: [["solo", 30], ["kaleido", 30], ["tiling", 20], ["frieze", 20]], density: [1, 2, 2, 3], colours: "line", grad: 0.2 },
   geometric: { label: "Geometric Pattern", families: GEOMETRIC, cov: [0.25, 0.8],
-    recipes: [["kaleido", 35], ["layered", 25], ["cellover", 20], ["duet", 20]], colours: "any" },
+    recipes: [["kaleido", 30], ["tiling", 25], ["layered", 20], ["cellover", 15], ["duet", 10]], colours: "any", grad: 0.3 },
 };
 
 // Palettes per style. Each returns set 1's four colours; further sets come from companions().
@@ -1023,7 +1049,9 @@ async function randomize() {
   };
   const list = approved();
   const stamps = narrow(list.filter((c) => c.kind === "stamp")), bands = narrow(list.filter((c) => c.kind === "band"));
-  const cells = list.filter((c) => c.kind === "cell");
+  const allCells = list.filter((c) => c.kind === "cell");
+  const famCells = style.families ? allCells.filter((c) => style.families.includes(c.family)) : allCells;
+  const cells = famCells.length ? famCells : allCells;
   // A motif not used lately, from a family not used lately (if the pool allows). With `like`,
   // it prefers the same plate or family, since those were drawn to go together.
   const fresh = (pool, like = null) => {
@@ -1034,6 +1062,9 @@ async function randomize() {
     } else {
       const other = p.filter((c) => !RECENT.families.includes(c.family));
       if (other.length) p = other;
+      // The code-generated motifs are few beside the traced plates, so give them a fair share.
+      const gen = p.filter((c) => c.flags?.includes("generated"));
+      if (gen.length && rnd() < 0.3) p = gen;
     }
     const c = pick(p.length ? p : pool);
     remember(RECENT.ids, c.id, 40);
@@ -1066,7 +1097,7 @@ async function randomize() {
   const underlay = async (set) => {
     let l;
     if (cells.length && (rnd() < 0.55 || !bands.length)) {
-      const c = pick(cells);
+      const c = fresh(cells);
       await loadMotif(c.id);
       l = { id: c.id, ...DEFAULTS.cell, n: 3 + Math.floor(rnd() * 5) };
     } else {
@@ -1084,7 +1115,8 @@ async function randomize() {
   // trim edge and patch left out).
   const coverage = (ls, lay, d) => {
     const test = { ...clone(project), layout: lay, density: d ?? project.density, layers: ls.filter((l) => !l.under),
-      palette: ["#ffffff", ...Array(9).fill("#000000")], trim: null, patch: null };
+      palette: ["#ffffff", ...Array(3).fill(style.colours === "line" ? ["#000000", "#ffffff", "#ffffff"] : ["#000000", "#000000", "#000000"]).flat()],
+      trim: null, patch: null };
     const c = renderTile(96, "color", test, state.motifs), cv = c.canvas || c;
     const px = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
     let on = 0, all = 0;
@@ -1097,7 +1129,7 @@ async function randomize() {
   let layers = null, recipe = null, density = null, best = null;
   for (let attempt = 0; attempt < 6 && !keep.has("motifs"); attempt++) {
     const usable = style.recipes.filter(([r]) => !RECENT.recipes.includes(r)
-      && (!["frieze", "mixed"].includes(r) || bands.length) && (r !== "cellover" || cells.length));
+      && (!["frieze", "mixed"].includes(r) || bands.length) && (!["cellover", "tiling"].includes(r) || cells.length));
     recipe = weighted(usable.length ? usable : style.recipes);
     let lay = layout;
     if (!lay) {
@@ -1141,9 +1173,20 @@ async function randomize() {
       if (rnd() < 0.35) { const b2 = await band(fresh(bands, b1), 0.5, { rows: 1 }); if (!style.plain) b2.set = 1; layers.push(b2); }
       else { const s2 = await stamp(fresh(stamps, b1), px, 0.5, S * range(0.6, 1.0)); if (!style.plain && rnd() < 0.5) s2.set = 1; layers.push(s2); }
       density = pick(style.density || [1, 1, 2]);
+    } else if (recipe === "tiling") {
+      // An all-over tiling (geometric, procedural or Voronoi) as the pattern itself, sometimes
+      // with a small motif dotted over it in its own colours.
+      const c = fresh(cells);
+      await loadMotif(c.id);
+      // Finely detailed tilings (many points) already carry lots of repeats inside one cell.
+      const busy = (c.points || 0) > 5000;
+      const n = busy ? 1 + Math.floor(rnd() * 2) : style.small ? 4 + Math.floor(rnd() * 4) : style.big ? 1 + Math.floor(rnd() * 2) : 2 + Math.floor(rnd() * 3);
+      layers.push(flair({ id: c.id, ...DEFAULTS.cell, n }));
+      if (!style.plain && rnd() < 0.3) { const a = await stamp(fresh(stamps), px, py, S * range(0.25, 0.45), true); a.set = 1; layers.push(a); }
+      density = pick(style.density || [1, 2, 2, 3]);
     } else if (recipe === "cellover") {
       // A colourful cell pattern as the ground, with a bold motif on top in its own colours.
-      const c = pick(cells);
+      const c = fresh(cells);
       await loadMotif(c.id);
       layers.push(flair({ id: c.id, ...DEFAULTS.cell, n: 2 + Math.floor(rnd() * 4) }));
       const s2 = await stamp(fresh(stamps), px, py, S * range(0.6, 1.0));
@@ -1169,7 +1212,9 @@ async function randomize() {
       density = pick(style.density || [1, 2]);
     }
     if (!layers.length) return;
-    const cov = coverage(layers, lay, density), off = Math.max(0, covLo - cov, cov - covHi);
+    // A tiling covers the whole tile by design, so only a lines-only tiling needs the check.
+    const cov = recipe === "tiling" && style.colours !== "line" ? (covLo + covHi) / 2 : coverage(layers, lay, density);
+    const off = Math.max(0, covLo - cov, cov - covHi);
     if (!best || off < best.off) best = { layers, density, recipe, lay, off };
     if (!off) break;
   }
@@ -1195,6 +1240,12 @@ async function randomize() {
     palette = palette || [...project.palette];
     palette.splice(1 + 3 * under.set, 3, ...tonal(palette[0]));
   }
+  // Gradient mixes: some layers run each colour into a second one.
+  layers?.forEach((l) => {
+    if (l.under || rnd() >= (style.grad ?? 0.3)) return;
+    const mix = style.colours === "line" ? pick(["hue", "light"]) : pick(["partner", "partner", "hue", "light"]);
+    l.grad = { type: rnd() < 0.6 ? "linear" : "radial", mix, amt: +range(0.5, 1).toFixed(2), angle: pick([0, 45, 90, 135, -45, 90]) };
+  });
   layers?.forEach((l) => delete l.under);
   const material = keep.has("material") ? null : presetMaterial(pick(Object.keys(MATERIAL_PRESETS)));
   mutate(() => {
@@ -1509,7 +1560,7 @@ const PAGE = 96;
 function reviewItems() {
   const s = $("rStatus").value, k = $("rKind").value, f = $("rFamily").value, sens = $("rSensitive").checked;
   return state.catalog.filter((c) => {
-    if (c.kind === "cell") return false;
+    if (c.kind === "cell" || c.flags?.includes("generated")) return false;
     if (c.flags.includes("sensitive") && !sens) return false;
     const st = state.review[c.id]?.status || "pending";
     return (!s || st === s) && (!k || c.kind === k) && (!f || c.family === f);

@@ -8568,5 +8568,245 @@
 },
 "p0107_051": {
 "status": "approved"
+},
+"cell_tumbling_blocks": {
+"status": "approved",
+"name": "Tumbling Blocks"
+},
+"cell_tortoise_shell": {
+"status": "approved",
+"name": "Tortoise Shell Hexagons"
+},
+"cell_star_of_david": {
+"status": "approved",
+"name": "Star and Hexagon Lattice"
+},
+"cell_hemp_leaf": {
+"status": "approved",
+"name": "Hemp Leaf Lattice"
+},
+"cell_herringbone": {
+"status": "approved",
+"name": "Herringbone"
+},
+"cell_running_bond": {
+"status": "approved",
+"name": "Running Bond Bricks"
+},
+"cell_chevron": {
+"status": "approved",
+"name": "Chevron Stripes"
+},
+"cell_khatam": {
+"status": "approved",
+"name": "Eight-Point Star and Cross"
+},
+"cell_ogee": {
+"status": "approved",
+"name": "Ogee Lattice"
+},
+"cell_seigaiha": {
+"status": "approved",
+"name": "Wave Fans"
+},
+"cell_deco_fans": {
+"status": "approved",
+"name": "Deco Fans"
+},
+"cell_houndstooth": {
+"status": "approved",
+"name": "Houndstooth"
+},
+"cell_argyle": {
+"status": "approved",
+"name": "Argyle"
+},
+"cell_op_squares": {
+"status": "approved",
+"name": "Op Art Squares"
+},
+"cell_linked_rings": {
+"status": "approved",
+"name": "Linked Rings"
+},
+"cell_half_square_quilt": {
+"status": "approved",
+"name": "Half-Square Quilt"
+},
+"cell_triangle_mosaic": {
+"status": "approved",
+"name": "Triangle Mosaic"
+},
+"cell_swiss_cross": {
+"status": "approved",
+"name": "Cross and Dot Grid"
+},
+"cell_diamond_trellis": {
+"status": "approved",
+"name": "Diamond Trellis"
+},
+"cell_truchet_arcs": {
+"status": "approved",
+"name": "Truchet Arcs"
+},
+"cell_truchet_maze": {
+"status": "approved",
+"name": "Diagonal Maze"
+},
+"cell_op_waves": {
+"status": "approved",
+"name": "Op Art Waves"
+},
+"cell_topographic": {
+"status": "approved",
+"name": "Topographic Contours"
+},
+"cell_marbled_bands": {
+"status": "approved",
+"name": "Marbled Bands"
+},
+"cell_moire_rings": {
+"status": "approved",
+"name": "Moire Rings"
+},
+"cell_spiral_field": {
+"status": "approved",
+"name": "Spiral Field"
+},
+"cell_interference": {
+"status": "approved",
+"name": "Wave Interference"
+},
+"cell_halftone_wave": {
+"status": "approved",
+"name": "Halftone Wave"
+},
+"cell_stripe_weave": {
+"status": "approved",
+"name": "Stripe Weave"
+},
+"cell_voronoi_mosaic": {
+"status": "approved",
+"name": "Voronoi Mosaic"
+},
+"cell_stained_glass": {
+"status": "approved",
+"name": "Stained Glass"
+},
+"cell_crackle": {
+"status": "approved",
+"name": "Crackle"
+},
+"cell_fine_crackle": {
+"status": "approved",
+"name": "Fine Crackle"
+},
+"cell_pebbles": {
+"status": "approved",
+"name": "Pebbles"
+},
+"cell_cell_nuclei": {
+"status": "approved",
+"name": "Cells and Nuclei"
+},
+"cell_organic_honeycomb": {
+"status": "approved",
+"name": "Organic Honeycomb"
+},
+"cell_manhattan_shards": {
+"status": "approved",
+"name": "Angular Shards"
+},
+"cell_chebyshev_blocks": {
+"status": "approved",
+"name": "Block Cells"
+},
+"cell_agate_cells": {
+"status": "approved",
+"name": "Agate Cells"
+},
+"cell_crystal_facets": {
+"status": "approved",
+"name": "Crystal Facets"
+},
+"cell_packed_circles": {
+"status": "approved",
+"name": "Packed Circles"
+},
+"cell_voronoi_lace": {
+"status": "approved",
+"name": "Voronoi Lace"
+},
+"gen_star5": {
+"status": "approved",
+"name": "Five-Point Star"
+},
+"gen_star6": {
+"status": "approved",
+"name": "Six-Point Star"
+},
+"gen_star8": {
+"status": "approved",
+"name": "Octagram Medallion"
+},
+"gen_star12": {
+"status": "approved",
+"name": "Twelve-Point Star"
+},
+"gen_nested_hex": {
+"status": "approved",
+"name": "Nested Hexagons"
+},
+"gen_nested_squares": {
+"status": "approved",
+"name": "Square in Square"
+},
+"gen_nested_triangles": {
+"status": "approved",
+"name": "Nested Triangles"
+},
+"gen_twist_squares": {
+"status": "approved",
+"name": "Twisted Squares"
+},
+"gen_rosette6": {
+"status": "approved",
+"name": "Six-Petal Rosette"
+},
+"gen_rosette8": {
+"status": "approved",
+"name": "Eight-Petal Rosette"
+},
+"gen_rosette12": {
+"status": "approved",
+"name": "Twelve-Petal Rosette"
+},
+"gen_sunburst": {
+"status": "approved",
+"name": "Sunburst Disc"
+},
+"gen_compass": {
+"status": "approved",
+"name": "Compass Rose"
+},
+"gen_seed_of_life": {
+"status": "approved",
+"name": "Seed of Life"
+},
+"gen_polar_chequer": {
+"status": "approved",
+"name": "Polar Chequer"
+},
+"gen_quatrefoil": {
+"status": "approved",
+"name": "Quatrefoil Medallion"
+},
+"gen_hex_medallion": {
+"status": "approved",
+"name": "Hexagon Flower"
+},
+"gen_shattered_disc": {
+"status": "approved",
+"name": "Shattered Disc"
 }
 }

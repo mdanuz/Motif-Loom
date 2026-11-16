@@ -89,6 +89,7 @@ function addContour(path, c, smooth) {
 }
 
 import { ZONE_KEYS } from "./material.js";
+import { gradientEnd } from "./colour.js";
 
 const shapeCache = new Map();
 export function shapeOf(motif, clean) {
@@ -184,7 +185,33 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     const base = 3 * (layer.set || 0), slot = layer.inkSlot || "ink";
     const inkColour = slot === "ground" ? pal.ground : pal[ZONE_KEYS[base + ["ink", "f1", "f2"].indexOf(slot)]] ?? pal.ink;
     const [f1, f2] = [pal[ZONE_KEYS[base + 1]] ?? pal.f1, pal[ZONE_KEYS[base + 2]] ?? pal.f2];
-    const [c1, c2] = layer.swap ? [f2, f1] : [f1, f2];
+    let [c1, c2] = layer.swap ? [f2, f1] : [f1, f2];
+    let ink = inkColour;
+    // Gradient: each colour runs to a second one across the motif. It is set in motif units,
+    // so every repeat carries the same gradient and the tile stays seamless.
+    const gr = layer.grad;
+    if (pal.colour && gr?.type) {
+      // Cells meet their neighbours edge to edge, so their gradient runs out and back (and only
+      // across or down) to match at every cell edge.
+      const cell = motif.kind === "cell";
+      const hw = motif.w / 2, hh = motif.h / 2;
+      const a = ((cell ? (Math.round((gr.angle || 0) / 90) % 2) * 90 : gr.angle || 0) * Math.PI) / 180;
+      const make = (from, partner) => {
+        const to = gradientEnd(from, partner, gr.mix || "partner", gr.amt ?? 0.7);
+        let g;
+        if (gr.type === "radial") g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(hw, hh) * 0.85);
+        else {
+          const r = Math.abs(hw * Math.cos(a)) + Math.abs(hh * Math.sin(a));
+          g = ctx.createLinearGradient(-r * Math.cos(a), -r * Math.sin(a), r * Math.cos(a), r * Math.sin(a));
+        }
+        g.addColorStop(0, from);
+        if (cell && gr.type !== "radial") { g.addColorStop(0.5, to); g.addColorStop(1, from); } else g.addColorStop(1, to);
+        return g;
+      };
+      const [p1, p2] = [c1, c2];
+      [c1, c2] = [make(p1, p2), make(p2, p1)];
+      if (slot !== "ground") ink = make(inkColour, layer.swap ? f2 : f1);
+    }
     const paint = (path, colour, m) => {
       ctx.fillStyle = colour;
       ctx.strokeStyle = colour;
@@ -208,7 +235,7 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     if (wgt < 0) {
       // Trim on a layer of its own so the cut does not reach the layers underneath.
       const c = newCanvas(ctx.canvas.width, ctx.canvas.height), g = c.getContext("2d");
-      g.fillStyle = inkColour;
+      g.fillStyle = ink;
       g.lineJoin = "round";
       g.lineWidth = -2 * wgt;
       for (const m of mats) {
@@ -226,8 +253,8 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
       ctx.restore();
       continue;
     }
-    ctx.fillStyle = inkColour;
-    ctx.strokeStyle = inkColour;
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 2 * wgt;
     for (const m of mats) {
       ctx.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
@@ -450,6 +477,7 @@ export function paletteFor(mode, project, set = 0) {
   }
   out.ground = p[0];
   ZONE_KEYS.forEach((k, i) => { out[k] = p[i + 1] ?? p[1 + (i % 3)]; });
+  out.colour = true; // gradients only show in colour renders, not in masks or relief
   return out;
 }
 
