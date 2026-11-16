@@ -4,8 +4,22 @@
     {
       "name": "motif-loom",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-I", "serve.py", "8765"],
+      "runtimeArgs": [
+        "-I",
+        "serve.py",
+        "8765"
+      ],
       "port": 8765
+    },
+    {
+      "name": "motif-loom-dev",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-I",
+        "serve.py",
+        "8766"
+      ],
+      "port": 8766
     }
   ]
 }

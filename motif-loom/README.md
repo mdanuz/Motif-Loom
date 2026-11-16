@@ -146,6 +146,25 @@ two fills look alike, whichever way the colours were chosen.
   triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
   of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
 
+**Pattern shape.** When the active layer is a generated pattern, the Layer panel shows its own
+shape settings: for example cell count, evenness and lead width for Voronoi, points and inner
+radius for stars, tiles and line width for Truchet, contours and hills for topographic. The server
+rebuilds the pattern as you move a slider (about 0.1 to 1 second); it stays exactly seamless.
+- **New seed** deals a new random layout (also **S**, or double-click the tile).
+- **Surprise** sets every shape setting at random.
+- **Variations** shows six takes on the current pattern; click one to use it.
+- **Reset** goes back to the library version.
+
+A variant is saved in the project as the library id plus the changed values (for example
+`cell_crackle~seed:40,n:90`), so projects, sheets and undo keep it. Randomize gives generated
+patterns a shape of their own most of the time. An older MotifLoom.exe cannot rebuild patterns
+and shows the library version instead.
+
+**On the tile.** Drag moves the active layer. Scroll resizes it (repeats, for tiles and borders),
+Shift-scroll turns a motif, and Alt-scroll changes the line weight. Keys, when not typing: **R**
+Randomize, **S** new seed, arrows nudge the layer (Shift: further), **+** and **−** resize it,
+**[** and **]** pick the layer below or above, Ctrl+Z undoes.
+
 **Gradients.** Any layer can run its colours into second colours (Layer panel > Gradient):
 - **Type:** Linear or Radial.
 - **Colours:** into the other fill, round the colour wheel, or light to dark. Colours are mixed in

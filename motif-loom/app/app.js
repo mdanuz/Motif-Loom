@@ -35,6 +35,7 @@ const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
   zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
+  genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
 let project = null;
@@ -75,9 +76,58 @@ function applyPreset(keep, key, target = "all") {
 // Swap in a four-colour palette without losing the colours of sets 2 and 3.
 const withExtras = (cols, old = project.palette) => [...cols, ...old.slice(cols.length)];
 
+// ---- Live generated patterns ------------------------------------------------------
+// A generated pattern with its own shape has the id "<library id>~<name:value,...>" (only the
+// values that differ from the library). The server rebuilds it on request and caches it, so a
+// saved project or sheet can hold any variant.
+const baseId = (id) => id.split("~")[0];
+const genOf = (id) => { const c = state.byId.get(baseId(id)); return c?.params?.length ? c : null; };
+const thumbOf = (id) => state.genSvg.get(id) || `/data/svg/${baseId(id)}.svg`;
+function paramsOf(id) {
+  const c = genOf(id), out = {};
+  if (!c) return out;
+  for (const [k, , , , , d] of c.params) out[k] = d;
+  for (const kv of (id.split("~")[1] || "").split(",")) {
+    const [k, v] = kv.split(":");
+    if (k in out) out[k] = +v;
+  }
+  return out;
+}
+function variantId(id, values) {
+  const c = genOf(id);
+  const diff = c.params.filter(([k, , , , , d]) => values[k] !== undefined && +values[k] !== d).map(([k]) => `${k}:${+(+values[k]).toFixed(4)}`);
+  return diff.length ? `${c.id}~${diff.join(",")}` : c.id;
+}
+const snap = (v, lo, hi, step) => +Math.min(hi, Math.max(lo, lo + Math.round((v - lo) / step) * step)).toFixed(4);
+// New shape values: amt 1 picks anywhere in each range; less nudges round the current values.
+function randomParams(c, cur, amt = 1) {
+  const out = { ...cur };
+  for (const [k, , lo, hi, step] of c.params) {
+    if (k === "seed") out[k] = 1 + Math.floor(Math.random() * 999);
+    else if (amt >= 1) out[k] = snap(lo + Math.random() * (hi - lo), lo, hi, step);
+    else if (Math.random() < 0.6) out[k] = snap(cur[k] + (Math.random() * 2 - 1) * amt * (hi - lo) * 0.4, lo, hi, step);
+  }
+  return out;
+}
+
 async function loadMotif(id) {
   if (state.motifs.has(id)) return state.motifs.get(id);
-  const m = await (await fetch(`/data/motifs/${id}.json`)).json();
+  let m;
+  if (id.includes("~")) {
+    try {
+      const r = await fetch(`/api/gen?key=${encodeURIComponent(genOf(id)?.gen || "")}&p=${encodeURIComponent(id.split("~")[1])}`);
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      m = { ...j.motif, id }; // the engine caches shapes by motif id
+      state.genSvg.set(id, URL.createObjectURL(new Blob([j.svg], { type: "image/svg+xml" })));
+    } catch {
+      // An older Studio server cannot rebuild patterns: show the library version instead.
+      state.genDown = true;
+      m = await loadMotif(baseId(id));
+    }
+  } else {
+    m = await (await fetch(`/data/motifs/${id}.json`)).json();
+  }
   state.motifs.set(id, m);
   return m;
 }
@@ -181,8 +231,8 @@ function setMode(m) {
   $("shape3d").hidden = m !== "3d";
   $("backdrop").hidden = !gl;
   $("seamsLabel").hidden = gl;
-  $("dragHint").hidden = !gl;
-  $("dragHint").textContent = m === "lit" ? "Drag to move the light" : "Drag to turn · Shift-drag moves the light · Scroll to zoom";
+  $("dragHint").textContent = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn · Shift-drag moves the light · Scroll to zoom"
+    : "Drag to move · Scroll to resize · Shift-scroll turns · Alt-scroll line weight · Double-click or S: new seed · R: Randomize";
   schedule();
 }
 
@@ -243,7 +293,7 @@ function renderLibrary() {
   const needle = q.toLowerCase();
   const items = approved().filter((c) => (!kind || (kind === "mine" ? c.user : kind === "gen" ? c.flags?.includes("generated") : c.kind === kind))
     && (!needle || name(c).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle)));
-  const active = project.layers[state.activeLayer]?.id;
+  const active = baseId(project.layers[state.activeLayer]?.id || "");
   lib.replaceChildren(...items.map((c) => {
     const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
     const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
@@ -491,9 +541,9 @@ function setLayout(key) {
 function renderLayers() {
   const host = $("layers");
   host.replaceChildren(...project.layers.map((l, i) => {
-    const c = state.byId.get(l.id);
+    const c = state.byId.get(baseId(l.id));
     const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") },
-      el("img", { src: `/data/svg/${l.id}.svg`, alt: "" }),
+      el("img", { src: thumbOf(l.id), alt: "" }),
       el("span", { className: "nm", textContent: c ? name(c) : l.id }));
     if (l.set) row.querySelector(".nm").prepend(el("span", { className: "setbadge", textContent: l.set + 1, title: `Colour set ${l.set + 1}` }));
     const up = el("button", { className: "icon", textContent: "↑", title: "Move up", disabled: i === project.layers.length - 1 });
@@ -523,6 +573,7 @@ function renderLayerControls() {
   const m = state.motifs.get(l.id);
   if (!m) return;
   const pct = (v) => Math.round(v * 100) + "%";
+  shapeControls(host, l);
   if (m.kind === "stamp") {
     slider(host, "Scale", l.scale, 0.05, 1.6, 0.01, (v) => { l.scale = v; }, pct);
     slider(host, "Rotate", l.rot, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
@@ -561,6 +612,74 @@ function renderLayerControls() {
   toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
   if (m.clean) toggle(t, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
   host.append(t);
+}
+
+// Pattern shape: a generated pattern's own parameters, rebuilt live by the server.
+function shapeControls(host, l) {
+  const c = genOf(l.id);
+  if (!c) return;
+  const box = el("div", { className: "shape" });
+  const status = el("span", { className: "hint inline", role: "status" });
+  box.append(el("div", { className: "row" }, el("h3", { textContent: "Pattern shape" }), status));
+  if (state.genDown) {
+    box.append(el("p", { className: "hint", textContent: "This Studio server is an older build, so it cannot rebuild patterns. Restart it from serve.py or a rebuilt MotifLoom.exe." }));
+    host.append(box);
+    return;
+  }
+  const vals = paramsOf(l.id);
+  let timer = 0, token = 0;
+  const apply = async (values, rerender = false) => {
+    const id = variantId(l.id, values), my = ++token;
+    status.textContent = "Building…";
+    await loadMotif(id);
+    if (my !== token || !project.layers.includes(l)) return;
+    status.textContent = "";
+    l.id = id;
+    const img = document.querySelector("#layers .layer.on img");
+    if (img) img.src = thumbOf(id);
+    if (rerender) renderLayerControls();
+    schedule();
+    persist();
+  };
+  for (const [k, label, lo, hi, step] of c.params) {
+    if (k === "seed") continue;
+    const dp = String(step).split(".")[1]?.length || 0;
+    slider(box, label, vals[k], lo, hi, step, (v) => {
+      vals[k] = v;
+      clearTimeout(timer);
+      timer = setTimeout(() => apply({ ...vals }), 200);
+    }, (v) => (+v).toFixed(dp));
+  }
+  const btns = el("div", { className: "btnrow" });
+  const btn = (text, title, fn) => { const b = el("button", { className: "ghost small", textContent: text, title, type: "button" }); b.onclick = fn; btns.append(b); return b; };
+  if (c.params.some(([k]) => k === "seed")) btn(`New seed (${vals.seed})`, "Deal a new random layout (S)", () => { pushHistory(); apply(randomParams({ params: c.params.filter(([k]) => k === "seed") }, vals), true); });
+  btn("Surprise", "Every shape setting at random", () => { pushHistory(); apply(randomParams(c, vals, 1), true); });
+  btn("Variations", "Six takes on this pattern to pick from", () => showVariations(l, c, vals, grid));
+  if (l.id.includes("~")) btn("Reset", "Back to the library version", () => { pushHistory(); apply({}, true); });
+  box.append(btns);
+  const grid = el("div", { className: "variations" });
+  box.append(grid);
+  if (state.variations?.base === c.id) fillVariations(l, grid, state.variations.ids);
+  host.append(box);
+}
+
+function showVariations(l, c, vals, grid) {
+  const ids = [...new Set(Array.from({ length: 6 }, (_, i) => variantId(c.id, randomParams(c, vals, i < 3 ? 0.35 : 0.8))))];
+  state.variations = { base: c.id, ids };
+  fillVariations(l, grid, ids);
+}
+
+function fillVariations(l, grid, ids) {
+  grid.replaceChildren(...ids.map((id) => {
+    const b = el("button", { className: "var" + (id === l.id ? " on" : ""), type: "button", title: "Use this one" }, el("span", { className: "spin", textContent: "…" }));
+    loadMotif(id).then(() => b.replaceChildren(el("img", { src: thumbOf(id), alt: "" })));
+    b.onclick = async () => {
+      await loadMotif(id);
+      if (!project.layers.includes(l)) return;
+      mutate(() => { l.id = id; }, true);
+    };
+    return b;
+  }));
 }
 
 // Gradient: each of the layer's colours runs to a second colour across every motif.
@@ -924,7 +1043,7 @@ function renderZoneControls() {
 function markLibrary() {
   const lib = $("library");
   if (!lib.firstChild) { renderLibrary(); return; }
-  const active = project.layers[state.activeLayer]?.id;
+  const active = baseId(project.layers[state.activeLayer]?.id || "");
   lib.querySelector(".card.on")?.classList.remove("on");
   if (active) lib.querySelector(`.card[data-id="${CSS.escape(active)}"]`)?.classList.add("on");
 }
@@ -1223,7 +1342,7 @@ async function randomize() {
   if (recipe) remember(RECENT.recipes, recipe, 2);
   if (!keep.has("layout")) remember(RECENT.layouts, layout, 5);
   const lead = layers?.find((l) => !l.under && !l.set) || layers?.find((l) => !l.under);
-  if (lead) remember(RECENT.families, state.byId.get(lead.id)?.family, 4);
+  if (lead) remember(RECENT.families, state.byId.get(baseId(lead.id))?.family, 4);
 
   // Colour sets the new layers use, so the palette brings colours for each; an underlay's set
   // gets tone-on-tone colours from the ground.
@@ -1246,7 +1365,18 @@ async function randomize() {
     const mix = style.colours === "line" ? pick(["hue", "light"]) : pick(["partner", "partner", "hue", "light"]);
     l.grad = { type: rnd() < 0.6 ? "linear" : "radial", mix, amt: +range(0.5, 1).toFixed(2), angle: pick([0, 45, 90, 135, -45, 90]) };
   });
+  // Generated patterns often get a shape of their own, so the same tile rarely comes back.
+  if (layers && !state.genDown) {
+    await Promise.all(layers.map(async (l) => {
+      const c = genOf(l.id);
+      if (!c || rnd() < 0.3) return;
+      const id = variantId(c.id, randomParams(c, paramsOf(c.id), 0.6));
+      await loadMotif(id);
+      if (!state.genDown) l.id = id;
+    }));
+  }
   layers?.forEach((l) => delete l.under);
+  state.variations = null;
   const material = keep.has("material") ? null : presetMaterial(pick(Object.keys(MATERIAL_PRESETS)));
   mutate(() => {
     if (!keep.has("layout")) { project.layout = layout; if (density) project.density = density; }
@@ -1552,6 +1682,83 @@ function wireDrag() {
   };
   cv.onpointerup = end;
   cv.onpointercancel = end;
+  // Scroll: resize the active layer (repeats for tiles and borders); Shift turns a motif;
+  // Alt changes the line weight. One undo step per burst of scrolling.
+  let wheelAt = 0, wheelSync = 0;
+  cv.addEventListener("wheel", (e) => {
+    const l = project.layers[state.activeLayer];
+    const m = l && state.motifs.get(l.id);
+    if (!m) return;
+    e.preventDefault();
+    if (performance.now() - wheelAt > 600) pushHistory();
+    wheelAt = performance.now();
+    const dir = Math.sign(e.deltaY || e.deltaX) * -1;
+    if (!dir) return;
+    if (e.altKey) {
+      const w = Math.max(-12, Math.min(30, (l.weight || 0) + dir));
+      if (w) l.weight = w; else delete l.weight;
+    } else if (m.kind === "stamp") {
+      if (e.shiftKey) l.rot = ((l.rot + dir * 5 + 540) % 360) - 180;
+      else l.scale = Math.max(0.05, Math.min(1.6, +(l.scale * (dir > 0 ? 1.06 : 1 / 1.06)).toFixed(3)));
+    } else {
+      l.n = Math.max(1, Math.min(16, l.n - dir));
+    }
+    schedule();
+    clearTimeout(wheelSync);
+    wheelSync = setTimeout(() => { renderLayerControls(); persist(); }, 250);
+  }, { passive: false });
+  cv.ondblclick = () => newSeed();
+}
+
+// New random layout for the active layer, when it is a generated pattern with a seed.
+async function newSeed() {
+  const l = project.layers[state.activeLayer];
+  const c = l && genOf(l.id);
+  if (!c || state.genDown) return;
+  const vals = paramsOf(l.id);
+  if (c.params.some(([k]) => k === "seed")) vals.seed = 1 + Math.floor(Math.random() * 999);
+  else Object.assign(vals, randomParams(c, vals, 0.5));
+  const id = variantId(c.id, vals);
+  await loadMotif(id);
+  if (!project.layers.includes(l)) return;
+  mutate(() => { l.id = id; }, true);
+}
+
+// Studio keys (not while typing): R Randomize, S new seed, arrows nudge the active layer
+// (Shift: further), [ and ] pick the layer below or above, + and - resize it.
+function wireKeys() {
+  document.addEventListener("keydown", (e) => {
+    if ($("studio").hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.("input,select,textarea,[contenteditable]")) return;
+    const l = project.layers[state.activeLayer];
+    const m = l && state.motifs.get(l.id);
+    const k = e.key;
+    if (k === "r" || k === "R") { e.preventDefault(); $("randomize").click(); return; }
+    if (k === "s" || k === "S") { e.preventDefault(); newSeed(); return; }
+    if (k === "[" || k === "]") {
+      e.preventDefault();
+      state.activeLayer = Math.max(0, Math.min(project.layers.length - 1, state.activeLayer + (k === "]" ? 1 : -1)));
+      renderPanels();
+      return;
+    }
+    if (!m) return;
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[k]) {
+      e.preventDefault();
+      const d = e.shiftKey ? 0.05 : 0.01, w = (v) => ((v % 1) + 1) % 1;
+      mutate(() => { l.x = w(l.x + arrows[k][0] * d); l.y = w(l.y + arrows[k][1] * d); });
+      renderLayerControls();
+      return;
+    }
+    if (k === "+" || k === "=" || k === "-" || k === "_") {
+      e.preventDefault();
+      const up = k === "+" || k === "=";
+      mutate(() => {
+        if (m.kind === "stamp") l.scale = Math.max(0.05, Math.min(1.6, +(l.scale * (up ? 1.08 : 1 / 1.08)).toFixed(3)));
+        else l.n = Math.max(1, Math.min(16, l.n + (up ? -1 : 1)));
+      });
+      renderLayerControls();
+    }
+  });
 }
 
 // ---- Review -----------------------------------------------------------------------
@@ -1652,7 +1859,7 @@ async function boot() {
 
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem("motifloom.project")); } catch { /* start fresh */ }
-  project = saved?.layers?.every((l) => review[l.id]?.status === "approved") && LAYOUTS[saved.layout] ? saved : defaultProject();
+  project = saved?.layers?.every((l) => review[baseId(l.id)]?.status === "approved") && LAYOUTS[saved.layout] ? saved : defaultProject();
   ensureSets();
   await Promise.all(project.layers.map((l) => loadMotif(l.id)));
 
@@ -1720,6 +1927,7 @@ async function boot() {
   });
   new ResizeObserver(() => { if (state.tile && !$("studio").hidden) paintView(); }).observe($("canvasWrap"));
   wireDrag();
+  wireKeys();
   wireImport();
   wireBrush();
   try { state.sheet = JSON.parse(localStorage.getItem("motifloom.sheet")) || []; } catch { state.sheet = []; }

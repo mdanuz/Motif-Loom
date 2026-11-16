@@ -31,6 +31,8 @@ EXPORTS = os.path.join(ROOT, "exports")
 REVIEW = os.path.join(DATA, "review.json")
 PRESETS = os.path.join(DATA, "presets.json")  # team material presets; share this file to share them
 LOCK = threading.Lock()
+GEN_SLOTS = threading.Semaphore(3)
+GEN_CACHE = {}  # recent live-generated patterns, oldest first
 SAFE = re.compile(r"^[A-Za-z0-9_\-]{1,80}$")
 
 
@@ -91,7 +93,35 @@ class Handler(SimpleHTTPRequestHandler):
             p = os.path.join(DATA, "user.json")
             self._json(json.load(open(p)) if os.path.exists(p) else [])
             return
+        if path == "/api/gen":
+            self._gen(parse_qs(urlparse(self.path).query))
+            return
         super().do_GET()
+
+    def _gen(self, q):
+        """A generated pattern rebuilt with new shape parameters: ?key=crackle&p=seed:4,n:60."""
+        import cells  # needs NumPy and Pillow, so load it only when used
+        key, p = q.get("key", [""])[0], q.get("p", [""])[0]
+        try:
+            values = {k: float(v) for k, v in (kv.split(":") for kv in p.split(",") if kv)}
+        except ValueError:
+            self._json({"error": "bad parameters"}, 400)
+            return
+        if key not in cells.gen.SPECS:
+            self._json({"error": "unknown pattern"}, 404)
+            return
+        cache_key = key + "~" + p
+        with LOCK:
+            hit = GEN_CACHE.get(cache_key)
+        if hit is None:
+            with GEN_SLOTS:  # each build holds a few large arrays; keep only a few at once
+                motif, svg = cells.generate(key, values)
+            hit = {"motif": motif, "svg": svg}
+            with LOCK:
+                GEN_CACHE[cache_key] = hit
+                while len(GEN_CACHE) > 160:
+                    GEN_CACHE.pop(next(iter(GEN_CACHE)))
+        self._json(hit)
 
     def do_POST(self):
         url = urlparse(self.path)

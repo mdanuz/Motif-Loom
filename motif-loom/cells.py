@@ -285,6 +285,28 @@ def svg_zones(ink, fx, box):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.1f} {y0:.1f} {w:.1f} {h:.1f}">{"".join(parts)}</svg>'
 
 
+def generate(key, values=None):
+    """One generated pattern with its shape parameters, traced to a motif (not saved). The
+    Studio asks for these live as you move the pattern's sliders."""
+    sp = gen.SPECS[key]
+    idx = gen.paint(key, values)
+    h, w = idx.shape
+    ink, fx = build(idx, sp["kind"])
+    H = round(1000 * h / w, 3)
+    m = {"kind": sp["kind"], "w": 1000, "h": H, "geom": sp["geom"], "ink": ink["ink"], "z": [0] * len(ink["ink"]), "fx": fx}
+    if sp["kind"] == "cell":
+        m.update(period=1000, periodY=H)
+    m["points"] = sum(len(c) // 2 for c in ink["ink"]) + sum(len(c) // 2 for _, cs in fx for c in cs)
+    return m, svg_zones(ink, fx, (-500, -H / 2, 1000, H))
+
+
+def gen_params(key):
+    """Slider specs for the Studio: [name, label, min, max, step, library value]."""
+    sp = gen.SPECS[key]
+    d = gen.param_defaults(sp)
+    return [[n, label, lo, hi, step, d[n]] for n, label, lo, hi, step in sp["params"]]
+
+
 def main():
     os.makedirs(os.path.join(DATA, "motifs"), exist_ok=True)
     os.makedirs(os.path.join(DATA, "svg"), exist_ok=True)
@@ -328,7 +350,7 @@ def main():
             pts = sum(len(c) // 2 for c in ink["ink"]) + sum(len(c) // 2 for _, cs in fx for c in cs)
             catalog.append({"id": mid, "page": None, "family": family, "kind": kind, "w": 1000, "h": H,
                             "flags": ["generated"], "sym": 0, "points": pts, "name": name,
-                            "note": "Generated in code"})
+                            "note": "Generated in code", "gen": key, "params": gen_params(key)})
             print(mid, len(ink["ink"]), "ink contours", pts, "points")
     with open(os.path.join(DATA, "cells.json"), "w") as f:
         json.dump(catalog, f, separators=(",", ":"))
