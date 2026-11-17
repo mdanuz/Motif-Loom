@@ -8808,5 +8808,253 @@
 "gen_shattered_disc": {
 "status": "approved",
 "name": "Shattered Disc"
+},
+"cell_kolam": {
+"status": "approved",
+"name": "Kolam Loops"
+},
+"cell_kolam_web": {
+"status": "approved",
+"name": "Pulli Kolam Web"
+},
+"cell_sona": {
+"status": "approved",
+"name": "Sona Sand Drawing"
+},
+"cell_lunda": {
+"status": "approved",
+"name": "Lunda Design"
+},
+"cell_celtic_knot": {
+"status": "approved",
+"name": "Celtic Knotwork"
+},
+"cell_celtic_panel": {
+"status": "approved",
+"name": "Celtic Interlace Panel"
+},
+"cell_hex_truchet": {
+"status": "approved",
+"name": "Hexagonal Truchet"
+},
+"cell_moore_curve": {
+"status": "approved",
+"name": "Moore Curve"
+},
+"cell_guilloche_waves": {
+"status": "approved",
+"name": "Guilloche Waves"
+},
+"cell_star_octagon": {
+"status": "approved",
+"name": "Octagon Star Lattice"
+},
+"cell_star_square": {
+"status": "approved",
+"name": "Eight-Point Square Stars"
+},
+"cell_star_hex": {
+"status": "approved",
+"name": "Six-Point Star Strapwork"
+},
+"cell_star_trihex": {
+"status": "approved",
+"name": "Star and Hexagon Strapwork"
+},
+"cell_star_twelve": {
+"status": "approved",
+"name": "Twelve-Point Rosettes"
+},
+"cell_star_dodeca": {
+"status": "approved",
+"name": "Dodecagon Stars"
+},
+"cell_star_3464": {
+"status": "approved",
+"name": "Hexagon and Square Stars"
+},
+"cell_girih": {
+"status": "approved",
+"name": "Girih Ten-Point Stars"
+},
+"cell_girih_strap": {
+"status": "approved",
+"name": "Girih Strapwork"
+},
+"cell_star_cairo": {
+"status": "approved",
+"name": "Cairo Star Pattern"
+},
+"cell_jali_hex": {
+"status": "approved",
+"name": "Jali Hexagonal Screen"
+},
+"cell_jali_oct": {
+"status": "approved",
+"name": "Jali Octagonal Screen"
+},
+"cell_ajrakh": {
+"status": "approved",
+"name": "Ajrakh Star Block"
+},
+"cell_snub_square": {
+"status": "approved",
+"name": "Snub Square Tiling"
+},
+"cell_elongated_tri": {
+"status": "approved",
+"name": "Squares and Triangles in Rows"
+},
+"cell_tiling_4612": {
+"status": "approved",
+"name": "Dodecagon, Hexagon and Square"
+},
+"cell_tiling_3464": {
+"status": "approved",
+"name": "Hexagon, Square and Triangle"
+},
+"cell_tiling_488": {
+"status": "approved",
+"name": "Octagon and Square"
+},
+"cell_tiling_31212": {
+"status": "approved",
+"name": "Dodecagon and Triangle"
+},
+"cell_cairo": {
+"status": "approved",
+"name": "Cairo Pentagons"
+},
+"cell_kisrhombille": {
+"status": "approved",
+"name": "Kisrhombille Triangles"
+},
+"cell_deltoidal": {
+"status": "approved",
+"name": "Deltoidal Kites"
+},
+"cell_tetrakis": {
+"status": "approved",
+"name": "Tetrakis Squares"
+},
+"cell_triakis": {
+"status": "approved",
+"name": "Triakis Triangles"
+},
+"cell_prismatic": {
+"status": "approved",
+"name": "Prismatic Pentagons"
+},
+"cell_parquet_basket": {
+"status": "approved",
+"name": "Basketweave Parquet"
+},
+"cell_parquet_chevron": {
+"status": "approved",
+"name": "Chevron Parquet"
+},
+"cell_fan_cobbles": {
+"status": "approved",
+"name": "Fan Cobbles"
+},
+"cell_ashlar": {
+"status": "approved",
+"name": "Ashlar Courses"
+},
+"cell_ice_ray": {
+"status": "approved",
+"name": "Ice-Ray Lattice"
+},
+"cell_sayagata": {
+"status": "approved",
+"name": "Sayagata Fret"
+},
+"cell_bishamon_kikko": {
+"status": "approved",
+"name": "Bishamon Tortoise Shell"
+},
+"cell_kagome": {
+"status": "approved",
+"name": "Kagome Weave"
+},
+"cell_yagasuri": {
+"status": "approved",
+"name": "Arrow Feathers"
+},
+"cell_uroko": {
+"status": "approved",
+"name": "Fish-Scale Triangles"
+},
+"cell_tartan": {
+"status": "approved",
+"name": "Tartan"
+},
+"cell_gingham": {
+"status": "approved",
+"name": "Gingham"
+},
+"cell_twill": {
+"status": "approved",
+"name": "Twill Weave"
+},
+"cell_satin": {
+"status": "approved",
+"name": "Satin Weave"
+},
+"cell_basket_cloth": {
+"status": "approved",
+"name": "Basketweave Cloth"
+},
+"cell_kente": {
+"status": "approved",
+"name": "Kente Strips"
+},
+"cell_bandhani": {
+"status": "approved",
+"name": "Bandhani Dots"
+},
+"cell_kuba": {
+"status": "approved",
+"name": "Kuba Labyrinth"
+},
+"cell_rushnyk": {
+"status": "approved",
+"name": "Rushnyk Embroidery"
+},
+"cell_mezen": {
+"status": "approved",
+"name": "Mezen Borders"
+},
+"cell_bogolan": {
+"status": "approved",
+"name": "Bogolan Marks"
+},
+"cell_ndebele": {
+"status": "approved",
+"name": "Ndebele Panels"
+},
+"cell_turing_maze": {
+"status": "approved",
+"name": "Turing Maze"
+},
+"cell_turing_spots": {
+"status": "approved",
+"name": "Turing Spots"
+},
+"cell_leopard": {
+"status": "approved",
+"name": "Leopard Rosettes"
+},
+"cell_wood_grain": {
+"status": "approved",
+"name": "Wood Grain"
+},
+"cell_marble": {
+"status": "approved",
+"name": "Veined Marble"
+},
+"gen_guilloche_rosette": {
+"status": "approved",
+"name": "Guilloche Rosette"
 }
 }

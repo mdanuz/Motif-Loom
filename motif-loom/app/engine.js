@@ -179,6 +179,84 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
   for (const layer of project.layers) {
     const motif = motifs.get(layer.id);
     if (!motif || layer.hidden) continue;
+    const fx = EFFECTS[layer.effect];
+    if (!fx) { drawLayer(ctx, layer, motif, info, W, Ht, pal, shift); continue; }
+    // Effects work on the layer's pixels, so the layer is drawn on its own and composited.
+    const c = newCanvas(ctx.canvas.width, ctx.canvas.height), g = c.getContext("2d", { willReadFrequently: true });
+    g.lineJoin = "round";
+    drawLayer(g, layer, motif, info, W, Ht, pal, shift);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const out = fx(c, layer, W, Ht, shift);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(out, 0, 0);
+    ctx.restore();
+  }
+  if (project.patch?.on) drawPatch(ctx, W, Ht, { ...PATCH_DEFAULTS, ...project.patch }, pal);
+  else if (project.trim?.on) drawTrim(ctx, W, Ht, { ...TRIM_DEFAULTS, ...project.trim }, pal, shift);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// ---- Layer effects ------------------------------------------------------------------
+// Each takes the layer drawn alone (transparent elsewhere) and returns a canvas to lay down.
+// Both stay seamless: everything is measured from the tile origin (which `shift` moves) and
+// repeats a whole number of times across the tile.
+
+export const EFFECT_LABELS = { "": "None", ikat: "Ikat bleed", stitch: "Cross stitch" };
+const fract = (v) => v - Math.floor(v);
+const hash1 = (k) => fract(Math.sin(k * 127.1 + 311.7) * 43758.5453);
+
+const EFFECTS = {
+  // Ikat: the threads are dyed before weaving, so each bundle of rows lands a little off its
+  // neighbours and every edge feathers sideways.
+  ikat(src, layer, W, Ht, shift) {
+    const out = newCanvas(src.width, src.height), g = out.getContext("2d");
+    const amt = layer.effectAmt ?? 0.5;
+    const bundles = Math.max(8, Math.round(Ht / Math.max(3, W / 160)));
+    const bh = Ht / bundles;
+    const swing = 0.014 * amt * W, jitter = 0.01 * amt * W;
+    const o = ((shift % bh) + bh) % bh;
+    for (let k = -1; k <= bundles; k++) {
+      const y = o + k * bh;
+      const t = ((y - shift) / Ht % 1 + 1) % 1;
+      const idx = Math.round(t * bundles) % bundles;
+      const dx = swing * Math.sin(2 * Math.PI * 2 * t) + jitter * (hash1(idx) * 2 - 1);
+      const y0 = Math.max(0, Math.floor(y)), y1 = Math.min(src.height, Math.ceil(y + bh));
+      if (y1 <= y0) continue;
+      for (const wrapX of [-W, 0, W]) g.drawImage(src, 0, y0, src.width, y1 - y0, dx + wrapX, y0, src.width, y1 - y0);
+    }
+    return out;
+  },
+  // Cross stitch: the layer resampled on a stitch grid, each square worked as an X.
+  stitch(src, layer, W, Ht, shift) {
+    const out = newCanvas(src.width, src.height), g = out.getContext("2d");
+    const k = Math.max(8, Math.round(layer.stitches || 64));
+    const cw = W / k, ky = Math.max(1, Math.round(Ht / cw)), ch = Ht / ky;
+    const data = src.getContext("2d").getImageData(0, 0, src.width, src.height).data;
+    const ox = ((shift % cw) + cw) % cw, oy = ((shift % ch) + ch) % ch;
+    g.lineCap = "round";
+    g.lineWidth = Math.min(cw, ch) * 0.3;
+    const ins = Math.min(cw, ch) * 0.16;
+    for (let j = -1; j <= ky; j++) {
+      for (let i = -1; i <= k; i++) {
+        const x = ox + i * cw, y = oy + j * ch;
+        const sx = Math.floor((((x + cw / 2) % W) + W) % W), sy = Math.floor((((y + ch / 2) % Ht) + Ht) % Ht);
+        if (sx >= src.width || sy >= src.height) continue;
+        const p = (sy * src.width + sx) * 4;
+        if (data[p + 3] < 128) continue;
+        g.strokeStyle = `rgb(${data[p]},${data[p + 1]},${data[p + 2]})`;
+        g.beginPath();
+        g.moveTo(x + ins, y + ins); g.lineTo(x + cw - ins, y + ch - ins);
+        g.moveTo(x + cw - ins, y + ins); g.lineTo(x + ins, y + ch - ins);
+        g.stroke();
+      }
+    }
+    return out;
+  },
+};
+
+function drawLayer(ctx, layer, motif, info, W, Ht, pal, shift) {
+  {
     const shape = shapeOf(motif, layer.clean);
     const mats = matricesFor(layer, motif, info, W, Ht, shift);
     // Each layer draws with one colour set; its line colour picks within that set.
@@ -251,7 +329,7 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(c, 0, 0);
       ctx.restore();
-      continue;
+      return;
     }
     ctx.fillStyle = ink;
     ctx.strokeStyle = ink;
@@ -262,9 +340,6 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
       if (wgt > 0) ctx.stroke(shape.ink);
     }
   }
-  if (project.patch?.on) drawPatch(ctx, W, Ht, { ...PATCH_DEFAULTS, ...project.patch }, pal);
-  else if (project.trim?.on) drawTrim(ctx, W, Ht, { ...TRIM_DEFAULTS, ...project.trim }, pal, shift);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // ---- Button icons -----------------------------------------------------------------

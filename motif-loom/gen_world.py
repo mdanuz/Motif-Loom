@@ -1,0 +1,1454 @@
+"""More generated patterns, from pattern traditions around the world.
+
+- Line drawings on dot grids: kolam (South India), sona and Lunda designs (Chokwe, Angola) and
+  Celtic knotwork, all from one model: a line that crosses diagonally between the dots and
+  bounces off mirrors placed between them (Gerdes' mirror curves, Mercat's knot method).
+- Islamic star patterns, jali screens and ajrakh blocks: Hankin's "polygons in contact" on
+  periodic tilings, girih included.
+- Archimedean tilings and their duals, parquet and paving.
+- Lattices: sayagata, ice-ray, bishamon kikko, kagome, yagasuri, uroko.
+- Textiles: tartan, gingham, weaves, kente, bandhani, Kuba, rushnyk, Mezen, bogolan, Ndebele.
+- Natural growth and line work: Turing patterns, leopard, wood, marble, guilloche, Moore curve.
+
+Same contract as gen_patterns: each painter returns an index image, 0 ground, 1 ink, 2 fill A,
+3 fill B; cells are exactly one period, stamps a single motif on ground.
+"""
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+import gen_patterns as G
+
+N = G.N
+R3 = math.sqrt(3)
+TAU = 2 * math.pi
+SQ2 = math.sqrt(2)
+
+
+# ---- Drawing helpers ---------------------------------------------------------------------
+
+def render(ops, aspect=1.0, base=0, caps=True):
+    """Draw ops in order, each at every wrap offset before the next, so later ops always lie on
+    top. ops, in cell units: ("poly", idx, pts) | ("line", idx, width, pts) | ("disc", idx, r, (x, y))."""
+    w, h = N, round(N * aspect)
+    im = Image.new("L", (w, h), base)
+    d = ImageDraw.Draw(im)
+    for op in ops:
+        kind = op[0]
+        if kind == "disc":
+            _, idx, r, (cx, cy) = op
+            x0, y0, x1, y1 = (cx - r) * N, (cy - r) * N, (cx + r) * N, (cy + r) * N
+        else:
+            pts = op[-1]
+            pad = op[2] * N if kind == "line" else 0
+            xs = [p[0] * N for p in pts]
+            ys = [p[1] * N for p in pts]
+            x0, x1, y0, y1 = min(xs) - pad, max(xs) + pad, min(ys) - pad, max(ys) + pad
+        for oy in (-h, 0, h):
+            if y1 + oy < -2 or y0 + oy > h + 2:
+                continue
+            for ox in (-w, 0, w):
+                if x1 + ox < -2 or x0 + ox > w + 2:
+                    continue
+                if kind == "poly":
+                    d.polygon([(x * N + ox, y * N + oy) for x, y in pts], fill=op[1])
+                elif kind == "line":
+                    px = [(x * N + ox, y * N + oy) for x, y in pts]
+                    wd = max(1, round(op[2] * N))
+                    d.line(px, fill=op[1], width=wd, joint="curve")
+                    if caps and wd > 3:
+                        r = wd / 2
+                        for x, y in (px[0], px[-1]):
+                            d.ellipse((x - r, y - r, x + r, y + r), fill=op[1])
+                else:
+                    d.ellipse((x0 + ox, y0 + oy, x1 + ox, y1 + oy), fill=op[1])
+    return np.asarray(im).copy()
+
+
+def hashi(*a):
+    """Deterministic integer hash of integer arrays (or ints), for per-cell random choices."""
+    h = np.int64(1469598103)
+    for v in a:
+        h = (h ^ (np.asarray(v, np.int64) * np.int64(2654435761) & 0xFFFFFFFF)) * np.int64(16777619) & 0xFFFFFFFF
+    return (h >> 7) & 0xFFFFFF
+
+
+def wrap_blur(img, radius, pad=48):
+    ext = np.pad(img, pad, mode="wrap")
+    b = Image.fromarray(np.clip(ext * 255, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius))
+    return np.asarray(b, float)[pad:-pad, pad:-pad] / 255
+
+
+def fbm(x, y, seed, octaves=3, freq=2, aspect=1.0):
+    z, amp, tot = np.zeros(x.shape), 1.0, 0.0
+    for o in range(octaves):
+        z += amp * G.periodic_noise(x, y, freq * 2 ** o, seed + 17 * o, aspect)
+        tot += amp
+        amp *= 0.5
+    return z / tot
+
+
+# ---- Mirror curves: kolam, sona, Lunda and Celtic knots -----------------------------------
+# Dots sit at the centres of an n x n grid on the torus. The line runs diagonally and meets
+# itself at the midpoints of the grid edges ("crossings"). Each crossing is a plain crossing
+# (0) or a mirror, which turns the two strands back: 1 keeps each strand on its side of the
+# vertical through the crossing, 2 on its side of the horizontal. Crossings live at doubled
+# coordinates (U, V) with U + V odd; the curve passes through the half-size "quarter" squares
+# one at a time, which is what numbers its steps for Lunda designs.
+
+def _quarter_ends(qx, qy):
+    if (qx + qy) % 2 == 0:
+        return (qx + 1, qy), (qx, qy + 1)
+    return (qx, qy), (qx + 1, qy + 1)
+
+
+def _trace(S):
+    """Walk every loop. Returns the step number of each quarter along its loop and the count."""
+    M = S.shape[0]
+    step = np.full((M, M), -1, np.int32)
+    nl = 0
+    for sy in range(M):
+        for sx in range(M):
+            if step[sy, sx] >= 0:
+                continue
+            qx, qy = sx, sy
+            _, out = _quarter_ends(qx, qy)
+            k = 0
+            while step[qy % M, qx % M] < 0:
+                step[qy % M, qx % M] = k
+                k += 1
+                U, V = out
+                dx = 1 if qx == U else -1
+                dy = 1 if qy == V else -1
+                st = S[V % M, U % M]
+                ex, ey = (-dx, -dy) if st == 0 else (dx, -dy) if st == 1 else (-dx, dy)
+                qx, qy = (U if ex > 0 else U - 1), (V if ey > 0 else V - 1)
+                a, b = _quarter_ends(qx, qy)
+                out = b if a == (U, V) else a
+            nl += 1
+    return step, nl
+
+
+def _orbits(M, sym):
+    """Crossings grouped by the symmetry: 1 mirrors both ways, 2 adds quarter turns (which swap
+    the two mirror types). Each orbit maps crossing -> swapped flag; 'fixed' orbits can only cross."""
+    seen, orbits = set(), []
+    for V in range(M):
+        for U in range(M):
+            if (U + V) % 2 == 0 or (U, V) in seen:
+                continue
+            orb, fixed, stack = {}, False, [((U, V), False)]
+            while stack:
+                (a, b), sw = stack.pop()
+                key = (a % M, b % M)
+                if key in orb:
+                    fixed |= orb[key] != sw
+                    continue
+                orb[key] = sw
+                if sym >= 1:
+                    stack += [((-a, b), sw), ((a, -b), sw)]
+                if sym >= 2:
+                    stack.append(((-b, a), not sw))
+            seen.update(orb)
+            orbits.append((orb, fixed))
+    return orbits
+
+
+def _set(S, orbit, t):
+    orb, _ = orbit
+    for (U, V), sw in orb.items():
+        S[V, U] = 0 if t == 0 else (3 - t if sw else t)
+
+
+def mirror_states(n, seed, breaks, sym=0, one=0):
+    """The crossing states for a mirror curve: mirrors at random (per symmetry orbit), then, if
+    asked, more mirrors where two different loops cross, until one line draws the whole design."""
+    r = np.random.default_rng(seed)
+    M = 2 * n
+    S = np.zeros((M, M), np.int8)
+    orbits = _orbits(M, sym)
+    for o in orbits:
+        if not o[1] and r.random() < breaks:
+            _set(S, o, 1 + int(r.integers(0, 2)))
+    if one:
+        _, count = _trace(S)
+        order = list(range(len(orbits)))
+        improved = True
+        while count > 1 and improved:
+            improved = False
+            r.shuffle(order)
+            for k in order:
+                o = orbits[k]
+                (U, V), sw = next(iter(o[0].items()))
+                if o[1] or S[V, U] != 0:
+                    continue
+                for t in r.permutation([1, 2]):
+                    _set(S, o, int(t))
+                    _, c = _trace(S)
+                    if c < count:
+                        count, improved = c, True
+                        break
+                    _set(S, o, 0)
+                if count == 1:
+                    break
+    return S
+
+
+def mirror_fields(S, n, aspect=1.0):
+    """Per-pixel geometry of the curve. In the frame turned 45 degrees (p = u + v, q = u - v)
+    each crossing owns a unit square; strands run along its axes, mirrors are arcs round two
+    opposite corners. Distances come back in dot spacings."""
+    x, y = G.grid(aspect)
+    u, v = x * n, y * n
+    p, q = u + v, u - v
+    a, b = np.floor(p), np.floor(q)
+    P, Q = p - a - 0.5, q - b - 0.5
+    M = 2 * n
+    U = (a + b + 1).astype(np.int64) % M
+    V = (a - b).astype(np.int64) % M
+    st = S[V, U]
+    c1 = np.hypot(P - 0.5, Q - 0.5), np.hypot(P + 0.5, Q + 0.5)
+    c2 = np.hypot(P - 0.5, Q + 0.5), np.hypot(P + 0.5, Q - 0.5)
+    arc = np.where(st == 1, np.minimum(np.abs(c1[0] - 0.5), np.abs(c1[1] - 0.5)),
+                   np.minimum(np.abs(c2[0] - 0.5), np.abs(c2[1] - 0.5)))
+    # The corner of the region each pixel is in; regions hold either dots or grid corners.
+    sP, sQ = np.where(P >= 0, 1, -1), np.where(Q >= 0, 1, -1)
+    m1 = np.where(c1[0] < 0.5, 1, np.where(c1[1] < 0.5, -1, 0))
+    m2 = np.where(c2[0] < 0.5, 1, np.where(c2[1] < 0.5, -1, 0))
+    half = np.where(st == 0, (sP + sQ) // 2,
+                    np.where(st == 1, m1, np.where(m2 == 0, 1, 0)))
+    isdot = ((a + b + 1 + half).astype(np.int64) % 2) == 1
+    return {"st": st, "dA": np.abs(Q) / SQ2, "dB": np.abs(P) / SQ2, "arc": arc / SQ2,
+            "overA": (U % 2) == 1, "isdot": isdot, "u": u, "v": v}
+
+
+def _plain_line(F):
+    return np.where(F["st"] == 0, np.minimum(F["dA"], F["dB"]), F["arc"])
+
+
+def _dots(F, r):
+    return np.hypot(G.frac(F["u"]) - 0.5, G.frac(F["v"]) - 0.5) < r
+
+
+def kolam(seed=3, n=7, breaks=0.3, sym=2, one=1, lw=0.045, dot=0.085, fill=1):
+    n = int(n)
+    F = mirror_fields(mirror_states(n, seed, breaks, int(sym), int(one)), n)
+    out = np.where(F["isdot"] & (fill > 0), 2, 0).astype(np.uint8)
+    out[_plain_line(F) < lw] = 1
+    if dot > 0:
+        out[_dots(F, dot)] = 1
+    return out
+
+
+def lunda(seed=9, n=6, breaks=0.45, sym=1, one=1, line=0.0):
+    """Gerdes' Lunda designs: number the small squares in the order the curve passes through
+    them and colour odd and even."""
+    n = int(n)
+    S = mirror_states(n, seed, breaks, int(sym), int(one))
+    step, _ = _trace(S)
+    F = mirror_fields(S, n)
+    M = 2 * n
+    qx = np.floor(F["u"] * 2).astype(np.int64) % M
+    qy = np.floor(F["v"] * 2).astype(np.int64) % M
+    out = np.where(step[qy, qx] % 2 == 0, 2, 3).astype(np.uint8)
+    if line > 0:
+        out[_plain_line(F) < line] = 1
+    return out
+
+
+def celtic_knot(seed=5, n=6, breaks=0.3, sym=1, w=0.13, edge=0.03, gap=0.04, back=0):
+    """Ribbons that go over and under in turn (the alternation survives every mirror)."""
+    n = int(n)
+    F = mirror_fields(mirror_states(n, seed, breaks, int(sym), 0), n)
+    st, dA, dB, arc = F["st"], F["dA"], F["dB"], F["arc"]
+    over = np.where(F["overA"], dA, dB)
+    under = np.where(F["overA"], dB, dA)
+    out = np.where(F["isdot"] | (back == 0), 0, 3).astype(np.uint8)
+
+    def ribbon(mask, d):
+        out[mask] = np.where(d[mask] > w - edge, 1, 2)
+
+    ribbon((st != 0) & (arc < w), arc)
+    cross = st == 0
+    ribbon(cross & (under < w) & (over >= w + gap), under)
+    ribbon(cross & (over < w), over)
+    return out
+
+
+# ---- Hankin's polygons in contact: Islamic star patterns ---------------------------------
+
+def _reg(c, n, R, rot):
+    a0 = math.radians(rot)
+    return [(c[0] + R * math.cos(a0 + TAU * k / n), c[1] + R * math.sin(a0 + TAU * k / n)) for k in range(n)]
+
+
+def _hex_points(k):
+    L = 1 / k
+    return L, [((i + (j % 2) / 2) * L, j * L * R3 / 2) for j in range(2 * k) for i in range(k)]
+
+
+def _area2(P):
+    return sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))
+
+
+def _centroid(P):
+    return (sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
+
+
+def _convex(P):
+    s = 0
+    n = len(P)
+    for i in range(n):
+        a, b, c = P[i], P[(i + 1) % n], P[(i + 2) % n]
+        z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(z) < 1e-12:
+            continue
+        if s == 0:
+            s = 1 if z > 0 else -1
+        elif (z > 0) != (s > 0):
+            return False
+    return True
+
+
+def _snub_square(k):
+    a = 1 / k
+    s = a * SQ2 / (1 + R3)
+    sq = []
+    for j in range(k):
+        for i in range(k):
+            sq.append(_reg((i * a, j * a), 4, s / SQ2, 60))
+            sq.append(_reg(((i + 0.5) * a, (j + 0.5) * a), 4, s / SQ2, 30))
+    return 1.0, sq, s
+
+
+def _elongated(k):
+    s = 1 / k
+    rh = s + s * R3 / 2
+    asp = 2 * rh
+    sq = []
+    for r in range(2):
+        for i in range(k):
+            sq.append(_reg(((i + 0.5 + r * 0.5) * s, r * rh + s / 2), 4, s / SQ2, 45))
+    return asp, sq, s
+
+
+def _with_triangles(asp, squares, s):
+    """Add the triangles of a square-and-triangle tiling: every three vertices that are all one
+    edge apart."""
+    allsq = [[(x + ox, y + oy) for x, y in P] for P in squares for ox in (-1, 0, 1) for oy in (-asp, 0, asp)]
+    verts = []
+    for P in allsq:
+        for p in P:
+            if not any(abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6 for q in verts):
+                verts.append(p)
+    V = np.array(verts)
+    D = np.hypot(V[:, None, 0] - V[None, :, 0], V[:, None, 1] - V[None, :, 1])
+    nb = np.abs(D - s) < 1e-6 * max(1, s * 1e3)
+    tris = []
+    n = len(V)
+    for i in range(n):
+        js = np.nonzero(nb[i])[0]
+        for j in js[js > i]:
+            for l in np.nonzero(nb[i] & nb[j])[0]:
+                if l > j:
+                    tris.append([tuple(V[i]), tuple(V[j]), tuple(V[l])])
+    own = []
+    for P in tris:
+        c = _centroid(P)
+        if 0 <= c[0] < 1 - 1e-9 and 0 <= c[1] < asp - 1e-9:
+            own.append(P)
+    return squares + own
+
+
+def tiling(kind, k):
+    """A periodic tiling: (aspect, polygons owned by one cell), in cell units."""
+    if kind == "4.4.4.4":
+        L = 1 / k
+        return 1.0, [_reg(((i + 0.5) * L, (j + 0.5) * L), 4, L / SQ2, 45) for i in range(k) for j in range(k)]
+    if kind == "4.8.8":
+        L = 1 / k
+        s = L / (1 + SQ2)
+        R8 = s / (2 * math.sin(math.pi / 8))
+        polys = []
+        for i in range(k):
+            for j in range(k):
+                polys.append(_reg(((i + 0.5) * L, (j + 0.5) * L), 8, R8, 22.5))
+                polys.append(_reg((i * L, j * L), 4, s / SQ2, 0))
+        return 1.0, polys
+    if kind == "3.3.4.3.4":
+        asp, sq, s = _snub_square(k)
+        return asp, _with_triangles(asp, sq, s)
+    if kind == "3.3.3.4.4":
+        asp, sq, s = _elongated(k)
+        return asp, _with_triangles(asp, sq, s)
+    if kind == "girih":
+        return _girih(k)
+    L, pts = _hex_points(k)
+    up = lambda p: (p[0] + L / 2, p[1] + L * R3 / 6)
+    dn = lambda p: (p[0] + L / 2, p[1] - L * R3 / 6)
+    mids = lambda p: [(p[0] + L / 2 * math.cos(math.radians(d)), p[1] + L / 2 * math.sin(math.radians(d)), d) for d in (0, 60, 120)]
+    polys = []
+    for p in pts:
+        if kind == "6.6.6":
+            polys.append(_reg(p, 6, L / R3, 30))
+        elif kind == "3.6.3.6":
+            polys += [_reg(p, 6, L / 2, 0), _reg(up(p), 3, L / (2 * R3), 30), _reg(dn(p), 3, L / (2 * R3), 90)]
+        elif kind == "4.6.12":
+            s = L / (3 + R3)
+            polys.append(_reg(p, 12, s / (2 * math.sin(math.pi / 12)), 15))
+            polys += [_reg((mx, my), 4, s / SQ2, d + 45) for mx, my, d in mids(p)]
+            polys += [_reg(up(p), 6, s, 0), _reg(dn(p), 6, s, 0)]
+        elif kind == "3.12.12":
+            s = L / (2 + R3)
+            polys.append(_reg(p, 12, s / (2 * math.sin(math.pi / 12)), 15))
+            polys += [_reg(up(p), 3, s / R3, 30), _reg(dn(p), 3, s / R3, 90)]
+        elif kind == "3.4.6.4":
+            s = L / (1 + R3)
+            polys.append(_reg(p, 6, s, 30))
+            polys += [_reg((mx, my), 4, s / SQ2, d + 45) for mx, my, d in mids(p)]
+            polys += [_reg(up(p), 3, s / R3, 90), _reg(dn(p), 3, s / R3, 30)]
+    return R3, polys
+
+
+def _inside(pt, P):
+    x, y = pt
+    c = False
+    n = len(P)
+    for i in range(n):
+        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def _girih(k):
+    """Decagons in zigzag rows (each touching four others) with a bowtie in every gap: the
+    periodic girih layout. Width 1 holds k decagons."""
+    d = 1 / k                      # centre spacing = twice the apothem
+    s = d * math.tan(math.pi / 10)  # side
+    R = s / (2 * math.sin(math.pi / 10))
+    v1 = (d, 0.0)
+    v2 = (d * math.cos(math.radians(72)), d * math.sin(math.radians(72)))
+    v3 = (-v2[0], v2[1])
+    asp = 2 * v2[1] * k
+    centres = []
+    for j in range(k):
+        for i in range(k):
+            base = (i * d, j * 2 * v2[1])
+            centres += [base, (base[0] + v2[0], base[1] + v2[1])]
+    polys = [_reg(c, 10, R, 18) for c in centres]
+    deca = lambda c: _reg(c, 10, R, 18)
+    for c in centres:
+        lower = abs((c[1] / (2 * v2[1])) - round(c[1] / (2 * v2[1]))) < 1e-9
+        w = v2 if lower else v3
+        quad = [c, (c[0] + v1[0], c[1]), (c[0] + v1[0] + w[0], c[1] + w[1]), (c[0] + w[0], c[1] + w[1])]
+        pts = []
+        for cc in quad:
+            for p in deca(cc):
+                if _inside(p, quad) and not any(math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-7 for q in pts):
+                    pts.append(p)
+        cx, cy = _centroid(pts)
+        pts.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+        polys.append(pts)
+    return asp, polys
+
+
+def laves(kind, k):
+    """The dual tiling: a face round every vertex, through the centres of the faces there."""
+    asp, polys = tiling(kind, k)
+    allp = [[(x + ox, y + oy) for x, y in P] for P in polys for ox in (-1, 0, 1) for oy in (-asp, 0, asp)]
+    cents = [_centroid(P) for P in allp]
+    verts = []
+    for P in polys:
+        for p in P:
+            q = (p[0] % 1, p[1] % asp)
+            q = (0.0 if abs(q[0] - 1) < 1e-7 else q[0], 0.0 if abs(q[1] - asp) < 1e-7 else q[1])
+            if not any(abs(q[0] - r[0]) < 1e-6 and abs(q[1] - r[1]) < 1e-6 for r in verts):
+                verts.append(q)
+    duals = []
+    for vx, vy in verts:
+        fc = [cents[i] for i, P in enumerate(allp) if any(abs(px - vx) < 1e-6 and abs(py - vy) < 1e-6 for px, py in P)]
+        fc.sort(key=lambda c: math.atan2(c[1] - vy, c[0] - vx))
+        if len(fc) >= 3:
+            duals.append(fc)
+    return asp, duals
+
+
+def _isect(o1, d1, o2, d2):
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(den) < 1e-12:
+        return None
+    wx, wy = o2[0] - o1[0], o2[1] - o1[1]
+    t1 = (wx * d2[1] - wy * d2[0]) / den
+    t2 = (wx * d1[1] - wy * d1[0]) / den
+    return t1, t2
+
+
+def hankin(P, theta, delta):
+    """Lines of a star pattern inside polygon P: from each edge midpoint (split by delta) two
+    rays at theta to the edge, each running until it meets its partner. Returns (polylines,
+    star polygon or None)."""
+    n = len(P)
+    sgn = 1 if _area2(P) > 0 else -1
+    th = math.radians(theta)
+    rays = []
+    size = max(math.hypot(a[0] - b[0], a[1] - b[1]) for a in P for b in P)
+    for i in range(n):
+        A, B = P[i], P[(i + 1) % n]
+        L = math.hypot(B[0] - A[0], B[1] - A[1])
+        e = ((B[0] - A[0]) / L, (B[1] - A[1]) / L)
+        nm = (-e[1] * sgn, e[0] * sgn)
+        M = ((A[0] + B[0]) / 2, (A[1] + B[1]) / 2)
+        oa = (M[0] - e[0] * delta * L, M[1] - e[1] * delta * L)
+        ob = (M[0] + e[0] * delta * L, M[1] + e[1] * delta * L)
+        rays.append((oa, (-math.cos(th) * e[0] + math.sin(th) * nm[0], -math.cos(th) * e[1] + math.sin(th) * nm[1])))
+        rays.append((ob, (math.cos(th) * e[0] + math.sin(th) * nm[0], math.cos(th) * e[1] + math.sin(th) * nm[1])))
+    if _convex(P):
+        lines, star, ok = [], [], True
+        for i in range(n):
+            (o1, d1), (o2, d2) = rays[2 * i + 1], rays[(2 * i + 2) % (2 * n)]
+            r = _isect(o1, d1, o2, d2)
+            if r is None or r[0] <= 0 or r[1] <= 0 or r[0] > size:
+                ok = False
+                break
+            X = (o1[0] + d1[0] * r[0], o1[1] + d1[1] * r[0])
+            lines.append([o1, X, o2])
+            star += [rays[2 * i][0], o1, X]
+        if ok:
+            return lines, star
+    # Irregular or concave tiles: pair rays greedily, shortest meeting first.
+    cand = []
+    for i in range(2 * n):
+        for j in range(i + 1, 2 * n):
+            if i // 2 == j // 2:
+                continue
+            r = _isect(rays[i][0], rays[i][1], rays[j][0], rays[j][1])
+            if r is None or r[0] <= 1e-9 or r[1] <= 1e-9:
+                continue
+            X = (rays[i][0][0] + rays[i][1][0] * r[0], rays[i][0][1] + rays[i][1][1] * r[0])
+            if _inside(X, P):
+                cand.append((max(r), i, j, X))
+    cand.sort()
+    used, lines = set(), []
+    for _, i, j, X in cand:
+        if i in used or j in used:
+            continue
+        used |= {i, j}
+        lines.append([rays[i][0], X, rays[j][0]])
+    return lines, None
+
+
+def _rank_fill(polys):
+    """Fill A for the stars of the tiles with most sides, ground for the rest."""
+    most = max(len(P) for P in polys)
+    return {len(P): (2 if len(P) == most else 0) for P in polys}
+
+
+def star_pattern(kind="4.8.8", k=2, angle=67.5, gap=0.0, lw=0.008, strap=0, dual=0, fills=1):
+    k = int(k)
+    asp, polys = laves(kind, k) if dual else tiling(kind, k)
+    fill = _rank_fill(polys)
+    ops, lines = [], []
+    for P in polys:
+        ls, star = hankin(P, angle, gap)
+        lines += ls
+        if fills:
+            ops.append(("poly", 3, P))
+            if star:
+                ops.append(("poly", fill[len(P)], star))
+    if strap:
+        ops += [("line", 1, lw * 2 + 0.006, L) for L in lines] + [("line", 0, lw * 2 - 0.002, L) for L in lines]
+    else:
+        ops += [("line", 1, lw, L) for L in lines]
+    return render(ops, asp, 0)
+
+
+def jali(kind="6.6.6", k=2, angle=60, gap=0.0, stone=0.03, groove=0.006):
+    """A pierced stone screen: the star lines are the stone, everything else is the holes."""
+    k = int(k)
+    asp, polys = tiling(kind, k)
+    lines = [L for P in polys for L in hankin(P, angle, gap)[0]]
+    frame = [P + [P[0]] for P in polys]
+    ops = [("line", 2, stone, L) for L in lines + frame]
+    if groove > 0:
+        ops += [("line", 3, groove, L) for L in lines]
+    return render(ops, asp, 1)
+
+
+def ajrakh(kind="4.8.8", k=2, angle=60, lw=0.006, dot=0.012):
+    """Block-printed star grid: madder stars, indigo between, every line resisted in white
+    around a black core, with a white dot in each star."""
+    k = int(k)
+    asp, polys = tiling(kind, k)
+    fill = _rank_fill(polys)
+    ops, lines, cents = [], [], []
+    for P in polys:
+        ls, star = hankin(P, angle, 0)
+        lines += ls
+        ops.append(("poly", 3, P))
+        if star:
+            ops.append(("poly", 2 if fill[len(P)] == 2 else 3, star))
+        cents.append(_centroid(P))
+    frame = [P + [P[0]] for P in polys]
+    ops += [("line", 0, lw * 3.2, L) for L in lines] + [("line", 1, lw, L) for L in lines]
+    ops += [("line", 0, lw * 1.2, L) for L in frame]
+    for c in cents:
+        ops += [("disc", 0, dot, c), ("disc", 1, dot * 0.4, c)]
+    return render(ops, asp, 0)
+
+
+def tiling_pattern(kind="4.8.8", k=2, lw=0.007, dual=0):
+    """Plain tiles with ink joints; Archimedean tiles coloured by side count, dual (Laves)
+    tiles by which way they face."""
+    k = int(k)
+    asp, polys = laves(kind, k) if dual else tiling(kind, k)
+    ops = []
+    if dual:
+        keys = []
+        for P in polys:
+            c = _centroid(P)
+            far = max(P, key=lambda p: math.hypot(p[0] - c[0], p[1] - c[1]))
+            keys.append(round(math.degrees(math.atan2(far[1] - c[1], far[0] - c[0]))) % 360)
+        uniq = sorted(set(keys))
+        cols = [2, 3, 0]
+        for P, kk in zip(polys, keys):
+            ops.append(("poly", cols[uniq.index(kk) % 3], P))
+    else:
+        sides = sorted({len(P) for P in polys}, reverse=True)
+        cols = [2, 3, 0]
+        for P in polys:
+            ops.append(("poly", cols[sides.index(len(P)) % 3], P))
+    ops += [("line", 1, lw, P + [P[0]]) for P in polys]
+    return render(ops, asp, 0)
+
+
+# ---- Lattices -----------------------------------------------------------------------------
+
+def _clip(poly, a, b, c):
+    """Keep the part of poly with a*x + b*y <= c."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        fp, fq = a * p[0] + b * p[1] - c, a * q[0] + b * q[1] - c
+        if fp <= 0:
+            out.append(p)
+        if (fp < 0) != (fq < 0) and fp != fq:
+            t = fp / (fp - fq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def voronoi_polys(sites, aspect=1.0):
+    """Voronoi cells on the torus as polygons around each site (unwrapped)."""
+    polys = []
+    for i, (sx, sy) in enumerate(sites):
+        P = [(sx - 1, sy - 1), (sx + 1, sy - 1), (sx + 1, sy + 1), (sx - 1, sy + 1)]
+        for j, (tx, ty) in enumerate(sites):
+            for ox in (-1, 0, 1):
+                for oy in (-aspect, 0, aspect):
+                    if i == j and ox == 0 and oy == 0:
+                        continue
+                    qx, qy = tx + ox, ty + oy
+                    a, b = qx - sx, qy - sy
+                    P = _clip(P, a, b, (qx * qx + qy * qy - sx * sx - sy * sy) / 2)
+        polys.append(P)
+    return polys
+
+
+def _parea(P):
+    return abs(_area2(P)) / 2
+
+
+def ice_ray(seed=7, cells=4, size=0.014, lw=0.006, fill=0.2):
+    """Cracked-ice window lattice: polygons split by straight cuts into triangles, quadrilaterals
+    and pentagons until small (after Stiny's ice-ray grammar)."""
+    r = np.random.default_rng(seed)
+    sites = G.relax(G.random_sites(int(cells), seed), 2)
+    todo = voronoi_polys([tuple(s) for s in sites])
+    leaves = []
+    while todo:
+        P = todo.pop()
+        n = len(P)
+        if n < 3 or _parea(P) < size * (0.6 + 0.8 * r.random()):
+            leaves.append(P)
+            continue
+        lens = [math.hypot(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]) for i in range(n)]
+        opts = []
+        for i in range(n):
+            for j in range(n):
+                g = (j - i) % n
+                if g == 0:
+                    continue
+                a1, a2 = g + 2, n - g + 2
+                ok = (3 <= a1 <= 5 and 3 <= a2 <= 5) if n <= 5 else (a1 >= 3 and a2 >= 3)
+                if ok:
+                    opts.append((lens[i] + lens[j] + r.random() * 0.02, i, j))
+        if not opts:
+            leaves.append(P)
+            continue
+        opts.sort(reverse=True)
+        _, i, j = opts[int(r.integers(0, min(3, len(opts))))]
+        t1, t2 = 0.3 + 0.4 * r.random(), 0.3 + 0.4 * r.random()
+        A = (P[i][0] + t1 * (P[(i + 1) % n][0] - P[i][0]), P[i][1] + t1 * (P[(i + 1) % n][1] - P[i][1]))
+        B = (P[j][0] + t2 * (P[(j + 1) % n][0] - P[j][0]), P[j][1] + t2 * (P[(j + 1) % n][1] - P[j][1]))
+        p1 = [A] + [P[(i + 1 + m) % n] for m in range((j - i) % n)] + [B]
+        p2 = [B] + [P[(j + 1 + m) % n] for m in range((i - j) % n)] + [A]
+        todo += [p1, p2]
+    ops = []
+    for P in leaves:
+        z = r.random()
+        ops.append(("poly", 2 if z < fill / 2 else 3 if z < fill else 0, P))
+    ops += [("line", 1, lw, P + [P[0]]) for P in leaves]
+    return render(ops, 1.0, 0)
+
+
+def sayagata(k=2, lw=0.022):
+    """Interlocked manji fret: a manji on every point of the lattice x + 3y = 0 (mod 5), each
+    arm hooking into the next."""
+    k = int(k)
+    u = 1 / (5 * k)
+    arms = [((1, 0), (1, 1)), ((0, 1), (-1, 1)), ((-1, 0), (-1, -1)), ((0, -1), (1, -1))]
+    ops = []
+    for y in range(5 * k):
+        for x in range(5 * k):
+            if (x + 3 * y) % 5:
+                continue
+            for (a, b), (c, d) in arms:
+                ops.append(("line", 1, lw, [(x * u, y * u), ((x + a) * u, (y + b) * u), ((x + c) * u, (y + d) * u)]))
+    return render(ops, 1.0, 0)
+
+
+def bishamon_kikko(k=1, lw=0.01, inner=0.62):
+    """Bishamon tortoise shell: hexagons in threes, each triad outlined, each hexagon with an
+    inner hexagon."""
+    k = int(k)
+    L = 1 / (3 * k)
+    R = L / R3
+    asp = R3 / 3
+    nb = [(1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)]
+
+    def rep(i, j):
+        c = (i - j) % 3
+        return (i, j) if c == 0 else (i - 1, j) if c == 1 else (i, j - 1)
+
+    ops, edges = [], []
+    rows = round(asp / (L * R3 / 2))
+    for j in range(rows):
+        for i in range(-j - 2, 3 * k + 2):
+            cx, cy = (i + j / 2) * L, j * L * R3 / 2
+            if not (-1e-9 <= cx < 1 - 1e-9):
+                continue
+            ri, rj = rep(i, j)
+            col = [2, 3, 0][((ri - rj) // 3 + rj) % 3]
+            ops.append(("poly", col, _reg((cx, cy), 6, R, 30)))
+            ih = _reg((cx, cy), 6, R * inner, 30)
+            edges.append(("line", 1, lw * 0.6, ih + [ih[0]]))
+            for m, (di, dj) in enumerate(nb):
+                a0, a1 = math.radians(60 * m - 30), math.radians(60 * m + 30)
+                seg = [(cx + R * math.cos(a0), cy + R * math.sin(a0)), (cx + R * math.cos(a1), cy + R * math.sin(a1))]
+                same = rep(i + di, j + dj) == (ri, rj)
+                edges.append(("line", 1, lw * (0.6 if same else 1.8), seg))
+    return render(ops + edges, asp, 0)
+
+
+def kagome(k=4, w=0.24, edge=0.05):
+    """Kagome basket weave: three sets of strands, each over one set and under the other, so
+    every strand goes over and under in turn."""
+    k = int(k)
+    x, y = G.grid(R3)
+    d = R3 / (2 * k)
+    fams = [((0.0, 1.0), 0.0), ((R3 / 2, 0.5), 0.0), ((-R3 / 2, 0.5), 0.5)]
+    dist = []
+    for (nx, ny), o in fams:
+        t = (x * nx + y * ny) / d - o
+        dist.append(np.abs(G.wrap(t)))
+    inb = [dd < w for dd in dist]
+    out = np.ones(x.shape, np.uint8)
+    cols = [2, 3, 0]
+    top = np.full(x.shape, -1)
+    for f in range(3):
+        h = (f + 2) % 3          # f lies under h, over the other
+        top[inb[f] & ~inb[h] & (top < 0)] = f
+    for f in range(3):
+        m = top == f
+        out[m] = np.where(dist[f][m] > w - edge, 1, cols[f])
+    return out
+
+
+def yagasuri(cols=4, rows=3, slope=0.6, lw=0.006):
+    """Arrow-feather stripes: columns of chevron feathers, each feather in two shades, columns
+    half a feather apart."""
+    cols, rows = max(2, int(cols) // 2 * 2), int(rows)
+    x, y = G.grid()
+    c = np.floor(x * cols).astype(int)
+    fx = G.frac(x * cols)
+    t = y * rows * 2 + (c % 2) * 1.0 + slope * np.abs(fx - 0.5) * 2
+    band = np.floor(t).astype(int) % 2
+    left = fx < 0.5
+    out = np.where(band == 0, np.where(left, 2, 3), 0).astype(np.uint8)
+    out[np.abs(fx - 0.5) / cols < lw / 2] = 1
+    out[np.minimum(fx, 1 - fx) / cols < lw / 2] = 1
+    return out
+
+
+def uroko(n=6, rows=6):
+    """Fish-scale triangles: rows of triangles, every upright one filled, rows alternating."""
+    n, rows = int(n), max(2, int(rows) // 2 * 2)
+    h = 1 / rows
+    ops = []
+    for j in range(rows):
+        for i in range(-1, n + 1):
+            x0 = (i + (0.5 if j % 2 else 0)) / n
+            ops.append(("poly", 2 if j % 2 else 3, [(x0, (j + 1) * h), (x0 + 1 / n, (j + 1) * h), (x0 + 0.5 / n, j * h)]))
+    return render(ops, 1.0, 0)
+
+
+# ---- Paving and parquet -------------------------------------------------------------------
+
+def parquet_basket(k=3, planks=3, gap=0.005):
+    k, planks = int(k), int(planks)
+    s = 1 / k
+    ops = []
+    for j in range(k):
+        for i in range(k):
+            x0, y0 = i * s, j * s
+            for p in range(planks):
+                a, b = p * s / planks + gap, (p + 1) * s / planks - gap
+                if (i + j) % 2 == 0:
+                    pts, col = [(x0 + gap, y0 + a), (x0 + s - gap, y0 + a), (x0 + s - gap, y0 + b), (x0 + gap, y0 + b)], 2
+                else:
+                    pts, col = [(x0 + a, y0 + gap), (x0 + b, y0 + gap), (x0 + b, y0 + s - gap), (x0 + a, y0 + s - gap)], 3
+                ops.append(("poly", col, pts))
+    return render(ops, 1.0, 1)
+
+
+def parquet_chevron(cols=4, planks=8, slope=0.5, gap=0.004):
+    """Chevron parquet: planks cut at an angle, meeting point to point down each seam."""
+    cols, planks = max(2, int(cols) // 2 * 2), int(planks)
+    x, y = G.grid()
+    c = np.floor(x * cols).astype(int)
+    fx = G.frac(x * cols)
+    edge = np.where(c % 2 == 0, fx, 1 - fx)
+    t = y * planks + slope * planks / cols * edge * 2
+    out = np.where((np.floor(t).astype(int) + c) % 2 == 0, 2, 3).astype(np.uint8)
+    out[np.abs(G.wrap(t)) / planks < gap] = 1
+    out[np.minimum(fx, 1 - fx) / cols < gap / 2] = 1
+    return out
+
+
+def fan_cobbles(seed=3, rings=4, stone=0.11, gap=0.012):
+    """Fan (segmental arc) paving: rows of overlapping fans, each laid in rings of stones."""
+    u, v = G.grid()
+    x, y = u * 2, v * 4
+    rings = int(rings)
+    out = np.ones(u.shape, np.uint8)
+    for row in range(9, -3, -1):
+        cx0 = 0.5 if row % 2 else 0.0
+        for col in range(-2, 5):
+            dx, dy = x - (cx0 + col), (y - row) / 2
+            r = np.hypot(dx, dy)
+            m = r < 0.5
+            if not m.any():
+                continue
+            ring = np.floor(r * 2 * rings).astype(int)
+            rm = (ring + 0.5) / (2 * rings)
+            th = np.arctan2(dy, dx) + math.pi
+            count = np.maximum(2, np.round(TAU * rm / stone)).astype(int)
+            idx = np.floor(th / TAU * count).astype(int)
+            colr = np.array([2, 3, 2, 0, 3], np.uint8)[hashi(seed, row % 4, col % 2, ring, idx) % 5]
+            ringgap = np.abs(G.wrap(r * 2 * rings)) / (2 * rings) < gap / 2
+            stgap = np.abs(G.wrap(th / TAU * count)) * TAU * rm / count < gap / 2
+            val = np.where(ringgap | stgap | (r > 0.5 - gap), 1, colr)
+            out[m] = val[m]
+    return out
+
+
+def ashlar(seed=5, courses=6, gap=0.008):
+    """Coursed stone walling: courses of random height, stones of random length."""
+    r = np.random.default_rng(seed)
+    courses = int(courses)
+    hs = r.uniform(0.6, 1.4, courses)
+    hs = hs / hs.sum()
+    ops, y = [], 0.0
+    for h in hs:
+        start = x = r.random()
+        while x < start + 1 - 1e-6:
+            w = min(r.uniform(0.12, 0.32), start + 1 - x)
+            if start + 1 - (x + w) < 0.08:
+                w = start + 1 - x
+            ops.append(("poly", int(r.choice([2, 3, 2, 0])), [(x + gap, y + gap), (x + w - gap, y + gap), (x + w - gap, y + h - gap), (x + gap, y + h - gap)]))
+            x += w
+        y += h
+    return render(ops, 1.0, 1)
+
+
+# ---- Textiles -----------------------------------------------------------------------------
+
+def tartan(seed=12, threads=48, stripes=5, twill=1):
+    """Tartan from a sett: a run of coloured stripes mirrored about its last stripe, the same
+    across and down, woven in 2/2 twill so crossing colours show as fine diagonals."""
+    r = np.random.default_rng(seed)
+    T, stripes = int(threads), int(stripes)
+    cols, prev = [], -1
+    for _ in range(stripes):
+        c = int(r.choice([z for z in (0, 1, 2, 3) if z != prev]))
+        cols.append(c)
+        prev = c
+    widths = r.integers(1, 9, stripes).astype(float)
+    seq = cols + cols[-2:0:-1]
+    ws = np.array(list(widths) + list(widths[-2:0:-1]))
+    ws = np.maximum(1, np.round(ws / ws.sum() * T)).astype(int)
+    sett = np.resize(np.repeat(seq, ws), T)
+    x, y = G.grid()
+    i = np.floor(x * T).astype(int) % T
+    j = np.floor(y * T).astype(int) % T
+    a, b = sett[i], sett[j]
+    top = (((i + j) % 4) < 2) if twill else (((i + j) % 2) == 0)
+    return np.where(a == b, a, np.where(top, a, b)).astype(np.uint8)
+
+
+def gingham(n=8, ratio=0.5):
+    x, y = G.grid()
+    a = G.frac(x * int(n)) < ratio
+    b = G.frac(y * int(n)) < ratio
+    return np.where(a & b, 1, np.where(a | b, 2, 0)).astype(np.uint8)
+
+
+def _runs(top):
+    """Position within, and length of, each cyclic run of True along each row."""
+    T = top.shape[1]
+    pos = np.zeros(top.shape, int)
+    ln = np.zeros(top.shape, int)
+    for r in range(top.shape[0]):
+        row = top[r]
+        if row.all():
+            pos[r], ln[r] = np.arange(T), T
+            continue
+        if not row.any():
+            continue
+        start = next(k for k in range(T) if row[k] and not row[k - 1])
+        k = 0
+        while k < T:
+            q = (start + k) % T
+            if not row[q]:
+                k += 1
+                continue
+            m = 0
+            while m < T and row[(q + m) % T]:
+                m += 1
+            for z in range(m):
+                pos[r, (q + z) % T] = z
+                ln[r, (q + z) % T] = m
+            k += m
+    return pos, ln
+
+
+def weave(threads=16, over=2, under=2, shift=1, group=1, gap=0.12):
+    """Woven cloth thread by thread: warp floats (fill A) and weft floats (fill B), rounded bars
+    with dark gaps. over/under/shift give the weave (1/1/1 plain, 2/2/1 twill, 4/1/2 satin);
+    group 2 doubles every thread for basketweave."""
+    P, g = int(over) + int(under), int(group)
+    T = max(P * g, round(int(threads) / (P * g)) * P * g)
+    I, J = np.meshgrid(np.arange(T), np.arange(T))
+    warp_top = ((I // g - int(shift) * (J // g)) % P) < int(over)
+    wpos, wlen = _runs(warp_top.T)
+    wpos, wlen = wpos.T, wlen.T
+    fpos, flen = _runs(~warp_top)
+    x, y = G.grid()
+    i = np.floor(x * T).astype(int) % T
+    j = np.floor(y * T).astype(int) % T
+    fx, fy = G.frac(x * T), G.frac(y * T)
+    wt = warp_top[j, i]
+    along = np.where(wt, wpos[j, i] + fy, fpos[j, i] + fx)
+    length = np.where(wt, wlen[j, i], flen[j, i])
+    across = np.where(wt, fx, fy)
+    out = np.where(wt, 2, 3).astype(np.uint8)
+    out[(np.abs(across - 0.5) > 0.5 - gap) | (along < gap) | (along > length - gap)] = 1
+    return out
+
+
+def kente(seed=4, strips=6, blocks=4):
+    """Strip-woven cloth: narrow strips sewn edge to edge, each alternating warp-striped
+    sections with weft-faced blocks, neighbouring strips half a block apart."""
+    r = np.random.default_rng(seed)
+    S, B = max(2, int(strips) // 2 * 2), max(2, int(blocks) // 2 * 2)
+    x, y = G.grid()
+    s = np.floor(x * S).astype(int) % S
+    fx = G.frac(x * S)
+    by = y * B + (s % 2) * 0.5
+    b = np.floor(by).astype(int) % B
+    fy = G.frac(by)
+    base = r.choice([2, 3], S)
+    acc = r.choice([1, 0], S)
+    nst = r.integers(3, 8, S)
+    motif = r.integers(0, 5, (S, B))
+    pin = np.floor(fx * nst[s] * 2).astype(int) % 2 == 0
+    warp = np.where(pin, base[s], acc[s])
+    alt = np.where(base[s] == 2, 3, 2)
+    mt = motif[s, b]
+    bars = np.floor(fy * 8).astype(int) % 2 == 0
+    chk = (np.floor(fx * 4) + np.floor(fy * 6)).astype(int) % 2 == 0
+    zig = np.floor(fy * 6 + np.abs(fx - 0.5) * 2).astype(int) % 2 == 0
+    dia = np.floor((np.abs(fx - 0.5) + np.abs(fy - 0.5)) * 6).astype(int) % 2 == 0
+    lad = (G.frac(fy * 5) < 0.3) | (np.abs(fx - 0.5) > 0.36)
+    pat = np.select([mt == 0, mt == 1, mt == 2, mt == 3], [bars, chk, zig, dia], lad)
+    weft = np.where(pat, alt, acc[s])
+    out = np.where(b % 2 == 0, warp, weft).astype(np.uint8)
+    out[np.minimum(fx, 1 - fx) / S < 0.0025] = 1
+    return out
+
+
+def bandhani(seed=3, motifs=3, dot=0.011, rings=3):
+    """Tie-dye dots: rings of tiny dots round each motif centre, diamonds of dots between, each
+    dot with a dark eye where the thread was tied."""
+    r = np.random.default_rng(seed)
+    m = int(motifs)
+    sp = 1 / m
+    ops = []
+
+    def dotat(px, py):
+        ops.append(("disc", 2, dot, (px % 1, py % 1)))
+        ops.append(("disc", 1, dot * 0.38, (px % 1, py % 1)))
+
+    for j in range(m):
+        for i in range(m):
+            cx, cy = (i + 0.5) * sp, (j + 0.5) * sp
+            dotat(cx, cy)
+            for k in range(1, int(rings) + 1):
+                rad = k * sp * 0.38 / int(rings)
+                cnt = max(4, round(TAU * rad / (dot * 3.2)))
+                ph = r.random()
+                for q in range(cnt):
+                    a = (q + ph) / cnt * TAU
+                    dotat(cx + rad * math.cos(a), cy + rad * math.sin(a))
+            dx, dy = i * sp, j * sp
+            rr = sp * 0.22
+            steps = max(2, round(rr / (dot * 3.2)))
+            corners = [(rr, 0), (0, rr), (-rr, 0), (0, -rr)]
+            for q in range(4 * steps):
+                side, t = divmod(q, steps)
+                a, b = corners[side], corners[(side + 1) % 4]
+                dotat(dx + a[0] + (b[0] - a[0]) * t / steps, dy + a[1] + (b[1] - a[1]) * t / steps)
+            dotat(dx, dy)
+    return render(ops, 1.0, 0)
+
+
+def kuba(seed=8, blocks=3, steps=9):
+    """Kuba-style labyrinth: blocks of stepped bands (diamonds, squares, zigzags, stairs), each
+    shifted or turned at random so the bands break off and restart, as in Kuba raffia cloth."""
+    r = np.random.default_rng(seed)
+    Bk, St = int(blocks), int(steps)
+    x, y = G.grid()
+    n = Bk * St
+    ix = np.floor(x * n).astype(int) % n
+    iy = np.floor(y * n).astype(int) % n
+    bx, by = ix // St, iy // St
+    lx, ly = ix % St, iy % St
+    kind = r.integers(0, 5, (Bk, Bk))[by, bx]
+    sh = r.integers(0, 3, (Bk, Bk))[by, bx]
+    fl = r.integers(0, 2, (Bk, Bk))[by, bx] == 1
+    lx2, ly2 = np.where(fl, ly, lx), np.where(fl, lx, ly)
+    h = (St - 1) / 2
+    z = np.select([kind == 0, kind == 1, kind == 2, kind == 3],
+                  [np.abs(lx2 - h) + np.abs(ly2 - h), np.maximum(np.abs(lx2 - h), np.abs(ly2 - h)),
+                   ly2 + np.abs(lx2 % 4 - 1.5), lx2 + ly2], np.abs(lx2 - ly2))
+    band = (np.floor(z).astype(int) + sh) % 3
+    return np.array([1, 2, 0], np.uint8)[band]
+
+
+def rushnyk(seed=6, motif=13, style=1, reps=3):
+    """Slavic embroidered band: mirrored geometric motifs (hooked lozenges, eight-point stars)
+    in a row between borders of small triangles, in cross stitch."""
+    r = np.random.default_rng(seed)
+    Mz = int(motif) // 2 * 2 + 1
+    reps = int(reps)
+    W, border = Mz + 1, 4
+    H = Mz + 2 * border + 2
+    gw = W * reps
+    grid = np.zeros((H, gw), np.uint8)
+    h = Mz // 2
+    first = int(r.integers(0, 2))
+    for k in range(reps):
+        cy, cx = border + 1 + h, k * W + W // 2
+        kind = (first + k) % 2
+        for dy in range(-h, h + 1):
+            for dx in range(-h, h + 1):
+                ax, ay = abs(dx), abs(dy)
+                s = ax + ay
+                v = 0
+                if kind == 0:     # hooked lozenge
+                    if s == h or s == h - 3:
+                        v = 1
+                    elif 1 < s < h - 3:
+                        v = 2 if s % 2 == 0 else 0
+                    elif s <= 1:
+                        v = 3
+                    if s == h - 1 and min(ax, ay) <= 1 and max(ax, ay) >= h - 2:
+                        v = 1
+                else:             # eight-point star
+                    a = round(h * 0.62)
+                    inside = max(ax, ay) <= a or s <= h
+                    inner = max(ax, ay) <= a - 2 or s <= h - 2
+                    if inside and not inner:
+                        v = 1
+                    elif inner:
+                        v = 2 if s % 3 else 3
+                    if s <= 1:
+                        v = 1
+                grid[cy + dy, (cx + dx) % gw] = v
+    for xx in range(gw):
+        t = xx % 4
+        hgt = min(t, 3 - t) + 1
+        for q in range(hgt):
+            grid[border - 1 - q, xx] = 2
+            grid[H - border + q, xx] = 2
+    gh = H
+    asp = gh / gw
+    x, y = G.grid(asp)
+    ci = np.floor(x * gw).astype(int) % gw
+    cj = np.floor(y * gw).astype(int) % gh
+    val = grid[cj, ci]
+    if style:
+        fx, fy = G.frac(x * gw), G.frac(y * gw)
+        cross = (np.abs(fx - fy) < 0.2) | (np.abs(fx + fy - 1) < 0.2)
+        val = np.where(cross, val, 0)
+    return val.astype(np.uint8)
+
+
+def mezen_border(seed=11, bands=6, reps=8):
+    """Northern Russian (Mezen) border work: stacked bands of small triangles, arcs, zigzags,
+    dots and crosses in red and black."""
+    r = np.random.default_rng(seed)
+    nb, reps = int(bands), int(reps)
+    x, y = G.grid()
+    bi = np.floor(y * nb).astype(int) % nb
+    fy = G.frac(y * nb)
+    fx = G.frac(x * reps)
+    k = r.integers(0, 6, nb)[bi]
+    c = r.choice([1, 2], nb)[bi]
+    tri = (fy > 0.15 + 0.7 * (1 - np.abs(fx - 0.5) * 2)) & (fy < 0.85)
+    arc = np.abs(np.hypot((fx - 0.5) * 1.2, fy - 0.85) - 0.45) < 0.08
+    zig = np.abs(fy - 0.5 - 0.6 * (np.abs(G.frac(x * reps * 2) - 0.5) - 0.25)) < 0.09
+    dots = np.hypot(G.frac(x * reps * 2) - 0.5, fy - 0.5) < 0.18
+    cross = ((np.abs(fx - 0.5) < 0.06) | (np.abs(fy - 0.5) < 0.06)) & (np.abs(fx - 0.5) < 0.3) & (np.abs(fy - 0.5) < 0.3)
+    dbl = (np.abs(fy - 0.35) < 0.05) | (np.abs(fy - 0.65) < 0.05)
+    m = np.select([k == 0, k == 1, k == 2, k == 3, k == 4], [tri, arc, zig, dots, cross], dbl)
+    out = np.where(m, c, 0).astype(np.uint8)
+    out[(fy < 0.035) | (fy > 0.965)] = 1
+    return out
+
+
+def bogolan(seed=7, rows=4, cols=3):
+    """Mudcloth-style marks: blocks of dots, combs, zigzags, crosses and targets in pale marks
+    on a dark ground, with plain divider bars."""
+    r = np.random.default_rng(seed)
+    R_, C = int(rows), int(cols)
+    x, y = G.grid()
+    bi = np.floor(y * R_).astype(int) % R_
+    bj = np.floor(x * C).astype(int) % C
+    fy, fx = G.frac(y * R_), G.frac(x * C)
+    k = r.integers(0, 6, (R_, C))[bi, bj]
+    n = 4
+    gx, gy = G.frac(fx * n), G.frac(fy * n)
+    dots = np.hypot(gx - 0.5, gy - 0.5) < 0.17
+    comb = (np.abs(G.frac(fx * n * 3) - 0.5) < 0.12) & (gy > 0.2) & (gy < 0.8)
+    zig = np.abs(gy - 0.5 - 0.7 * (np.abs(gx - 0.5) - 0.25)) < 0.1
+    crs = ((np.abs(gx - gy) < 0.09) | (np.abs(gx + gy - 1) < 0.09)) & (np.hypot(gx - 0.5, gy - 0.5) < 0.42)
+    tgt = (np.abs(np.hypot(gx - 0.5, gy - 0.5) - 0.32) < 0.07) | (np.hypot(gx - 0.5, gy - 0.5) < 0.08)
+    m = np.select([k == 0, k == 1, k == 2, k == 3, k == 4], [dots, comb, zig, crs, tgt], np.zeros(x.shape, bool))
+    out = np.where(k == 5, np.where(dots, 0, 3), np.where(m, 2, 0)).astype(np.uint8)
+    out[(np.minimum(fy, 1 - fy) < 0.03) | (np.minimum(fx, 1 - fx) < 0.03)] = 2
+    return out
+
+
+def ndebele(seed=2, panels=3, lw=0.016):
+    """Ndebele-style wall panels: bold figures (steps, chevrons, diamonds, nested frames) in
+    flat colour with heavy black outlines."""
+    r = np.random.default_rng(seed)
+    P = int(panels)
+    ops, edges = [], []
+    ws = r.uniform(0.7, 1.3, P)
+    ws = ws / ws.sum()
+    x0 = 0.0
+    for p in range(P):
+        w = ws[p]
+        for row in range(2):
+            y0, h = row * 0.5, 0.5
+            bg = int(r.choice([0, 2, 3]))
+            fg = int(r.choice([z for z in (0, 2, 3) if z != bg]))
+            box = [(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)]
+            ops.append(("poly", bg, box))
+            edges.append(box + [box[0]])
+            kind = int(r.integers(0, 4))
+            cx, cy = x0 + w / 2, y0 + h / 2
+            if kind == 0:
+                st = 4
+                pts = [(x0 + w * 0.1, y0 + h * 0.9)]
+                for s in range(st):
+                    xa = x0 + w * (0.1 + 0.4 * s / st)
+                    ya = y0 + h * (0.9 - 0.7 * (s + 1) / st)
+                    pts += [(xa, ya), (xa + w * 0.4 / st, ya)]
+                pts += [(2 * cx - px, py) for px, py in reversed(pts)]
+                shapes = [pts]
+            elif kind == 1:
+                shapes = [[(x0 + w * 0.1, y0 + h * 0.2), (cx, y0 + h * 0.55), (x0 + w * 0.9, y0 + h * 0.2),
+                           (x0 + w * 0.9, y0 + h * 0.45), (cx, y0 + h * 0.8), (x0 + w * 0.1, y0 + h * 0.45)]]
+            elif kind == 2:
+                shapes = [[(cx, y0 + h * 0.1), (x0 + w * 0.9, cy), (cx, y0 + h * 0.9), (x0 + w * 0.1, cy)],
+                          [(cx, y0 + h * 0.32), (x0 + w * 0.7, cy), (cx, y0 + h * 0.68), (x0 + w * 0.3, cy)]]
+            else:
+                shapes = [[(x0 + w * a, y0 + h * a), (x0 + w * (1 - a), y0 + h * a), (x0 + w * (1 - a), y0 + h * (1 - a)),
+                           (x0 + w * a, y0 + h * (1 - a))] for a in (0.12, 0.28)]
+            for q, sh in enumerate(shapes):
+                ops.append(("poly", fg if q % 2 == 0 else bg, sh))
+                edges.append(sh + [sh[0]])
+        x0 += w
+    return render(ops + [("line", 1, lw, e) for e in edges], 1.0, 0)
+
+
+# ---- Natural growth -----------------------------------------------------------------------
+
+def _turing(seed, scale, bias, n=256, iters=26):
+    """A Turing (activator-inhibitor) pattern by repeated band-pass filtering and squashing on a
+    torus: bias near 0 grows mazes, away from 0 spots."""
+    r = np.random.default_rng(seed)
+    z = r.normal(size=(n, n))
+    f = np.fft.fftfreq(n)
+    k2 = f[None, :] ** 2 + f[:, None] ** 2
+    sa = max(1.0, scale * n / 2.6)
+    K = np.exp(-2 * math.pi ** 2 * sa ** 2 * k2) - np.exp(-2 * math.pi ** 2 * (2 * sa) ** 2 * k2)
+    for _ in range(iters):
+        z = np.real(np.fft.ifft2(np.fft.fft2(z) * K))
+        z = np.tanh(3 * z / (z.std() + 1e-9) + bias)
+    pad = 16
+    ext = np.pad(z, pad, mode="wrap")
+    size = (n + 2 * pad) * N // n
+    big = Image.fromarray(((ext + 1) * 127.5).astype(np.uint8)).resize((size, size), Image.BICUBIC)
+    a = np.asarray(big, float) / 127.5 - 1
+    o = pad * N // n
+    return a[o:o + N, o:o + N]
+
+
+def turing(seed=5, scale=0.05, bias=0.0, edge=0.12):
+    z = _turing(seed, scale, bias)
+    out = np.where(z > 0, 2, 3).astype(np.uint8)
+    out[np.abs(z) < edge] = 1
+    return out
+
+
+def leopard(seed=14, scale=0.07, broken=0.35):
+    """Rosettes: dark broken rings round tawny centres on a paler coat."""
+    z = _turing(seed, scale, 1.5)
+    x, y = G.grid()
+    nz = G.periodic_noise(x, y, 7, seed + 3)
+    out = np.full(x.shape, 2, np.uint8)
+    out[(z < 0.55) & (nz > broken - 0.7)] = 1
+    out[z < -0.15] = 3
+    return out
+
+
+def wood_grain(seed=6, rings=14, warp=0.5, knots=2):
+    """Plain-sawn wood: growth rings drifting across the board, bending round knots."""
+    x, y = G.grid()
+    r = np.random.default_rng(seed)
+    z = y * int(rings) + warp * 3 * fbm(x, y, seed, 3, 1)
+    for _ in range(int(knots)):
+        kx, ky = r.random(), r.random()
+        d = np.hypot(G.wrap(x - kx) * 1.6, G.wrap(y - ky))
+        z += 2.2 * np.exp(-(d / 0.07) ** 2) * (1 + 0.3 * r.random())
+    f = G.frac(z)
+    out = np.where(f < 0.62, 2, 3).astype(np.uint8)
+    out[(f < 0.05) | (f > 0.97)] = 1
+    return out
+
+
+def marble(seed=8, veins=2, turb=0.7, detail=4):
+    """Veined marble: a few dark veins with a soft halo and fine hairline cracks."""
+    x, y = G.grid()
+    z = (x + y) * int(veins) + turb * 1.6 * fbm(x, y, seed, int(detail), 2)
+    s = np.abs(np.sin(math.pi * z))
+    z2 = (x - y) * int(veins) * 2 + turb * 2.4 * fbm(x, y, seed + 5, int(detail), 3)
+    s2 = np.abs(np.sin(math.pi * z2))
+    out = np.zeros(x.shape, np.uint8)
+    out[s < 0.16] = 3
+    out[s < 0.07] = 2
+    out[(s < 0.022) | (s2 < 0.008)] = 1
+    return out
+
+
+# ---- Line work ----------------------------------------------------------------------------
+
+def guilloche_waves(lines=24, amp=0.35, waves=3, drift=2, lw=0.0025):
+    """Engine-turned waves: two families of wavy lines, each line a little out of step with the
+    last, crossing into a fine net."""
+    x, y = G.grid()
+    n, w, dr = int(lines), int(waves), int(drift)
+    best = np.full(x.shape, 9.0)
+    for sgn in (1, -1):
+        for i in range(n):
+            yi = (i + amp * np.sin(TAU * w * x + TAU * dr * i / n * sgn)) / n
+            best = np.minimum(best, np.abs(G.wrap(y - yi)))
+    out = np.zeros(x.shape, np.uint8)
+    out[best < 0.5 / n] = 2
+    out[best < lw] = 1
+    return out
+
+
+def moore_curve(order=4, lw=0.32):
+    """A Moore curve: one closed line that visits every cell of a 2^order grid."""
+    order = int(order)
+    s = "LFL+F+LFL"
+    for _ in range(order - 1):
+        s = "".join({"L": "-RF+LFL+FR-", "R": "+LF-RFR-FL+"}.get(c, c) for c in s)
+    x = y = 0
+    dx, dy = 0, 1
+    pts = [(0, 0)]
+    for c in s:
+        if c == "F":
+            x, y = x + dx, y + dy
+            pts.append((x, y))
+        elif c == "+":
+            dx, dy = -dy, dx
+        elif c == "-":
+            dx, dy = dy, -dx
+    mx, my = min(p[0] for p in pts), min(p[1] for p in pts)
+    m = 2 ** order
+    pts = [((px - mx + 0.5) / m, (py - my + 0.5) / m) for px, py in pts]
+    return render([("line", 1, lw / m, pts + [pts[0]])], 1.0, 0)
+
+
+def hex_truchet(seed=7, k=5, lw=0.05):
+    """Hexagonal Truchet: three arcs in each hexagon, turned one of two ways at random; the
+    curves never cross, so the regions take two colours."""
+    k = int(k)
+    L = 1 / k
+    R = L / R3
+    x, y = G.grid(R3)
+    sites = [((i + (j % 2) / 2) * L, j * L * R3 / 2) for j in range(2 * k) for i in range(k)]
+    V = G.voronoi(sites, x, y, R3)
+    orient = np.random.default_rng(seed).integers(0, 2, len(sites))[V["i"]]
+    best = np.full(x.shape, 9.0)
+    cap = np.full(x.shape, -1)
+    for m in range(6):
+        a = math.radians(30 + 60 * m)
+        d = np.hypot(V["vx"] - R * math.cos(a), V["vy"] - R * math.sin(a))
+        use = (m % 2) == orient
+        best = np.where(use, np.minimum(best, np.abs(d - R / 2)), best)
+        cap = np.where(use & (d < R / 2), m % 2, cap)
+    cls = np.where(cap >= 0, cap, 1 - orient)
+    out = np.where(cls == 0, 2, 3).astype(np.uint8)
+    out[best < lw * L] = 1
+    return out
+
+
+def guilloche_rosette(lobes=12, lines=10, depth=0.12, lw=0.0025):
+    """Banknote rosette: wavy rings, each turned a little from the last, in two bands."""
+    im = Image.new("L", (N, N), 0)
+    d = ImageDraw.Draw(im)
+    box = lambda r: G.to_px([(-r, -r)])[0] + G.to_px([(r, r)])[0]
+    d.ellipse(box(0.98), fill=2)
+    d.ellipse(box(0.5), fill=3)
+    L, n = int(lobes), int(lines)
+    wd = max(1, round(lw * N))
+    for R0, dep in ((0.74, depth), (0.32, depth * 0.7)):
+        for m in range(n):
+            ph = TAU * m / (n * L)
+            pts = []
+            for t in range(721):
+                th = TAU * t / 720
+                rr = R0 + dep * math.cos(L * (th + ph))
+                pts.append((rr * math.cos(th), rr * math.sin(th)))
+            d.line(G.to_px(pts), fill=1, width=wd, joint="curve")
+    d.ellipse(box(0.98), outline=1, width=wd * 3)
+    return np.asarray(im).copy()
+
+
+# ---- Catalogue ----------------------------------------------------------------------------
+# Merged into gen_patterns' catalogue (import gen_patterns, not this module, first).
+
+KNOT, STARS, TILE = "Knots & Line Drawings", "Islamic Stars", "Tilings & Paving"
+LATT, TEX, NAT = "Lattices", "Textiles", "Natural"
+spec, SEED = G.spec, G.SEED
+
+MIRROR = [SEED, ("n", "Dots across", 3, 14, 1), ("breaks", "Turns", 0, 1, 0.05), ("sym", "Symmetry", 0, 2, 1)]
+KOLAM = MIRROR + [("one", "One line", 0, 1, 1), ("lw", "Line", 0.02, 0.12, 0.005), ("dot", "Dots", 0, 0.15, 0.005), ("fill", "Fill", 0, 1, 1)]
+CELTIC = [SEED, ("n", "Grid", 2, 12, 1), ("breaks", "Turns", 0, 1, 0.05), ("sym", "Symmetry", 0, 2, 1),
+          ("w", "Ribbon", 0.06, 0.3, 0.01), ("edge", "Edge", 0.01, 0.08, 0.005), ("gap", "Gap", 0, 0.1, 0.005), ("back", "Background", 0, 1, 1)]
+HANK = [("k", "Repeats", 1, 4, 1), ("angle", "Contact angle", 30, 85, 0.5), ("gap", "Gap", 0, 0.3, 0.01), ("lw", "Line", 0.002, 0.03, 0.001)]
+JALI = [("k", "Repeats", 1, 4, 1), ("angle", "Contact angle", 30, 85, 0.5), ("stone", "Stone", 0.01, 0.06, 0.002), ("groove", "Groove", 0, 0.02, 0.001)]
+TIL = [("k", "Repeats", 1, 6, 1), ("lw", "Joint", 0.002, 0.03, 0.001)]
+WEAVE = [("threads", "Threads", 8, 48, 1), ("over", "Over", 1, 5, 1), ("under", "Under", 1, 5, 1), ("shift", "Step", 1, 4, 1),
+         ("group", "Threads together", 1, 3, 1), ("gap", "Gap", 0.04, 0.3, 0.01)]
+TURING = [SEED, ("scale", "Size", 0.02, 0.12, 0.005), ("bias", "Spots", 0, 2, 0.05), ("edge", "Outline", 0, 0.3, 0.01)]
+
+CELL_SPECS = [
+    spec("kolam", kolam, "Kolam Loops", KNOT, False, KOLAM),
+    spec("kolam_web", kolam, "Pulli Kolam Web", KNOT, False, KOLAM, seed=8, n=6, one=0, sym=1, breaks=0.4),
+    spec("sona", kolam, "Sona Sand Drawing", KNOT, False, KOLAM, seed=4, n=5, breaks=0.5, sym=0, fill=0),
+    spec("lunda", lunda, "Lunda Design", KNOT, True, MIRROR + [("one", "One line", 0, 1, 1), ("line", "Curve", 0, 0.08, 0.005)]),
+    spec("celtic_knot", celtic_knot, "Celtic Knotwork", KNOT, False, CELTIC),
+    spec("celtic_panel", celtic_knot, "Celtic Interlace Panel", KNOT, False, CELTIC, seed=2, n=4, back=1, w=0.2),
+    spec("hex_truchet", hex_truchet, "Hexagonal Truchet", KNOT, False, [SEED, ("k", "Hexagons", 2, 10, 1), ("lw", "Line", 0.01, 0.15, 0.005)]),
+    spec("moore_curve", moore_curve, "Moore Curve", KNOT, True, [("order", "Order", 2, 6, 1), ("lw", "Line", 0.1, 0.7, 0.01)]),
+    spec("guilloche_waves", guilloche_waves, "Guilloche Waves", KNOT, False,
+         [("lines", "Lines", 8, 48, 1), ("amp", "Wave", 0, 1, 0.01), ("waves", "Waves", 1, 6, 1), ("drift", "Drift", 0, 6, 1), ("lw", "Line", 0.001, 0.008, 0.0005)]),
+    spec("star_octagon", star_pattern, "Octagon Star Lattice", STARS, True, HANK, kind="4.8.8", k=2, angle=67.5),
+    spec("star_square", star_pattern, "Eight-Point Square Stars", STARS, True, HANK, kind="4.4.4.4", k=2, angle=67.5),
+    spec("star_hex", star_pattern, "Six-Point Star Strapwork", STARS, True, HANK, kind="6.6.6", k=2, angle=70),
+    spec("star_trihex", star_pattern, "Star and Hexagon Strapwork", STARS, True, HANK, kind="3.6.3.6", k=2, angle=60),
+    spec("star_twelve", star_pattern, "Twelve-Point Rosettes", STARS, True, HANK, kind="4.6.12", k=1, angle=65),
+    spec("star_dodeca", star_pattern, "Dodecagon Stars", STARS, True, HANK, kind="3.12.12", k=1, angle=70),
+    spec("star_3464", star_pattern, "Hexagon and Square Stars", STARS, True, HANK, kind="3.4.6.4", k=1, angle=60),
+    spec("girih", star_pattern, "Girih Ten-Point Stars", STARS, True, HANK, kind="girih", k=1, angle=54),
+    spec("girih_strap", star_pattern, "Girih Strapwork", STARS, True, HANK, kind="girih", k=1, angle=54, strap=1),
+    spec("star_cairo", star_pattern, "Cairo Star Pattern", STARS, True, HANK, kind="3.3.4.3.4", k=1, angle=60, dual=1),
+    spec("jali_hex", jali, "Jali Hexagonal Screen", STARS, True, JALI),
+    spec("jali_oct", jali, "Jali Octagonal Screen", STARS, True, JALI, kind="4.8.8", angle=67.5),
+    spec("ajrakh", ajrakh, "Ajrakh Star Block", STARS, True, [("k", "Repeats", 1, 4, 1), ("angle", "Contact angle", 30, 85, 0.5), ("lw", "Line", 0.002, 0.015, 0.0005), ("dot", "Dots", 0, 0.03, 0.001)]),
+    spec("snub_square", tiling_pattern, "Snub Square Tiling", TILE, True, TIL, kind="3.3.4.3.4", k=2),
+    spec("elongated_tri", tiling_pattern, "Squares and Triangles in Rows", TILE, True, TIL, kind="3.3.3.4.4", k=3),
+    spec("tiling_4612", tiling_pattern, "Dodecagon, Hexagon and Square", TILE, True, TIL, kind="4.6.12", k=1),
+    spec("tiling_3464", tiling_pattern, "Hexagon, Square and Triangle", TILE, True, TIL, kind="3.4.6.4", k=1),
+    spec("tiling_488", tiling_pattern, "Octagon and Square", TILE, True, TIL, kind="4.8.8", k=2),
+    spec("tiling_31212", tiling_pattern, "Dodecagon and Triangle", TILE, True, TIL, kind="3.12.12", k=1),
+    spec("cairo", tiling_pattern, "Cairo Pentagons", TILE, True, TIL, kind="3.3.4.3.4", k=2, dual=1),
+    spec("kisrhombille", tiling_pattern, "Kisrhombille Triangles", TILE, True, TIL, kind="4.6.12", k=1, dual=1),
+    spec("deltoidal", tiling_pattern, "Deltoidal Kites", TILE, True, TIL, kind="3.4.6.4", k=1, dual=1),
+    spec("tetrakis", tiling_pattern, "Tetrakis Squares", TILE, True, TIL, kind="4.8.8", k=2, dual=1),
+    spec("triakis", tiling_pattern, "Triakis Triangles", TILE, True, TIL, kind="3.12.12", k=1, dual=1),
+    spec("prismatic", tiling_pattern, "Prismatic Pentagons", TILE, True, TIL, kind="3.3.3.4.4", k=3, dual=1),
+    spec("parquet_basket", parquet_basket, "Basketweave Parquet", TILE, True, [("k", "Squares", 1, 6, 1), ("planks", "Planks", 2, 6, 1), ("gap", "Gap", 0.001, 0.02, 0.001)]),
+    spec("parquet_chevron", parquet_chevron, "Chevron Parquet", TILE, True, [("cols", "Columns", 2, 10, 2), ("planks", "Planks", 2, 16, 1), ("slope", "Slope", 0, 2, 0.05), ("gap", "Gap", 0.001, 0.02, 0.001)]),
+    spec("fan_cobbles", fan_cobbles, "Fan Cobbles", TILE, False, [SEED, ("rings", "Rings", 2, 8, 1), ("stone", "Stone", 0.05, 0.25, 0.01), ("gap", "Gap", 0.004, 0.03, 0.001)]),
+    spec("ashlar", ashlar, "Ashlar Courses", TILE, True, [SEED, ("courses", "Courses", 2, 12, 1), ("gap", "Gap", 0.002, 0.03, 0.001)]),
+    spec("ice_ray", ice_ray, "Ice-Ray Lattice", LATT, True, [SEED, ("cells", "Panes", 2, 10, 1), ("size", "Piece size", 0.004, 0.05, 0.001), ("lw", "Line", 0.002, 0.02, 0.001), ("fill", "Filled", 0, 1, 0.05)]),
+    spec("sayagata", sayagata, "Sayagata Fret", LATT, True, [("k", "Repeats", 1, 4, 1), ("lw", "Line", 0.008, 0.05, 0.001)]),
+    spec("bishamon_kikko", bishamon_kikko, "Bishamon Tortoise Shell", LATT, True, [("k", "Repeats", 1, 3, 1), ("lw", "Line", 0.004, 0.03, 0.001), ("inner", "Inner hexagon", 0.3, 0.85, 0.01)]),
+    spec("kagome", kagome, "Kagome Weave", LATT, True, [("k", "Strands", 2, 8, 1), ("w", "Strand width", 0.12, 0.32, 0.01), ("edge", "Edge", 0.02, 0.1, 0.005)]),
+    spec("yagasuri", yagasuri, "Arrow Feathers", LATT, True, [("cols", "Columns", 2, 12, 2), ("rows", "Feathers", 1, 8, 1), ("slope", "Slope", 0, 2, 0.05), ("lw", "Line", 0, 0.02, 0.001)]),
+    spec("uroko", uroko, "Fish-Scale Triangles", LATT, True, [("n", "Across", 2, 12, 1), ("rows", "Rows", 2, 12, 2)]),
+    spec("tartan", tartan, "Tartan", TEX, True, [SEED, ("threads", "Threads", 16, 96, 4), ("stripes", "Stripes", 2, 9, 1), ("twill", "Twill", 0, 1, 1)]),
+    spec("gingham", gingham, "Gingham", TEX, True, [("n", "Checks", 2, 24, 1), ("ratio", "Stripe", 0.2, 0.8, 0.01)]),
+    spec("twill", weave, "Twill Weave", TEX, True, WEAVE),
+    spec("satin", weave, "Satin Weave", TEX, True, WEAVE, threads=20, over=4, under=1, shift=2),
+    spec("basket_cloth", weave, "Basketweave Cloth", TEX, True, WEAVE, over=1, under=1, shift=1, group=2),
+    spec("kente", kente, "Kente Strips", TEX, True, [SEED, ("strips", "Strips", 2, 12, 2), ("blocks", "Blocks", 2, 10, 2)]),
+    spec("bandhani", bandhani, "Bandhani Dots", TEX, False, [SEED, ("motifs", "Motifs", 1, 6, 1), ("dot", "Dot", 0.005, 0.02, 0.001), ("rings", "Rings", 1, 6, 1)]),
+    spec("kuba", kuba, "Kuba Labyrinth", TEX, True, [SEED, ("blocks", "Blocks", 1, 6, 1), ("steps", "Steps", 5, 15, 1)]),
+    spec("rushnyk", rushnyk, "Rushnyk Embroidery", TEX, True, [SEED, ("motif", "Motif", 7, 21, 2), ("style", "Cross stitch", 0, 1, 1), ("reps", "Motifs", 1, 6, 1)]),
+    spec("mezen", mezen_border, "Mezen Borders", TEX, False, [SEED, ("bands", "Bands", 3, 12, 1), ("reps", "Repeats", 3, 16, 1)]),
+    spec("bogolan", bogolan, "Bogolan Marks", TEX, False, [SEED, ("rows", "Rows", 1, 8, 1), ("cols", "Columns", 1, 6, 1)]),
+    spec("ndebele", ndebele, "Ndebele Panels", TEX, True, [SEED, ("panels", "Panels", 1, 6, 1), ("lw", "Outline", 0.004, 0.03, 0.001)]),
+    spec("turing_maze", turing, "Turing Maze", NAT, False, TURING),
+    spec("turing_spots", turing, "Turing Spots", NAT, False, TURING, seed=9, bias=1.5),
+    spec("leopard", leopard, "Leopard Rosettes", NAT, False, [SEED, ("scale", "Size", 0.03, 0.12, 0.005), ("broken", "Broken", 0, 1, 0.05)]),
+    spec("wood_grain", wood_grain, "Wood Grain", NAT, False, [SEED, ("rings", "Rings", 4, 30, 1), ("warp", "Wander", 0, 1.5, 0.05), ("knots", "Knots", 0, 5, 1)]),
+    spec("marble", marble, "Veined Marble", NAT, False, [SEED, ("veins", "Veins", 1, 5, 1), ("turb", "Wander", 0, 2, 0.05), ("detail", "Detail", 1, 5, 1)]),
+]
+
+STAMP_SPECS = [
+    spec("guilloche_rosette", guilloche_rosette, "Guilloche Rosette", KNOT, False,
+         [("lobes", "Lobes", 3, 30, 1), ("lines", "Lines", 3, 24, 1), ("depth", "Depth", 0, 0.25, 0.005)]),
+]

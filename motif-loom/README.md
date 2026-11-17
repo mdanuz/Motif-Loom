@@ -119,8 +119,11 @@ than they are wide. Exports and material bakes use the same weight.
 
 ## Colour and Randomize
 
-**Palettes.** The twelve palette buttons are historical: colours taken from the periods the motifs
-come from (Greek black-figure, Byzantine gold, Egyptian faience and so on). **Generate** builds a new
+**Palettes.** The palette buttons are historical: colours taken from the periods the motifs come
+from (Greek black-figure, Byzantine gold, Egyptian faience and so on), plus twelve after the dyes
+and pigments of the world patterns below (Ajrakh indigo and madder, Kente, Kolam rice on earth,
+Bogolan, Ndebele, Kuba raffia, Gzhel cobalt, Khokhloma, Rushnyk, Mezen, Shibori indigo,
+Zellige). **Generate** builds a new
 palette from colour theory instead. Pick a scheme beside it (monochromatic, analogous,
 complementary, split-complementary, triadic or square) or leave it on Any. It works in OKLCH, where
 equal steps look equally different, and assigns roles by the 60-30-10 rule: a calm Ground, Fill A
@@ -145,6 +148,37 @@ two fills look alike, whichever way the colours were chosen.
 - **Medallions** (motifs): five-, six-, eight- and twelve-point stars, nested hexagons, squares and
   triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
   of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
+
+**World patterns.** A further 63, from pattern traditions around the world (`gen_world.py`):
+- **Knots & Line Drawings**: kolam loops and pulli kolam web (South India), sona sand drawings and
+  Lunda designs (Chokwe, Angola), Celtic knotwork and interlace panel, hexagonal Truchet, Moore
+  curve, guilloche waves and a guilloche rosette. Kolam, sona, Lunda and Celtic share one model,
+  Gerdes' mirror curves: a line runs diagonally between a grid of dots and bounces off mirrors set
+  between them. **Turns** sets how many mirrors, **Symmetry** mirrors them (1) or also turns them
+  (2), and **One line** adds mirrors where two loops cross until a single line draws everything,
+  as in a sikku kolam. Celtic ribbons go over and under in turn; Lunda designs colour the small
+  squares odd and even in the order the line passes through them.
+- **Islamic Stars**: star patterns by Hankin's method (lines from every tile edge at the
+  **Contact angle**, running until they meet), on octagon-and-square, square, hexagon,
+  star-and-hexagon, twelve-fold, dodecagon, hexagon-and-square and Cairo tilings, girih ten-point
+  stars (decagons and bowties) and girih strapwork; jali screens (the lines as pierced stone);
+  an ajrakh block (madder stars, black lines resisted in white).
+- **Tilings & Paving**: the Archimedean tilings (snub square, squares and triangles in rows,
+  dodecagon-hexagon-square, hexagon-square-triangle, octagon and square, dodecagon and triangle),
+  their duals (Cairo pentagons, kisrhombille, deltoidal kites, tetrakis, triakis, prismatic
+  pentagons), basketweave and chevron parquet, fan cobbles, ashlar courses.
+- **Lattices**: ice-ray (Chinese cracked-ice windows), sayagata, bishamon tortoise shell, kagome
+  weave (each strand over one set, under the other), arrow feathers (yagasuri), fish-scale
+  triangles (uroko).
+- **Textiles**: tartan (a mirrored sett in 2/2 twill), gingham, twill, satin and basketweave cloth
+  woven thread by thread, kente strips, bandhani tie-dye dots, Kuba labyrinth, rushnyk cross-stitch
+  embroidery, Mezen borders, bogolan marks, Ndebele panels.
+- **Natural**: Turing maze and spots, leopard rosettes, wood grain, veined marble.
+
+**Finish** (Layer panel) works a layer's pixels after it is drawn. **Ikat bleed** shifts bundles of
+rows sideways, as when threads dyed before weaving land a little off, so every edge feathers;
+**Bleed** sets how far. **Cross stitch** resamples the layer on a stitch grid and works each square
+as an X; **Stitches across** sets the count. Both stay seamless.
 
 **Pattern shape.** When the active layer is a generated pattern, the Layer panel shows its own
 shape settings: for example cell count, evenness and lead width for Voronoi, points and inner

@@ -929,6 +929,10 @@ STAMP_SPECS = [
     spec("hex_medallion", hex_medallion, "Hexagon Flower", GEO, False, [("petals", "Petals", 1, 8, 1)]),
     spec("shattered_disc", shattered_disc, "Shattered Disc", VOR, True, [SEED, ("n", "Shards", 4, 60, 1)]),
 ]
+# Patterns from other traditions (kolam, girih, kente, tartan and more) live in gen_world.
+import gen_world as _world  # noqa: E402
+CELL_SPECS += _world.CELL_SPECS
+STAMP_SPECS += _world.STAMP_SPECS
 SPECS = {sp["key"]: dict(sp, kind=kind) for kind, specs in (("cell", CELL_SPECS), ("stamp", STAMP_SPECS)) for sp in specs}
 
 

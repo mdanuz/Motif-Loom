@@ -1,4 +1,4 @@
-import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon } from "./engine.js";
+import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
@@ -23,6 +23,19 @@ const PALETTES = [
   ["Basalt", "#2b2d30", "#b9b2a3", "#46494d", "#8a6a3f"],
   ["Malachite", "#123f2f", "#d4b86a", "#1d7a54", "#509e81"],
   ["Ochre Earth", "#c79a56", "#3a2415", "#e5c98f", "#8c5a2b"],
+  // Ground, ink, fill A, fill B after the dyes and pigments of each tradition.
+  ["Ajrakh", "#1d2b5c", "#f1e8d6", "#8e1f1f", "#141210"],
+  ["Kente", "#e0a526", "#15130f", "#1f6b3a", "#b3261e"],
+  ["Kolam", "#7b3b2a", "#f5efe2", "#9c4b33", "#d98c3a"],
+  ["Bogolan", "#2b1d14", "#e9dcc0", "#c48a3a", "#6b4a2b"],
+  ["Ndebele", "#f3efe6", "#161616", "#e0b21b", "#2a6fb3"],
+  ["Kuba Raffia", "#d9c49a", "#211912", "#8a4b24", "#b98b4d"],
+  ["Gzhel", "#f4f6fa", "#1d3f9a", "#4f73c6", "#9db3e3"],
+  ["Khokhloma", "#141110", "#d6a634", "#b3261e", "#e2b85a"],
+  ["Rushnyk", "#f2ece0", "#1a1716", "#b0201e", "#5b1210"],
+  ["Mezen", "#efe2c4", "#1f1a17", "#a8321f", "#c9a36a"],
+  ["Shibori Indigo", "#1e2f5e", "#e7ecf2", "#3b5a99", "#7f99c9"],
+  ["Zellige", "#f0ebe0", "#1b2f4a", "#1f7a6d", "#c9a227"],
 ];
 
 const DEFAULTS = {
@@ -607,11 +620,23 @@ function renderLayerControls() {
   if (project.layers.length > 1 || l.set)
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   gradientControls(host, l, m);
+  effectControls(host, l);
   const t = el("div", { className: "toggles" });
   if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
   toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
   if (m.clean) toggle(t, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
   host.append(t);
+}
+
+// Finish: an effect worked on the layer's pixels (ikat bleed, cross stitch).
+function effectControls(host, l) {
+  const id = "effect";
+  const sel = el("select", { id });
+  for (const [v, t] of Object.entries(EFFECT_LABELS)) sel.append(el("option", { value: v, textContent: t, selected: (l.effect || "") === v }));
+  sel.onchange = () => mutate(() => { if (sel.value) l.effect = sel.value; else delete l.effect; }, true);
+  host.append(el("div", { className: "field" }, el("label", { htmlFor: id, textContent: "Finish" }), sel));
+  if (l.effect === "ikat") slider(host, "Bleed", l.effectAmt ?? 0.5, 0.05, 1.5, 0.05, (v) => { l.effectAmt = v; }, (v) => Math.round(v * 100) + "%");
+  if (l.effect === "stitch") slider(host, "Stitches across", l.stitches || 64, 16, 192, 4, (v) => { l.stitches = v; });
 }
 
 // Pattern shape: a generated pattern's own parameters, rebuilt live by the server.
@@ -1093,11 +1118,12 @@ const remember = (list, v, max) => { list.push(v); if (list.length > max) list.s
 const SYMMETRIC = ["p2", "pm", "pg", "cm", "pmm", "pmg", "pgg", "cmm", "p4", "p4m", "p4g", "p3", "p3m1", "p31m", "p6", "p6m"];
 const STRAIGHT = ["grid", "halfdrop", "brick", "hexgrid"];
 const GEOMETRIC = ["Triangles & Rhombs", "Chequers & Squares", "Crosses", "Key Patterns", "Steps & Pavements",
-  "Metopes & Right Angles", "Circles", "Waves, Mats & Zigzags", "Rebuilt Geometry", "Generated Geometry", "Voronoi"];
+  "Metopes & Right Angles", "Circles", "Waves, Mats & Zigzags", "Rebuilt Geometry", "Generated Geometry", "Voronoi",
+  "Islamic Stars", "Tilings & Paving", "Lattices", "Textiles"];
 const LINEAR = ["Spirals", "Twists & Plaits", "Key Patterns", "Waves, Mats & Zigzags", "Skirls", "Festoons & Scales", "Arabesque & Borders",
-  "Generated Geometry", "Procedural", "Voronoi"];
+  "Generated Geometry", "Procedural", "Voronoi", "Knots & Line Drawings", "Lattices"];
 const ABSTRACT = ["Spirals", "Skirls", "Emblems & Waves", "Arabesque & Borders", "Shields & Discs", "Circles", "Festoons & Scales", "Twists & Plaits",
-  "Procedural", "Voronoi"];
+  "Procedural", "Voronoi", "Knots & Line Drawings", "Natural"];
 
 // families: motif families to draw from (all if left out). simple: keep the simplest share of
 // motifs by point count (0.35 = the simplest 35%). plain: no line-weight or line-colour changes,
