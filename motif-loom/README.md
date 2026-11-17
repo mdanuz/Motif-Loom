@@ -123,7 +123,7 @@ than they are wide. Exports and material bakes use the same weight.
 from (Greek black-figure, Byzantine gold, Egyptian faience and so on), plus twelve after the dyes
 and pigments of the world patterns below (Ajrakh indigo and madder, Kente, Kolam rice on earth,
 Bogolan, Ndebele, Kuba raffia, Gzhel cobalt, Khokhloma, Rushnyk, Mezen, Shibori indigo,
-Zellige, Batik sogan, Fair Isle, Andean, Jogakbo ramie). **Generate** builds a new
+Zellige, Batik sogan, Fair Isle, Andean, Jogakbo ramie, Chintz, Sakura, Morris garden). **Generate** builds a new
 palette from colour theory instead. Pick a scheme beside it (monochromatic, analogous,
 complementary, split-complementary, triadic or square) or leave it on Any. It works in OKLCH, where
 equal steps look equally different, and assigns roles by the 60-30-10 rule: a calm Ground, Fill A
@@ -149,7 +149,13 @@ two fills look alike, whichever way the colours were chosen.
   triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
   of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
 
-**World patterns.** A further 72, from pattern traditions around the world (`gen_world.py`):
+**World patterns.** A further 81, from pattern traditions around the world (`gen_world.py`):
+- **Florals**: ditsy print, cherry blossom, chrysanthemums, damask (a mirrored palmette in a
+  half-drop), flowering vine scroll, paisley, Mughal buta, floral trellis, and a flower medallion
+  motif. They share one flower builder (round, pointed and notched petals, leaves, stems) with
+  seven flowers: five-petal, daisy, sakura, chrysanthemum, rose, tulip and carnation; **Flower**
+  picks which one the vine, trellis and buta carry. The **Floral** style chip draws on these, the
+  batik patterns and the traced lotus, palmette and rosette plates.
 - **Batik** (Java): kawung (four ovals round every point, on the diagonals), parang (diagonal
   bands of S-shaped blades), ceplok rosettes (the seed picks the variant), truntum flowers.
 - **Knots & Line Drawings**: kolam loops and pulli kolam web (South India), sona sand drawings and

@@ -9092,5 +9092,41 @@
 "cell_chakana": {
 "status": "approved",
 "name": "Chakana Crosses"
+},
+"cell_ditsy": {
+"status": "approved",
+"name": "Ditsy Florals"
+},
+"cell_sakura": {
+"status": "approved",
+"name": "Cherry Blossom"
+},
+"cell_chrysanthemum": {
+"status": "approved",
+"name": "Chrysanthemums"
+},
+"cell_damask": {
+"status": "approved",
+"name": "Damask"
+},
+"cell_vine_scroll": {
+"status": "approved",
+"name": "Flowering Vine Scroll"
+},
+"cell_paisley": {
+"status": "approved",
+"name": "Paisley"
+},
+"cell_buta": {
+"status": "approved",
+"name": "Mughal Buta"
+},
+"cell_floral_trellis": {
+"status": "approved",
+"name": "Floral Trellis"
+},
+"gen_flower_medallion": {
+"status": "approved",
+"name": "Flower Medallion"
 }
 }

@@ -1777,3 +1777,391 @@ CELL_SPECS += [
     spec("xicalcoliuhqui", xicalcoliuhqui, "Xicalcoliuhqui Stepped Fret", STEP, True, [("steps", "Steps", 2, 6, 1), ("reps", "Repeats", 1, 6, 1), ("gap", "Gap", 0, 3, 1)]),
     spec("chakana", chakana, "Chakana Crosses", STEP, True, [("k", "Repeats", 1, 6, 1), ("steps", "Steps", 1, 5, 1), ("hole", "Centre", 0, 1, 0.05), ("offset", "Offset rows", 0, 1, 1)]),
 ]
+
+
+# ---- Florals ------------------------------------------------------------------------------
+# One flower builder (petal shapes, leaves, stems, a handful of flower kinds) and the prints
+# made from it. Everything is drawn as polygons with ink outlines, in tile units, with wrap.
+
+def _profile(shape, t):
+    taper = 0.35 + 0.65 * min(1.0, t / 0.3)
+    s = math.sin(math.pi * t)
+    if shape == "pointed":
+        return max(0.0, s) * taper
+    if shape == "leaf":
+        return max(0.0, s) ** 1.1
+    return max(0.0, s) ** 0.55 * taper          # round (and notched)
+
+
+def petal_pts(cx, cy, ang, L, W, shape="round", m=20):
+    """A petal (or leaf) from base (cx, cy) pointing along ang, length L, width W."""
+    ca, sa = math.cos(ang), math.sin(ang)
+    end = 0.97 if shape == "notched" else 1.0
+    left, right = [], []
+    for i in range(m + 1):
+        t = end * i / m
+        w = _profile(shape, t) * W / 2
+        left.append((t * L, w))
+        right.append((t * L, -w))
+    pts = left + ([(0.84 * L, 0.0)] if shape == "notched" else []) + right[::-1]
+    return [(cx + px * ca - py * sa, cy + px * sa + py * ca) for px, py in pts]
+
+
+def _shape(ops, pts, idx, lw):
+    ops.append(("poly", idx, pts))
+    if lw > 0:
+        ops.append(("line", 1, lw, pts + [pts[0]]))
+
+
+def leaf(ops, cx, cy, ang, L, W, idx=3, lw=0.003):
+    _shape(ops, petal_pts(cx, cy, ang, L, W, "leaf"), idx, lw)
+    if lw > 0:
+        ops.append(("line", 1, lw * 0.7, [(cx, cy), (cx + 0.8 * L * math.cos(ang), cy + 0.8 * L * math.sin(ang))]))
+
+
+def disc(ops, cx, cy, r, idx, lw):
+    ops.append(("disc", 1 if lw > 0 else idx, r + (lw / 2 if lw > 0 else 0), (cx, cy)))
+    ops.append(("disc", idx, r - (lw / 2 if lw > 0 else 0), (cx, cy)))
+
+
+def flower(ops, cx, cy, R, kind="five", rot=0.0, a=2, b=3, lw=0.003):
+    """Add one flower. kind: five, sakura, daisy, kiku, rose, tulip, carnation. For tulip and
+    carnation, rot is the direction the flower faces."""
+    if kind in ("five", "sakura", "daisy"):
+        n, W, sh = {"five": (5, 0.78, "round"), "sakura": (5, 0.82, "notched"), "daisy": (12, 0.3, "round")}[kind]
+        for q in range(n):
+            _shape(ops, petal_pts(cx, cy, rot + TAU * q / n, R, W * R, sh), a, lw)
+        if kind == "sakura":
+            for q in range(5):
+                an = rot + TAU * (q + 0.5) / 5
+                tip = (cx + 0.38 * R * math.cos(an), cy + 0.38 * R * math.sin(an))
+                ops.append(("line", 1, max(lw * 0.6, 0.001), [(cx, cy), tip]))
+                ops.append(("disc", 1, 0.05 * R, tip))
+        disc(ops, cx, cy, R * (0.28 if kind != "sakura" else 0.14), b, lw)
+    elif kind == "kiku":
+        for layer, (n, L, W) in enumerate(((20, 1.0, 0.2), (14, 0.68, 0.24))):
+            for q in range(n):
+                an = rot + TAU * (q + 0.5 * layer) / n
+                _shape(ops, petal_pts(cx, cy, an, L * R, W * R, "round"), a if layer == 0 else b, lw)
+        disc(ops, cx, cy, R * 0.16, a, lw)
+    elif kind == "rose":
+        for q in range(5):
+            _shape(ops, petal_pts(cx, cy, rot + TAU * q / 5, R, 0.95 * R, "round"), a, lw)
+        for q in range(5):
+            _shape(ops, petal_pts(cx, cy, rot + TAU * (q + 0.5) / 5, 0.68 * R, 0.8 * R, "round"), b, lw)
+        disc(ops, cx, cy, R * 0.3, a, lw)
+        spiral = [(cx + R * 0.26 * (1 - t) * math.cos(rot + t * 9), cy + R * 0.26 * (1 - t) * math.sin(rot + t * 9)) for t in np.linspace(0, 0.85, 30)]
+        ops.append(("line", 1, max(lw, 0.0015), spiral))
+    elif kind == "tulip":
+        for s in (-1, 1):
+            _shape(ops, petal_pts(cx, cy, rot + s * 0.42, 0.9 * R, 0.5 * R, "pointed"), b, lw)
+        _shape(ops, petal_pts(cx, cy, rot, R, 0.58 * R, "pointed"), a, lw)
+    elif kind == "carnation":
+        for scale, idx in ((1.0, a), (0.72, b)):
+            pts = [(cx, cy)]
+            teeth = 13
+            for q in range(teeth + 1):
+                an = rot - 1.05 + 2.1 * q / teeth
+                rr = R * scale * (1.0 if q % 2 == 0 else 0.84)
+                pts.append((cx + rr * math.cos(an), cy + rr * math.sin(an)))
+            _shape(ops, pts, idx, lw)
+        _shape(ops, petal_pts(cx, cy, rot + math.pi, 0.45 * R, 0.5 * R, "pointed"), b, lw)
+
+
+def scatter(seed, n, rmin, aspect=1.0):
+    """Points spread evenly at random on the torus (dart throwing)."""
+    r = np.random.default_rng(seed)
+    pts = []
+    tries = 0
+    while len(pts) < n and tries < n * 80:
+        tries += 1
+        p = (r.random(), r.random() * aspect)
+        if all(math.hypot(G.wrap(p[0] - q[0]), G.wrap(p[1] - q[1], aspect)) >= rmin for q in pts):
+            pts.append(p)
+    return pts
+
+
+def _spiral(cx, cy, r0, turns, ang0, sgn=1, m=40):
+    return [(cx + r0 * (1 - 0.85 * t) * math.cos(ang0 + sgn * TAU * turns * t),
+             cy + r0 * (1 - 0.85 * t) * math.sin(ang0 + sgn * TAU * turns * t)) for t in np.linspace(0, 1, m)]
+
+
+def ditsy(seed=4, n=36, size=0.035, leaves=1, mix=1):
+    """Ditsy print: small flowers strewn evenly at random, with leaves and tiny dots."""
+    r = np.random.default_rng(seed)
+    n = int(n)
+    pts = scatter(seed, n, size * 2.6)
+    ops = []
+    lw = size * 0.08
+    for x, y in pts:
+        R = size * (0.8 + 0.4 * r.random())
+        kind = ["five", "daisy", "sakura"][int(r.integers(0, 3))] if mix else "five"
+        a, b = (2, 3) if r.random() < 0.65 else (3, 2)
+        if leaves:
+            for _ in range(2):
+                an = r.random() * TAU
+                leaf(ops, x + 0.6 * R * math.cos(an), y + 0.6 * R * math.sin(an), an, R * 1.2, R * 0.55, 3 if a == 2 else 2, lw)
+        flower(ops, x, y, R, kind, r.random() * TAU, a, b, lw)
+    for x, y in scatter(seed + 1, n, size * 1.4):
+        ops.append(("disc", 1, size * 0.07, (x, y)))
+    return render(ops, 1.0, 0)
+
+
+def sakura(seed=7, n=20, size=0.06, fall=14):
+    """Cherry blossom: five notched petals with fine stamens, and loose petals drifting."""
+    r = np.random.default_rng(seed)
+    ops = []
+    lw = size * 0.05
+    for x, y in scatter(seed, int(n), size * 2.1):
+        R = size * (0.75 + 0.5 * r.random())
+        flower(ops, x, y, R, "sakura", r.random() * TAU, 2, 3, lw)
+    for _ in range(int(fall)):
+        x, y = r.random(), r.random()
+        _shape(ops, petal_pts(x, y, r.random() * TAU, size * 0.7, size * 0.55, "notched"), 2, lw)
+    return render(ops, 1.0, 0)
+
+
+def chrysanthemum(seed=3, n=12, size=0.12, mix=1):
+    """Kiku: large many-petalled chrysanthemums overlapping, as on kimono, with a few smaller
+    blossoms between."""
+    r = np.random.default_rng(seed)
+    ops = []
+    lw = size * 0.035
+    pts = scatter(seed, int(n), size * 1.5)
+    order = r.permutation(len(pts))
+    for k in order:
+        x, y = pts[k]
+        R = size * (0.7 + 0.5 * r.random())
+        a, b = (2, 3) if r.random() < 0.5 else (3, 2)
+        flower(ops, x, y, R, "kiku", r.random() * TAU, a, b, lw)
+        if mix and r.random() < 0.5:
+            an = r.random() * TAU
+            flower(ops, x + R * 1.05 * math.cos(an), y + R * 1.05 * math.sin(an), R * 0.35, "five", r.random() * TAU, b, a, lw)
+    return render(ops, 1.0, 0)
+
+
+def _mirror(ops, cx):
+    out = []
+    for op in ops:
+        if op[0] == "disc":
+            out.append(("disc", op[1], op[2], (2 * cx - op[3][0], op[3][1])))
+        else:
+            out.append(op[:-1] + ([(2 * cx - x, y) for x, y in op[-1]],))
+    return out
+
+
+def damask_motif(cx, cy, s, r, lw):
+    """A mirrored damask palmette: a central bud under a fan of petals, scrolling leaves to each
+    side, a small flower and leaves at the foot."""
+    side, mid = [], []
+    p = int(r.integers(2, 4))
+    for q in range(1, p + 1):
+        an = -math.pi / 2 + q * 0.34
+        _shape(side, petal_pts(cx, cy - 0.07 * s, an, 0.15 * s, 0.06 * s, "round"), 2, lw)
+    # Scrolling side branch with leaves.
+    bend = 0.12 + 0.08 * r.random()
+    curve = [(cx + (0.02 + 0.17 * t) * s, cy + (0.12 - 0.22 * t - bend * math.sin(math.pi * t) * 0.5) * s) for t in np.linspace(0, 1, 24)]
+    side.append(("line", 1, lw * 1.6, curve))
+    for t in (0.3, 0.6, 0.88):
+        i = int(t * 23)
+        x, y = curve[i]
+        leaf(side, x, y, -0.3 - t * 0.9, 0.09 * s, 0.04 * s, 3, lw)
+    ex, ey = curve[-1]
+    side.append(("line", 1, lw * 1.5, _spiral(ex - 0.035 * s, ey, 0.035 * s, 1.3, 0.0, -1)))
+    leaf(side, cx + 0.01 * s, cy + 0.17 * s, 0.6, 0.1 * s, 0.045 * s, 3, lw)
+    flower(side, cx + 0.15 * s, cy + 0.21 * s, 0.035 * s, "five", 0.3, 3, 2, lw)
+    # The centre: bud over a stem.
+    mid.append(("line", 1, lw * 2, [(cx, cy + 0.24 * s), (cx, cy + 0.02 * s)]))
+    _shape(mid, petal_pts(cx, cy + 0.08 * s, -math.pi / 2, 0.24 * s, 0.12 * s, "pointed"), 2, lw)
+    _shape(mid, petal_pts(cx, cy + 0.04 * s, -math.pi / 2, 0.14 * s, 0.055 * s, "pointed"), 3, lw)
+    return side + _mirror(side, cx) + mid
+
+
+def damask(seed=2, size=1.75, sprigs=1):
+    """Damask: a mirrored palmette in a half-drop, small sprigs between; tone on tone."""
+    r = np.random.default_rng(seed)
+    lw = 0.0025
+    ops = []
+    for cx, cy in ((0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)):
+        ops += damask_motif(cx, cy, size, np.random.default_rng(seed), lw)
+    if sprigs:
+        for cx, cy in ((0.5, 0.0), (0.0, 0.5)):
+            for q in range(4):
+                leaf(ops, cx, cy, q * math.pi / 2 + 0.785, 0.07, 0.03, 3, lw)
+            flower(ops, cx, cy, 0.035, "five", 0, 2, 3, lw)
+    return render(ops, 1.0, 0)
+
+
+FLOWERS = ["five", "rose", "tulip", "carnation", "daisy", "sakura"]
+
+
+def vine_scroll(seed=5, rows=2, waves=2, amp=0.28, kind=1):
+    """Rinceau: a wavy stem across the tile, a tendril curling out of every crest to end in a
+    flower, leaves along the way."""
+    r = np.random.default_rng(seed)
+    rows, waves = int(rows), int(waves)
+    h = 1 / rows
+    lw = 0.003
+    fk = FLOWERS[int(kind) % len(FLOWERS)]
+    stems, ops = [], []
+    for row in range(rows):
+        y0 = (row + 0.5) * h
+        ph = 0.5 * (row % 2)
+        f = lambda x: y0 + amp * h * 0.5 * math.sin(TAU * (waves * x + ph))
+        stems.append(("line", 1, lw * 2.2, [(x, f(x)) for x in np.linspace(-0.02, 1.02, 160)]))
+        for m in range(waves):
+            for c, sgn in ((0.25, -1), (0.75, 1)):
+                xc = ((m + c) / waves - ph / waves) % 1
+                yc = f(xc)
+                tx, ty = xc + 0.12 / waves, yc + sgn * 0.3 * h
+                tend = [(xc, yc)] + [(xc + (tx - xc) * t + 0.03 * math.sin(math.pi * t) / waves, yc + (ty - yc) * t) for t in np.linspace(0.1, 1, 12)]
+                stems.append(("line", 1, lw * 1.4, tend))
+                stems.append(("line", 1, lw * 1.2, _spiral(tx - 0.025, ty, 0.025, 1.2, 0, 1)))
+                face = -math.pi / 2 if sgn < 0 else math.pi / 2
+                flower(ops, tx + 0.045 / waves, ty + sgn * 0.02 * h, (0.22 if fk in ("tulip", "carnation") else 0.15) * h, fk, face if fk in ("tulip", "carnation") else r.random() * TAU, 2, 3, lw)
+                for t in (0.35, 0.65):
+                    xl = ((m + c + t * 0.5) / waves - ph / waves) % 1
+                    yl = f(xl)
+                    leaf(ops, xl, yl, (math.pi / 2 if (t < 0.5) == (sgn < 0) else -math.pi / 2) + 0.4, 0.13 * h, 0.06 * h, 3, lw)
+    return render(stems + ops, 1.0, 0)
+
+
+def boteh(ops, cx, cy, R, L, curl, flip, lw, detail):
+    """Paisley (boteh): a rounded body tapering into a curled tip, one outline."""
+    m = 60
+    ang = -math.pi / 2
+    x, y = 0.0, 0.0
+    cl = []
+    for i in range(m + 1):
+        t = i / m
+        cl.append((x, y, ang, R * (1 - t) ** 0.9))
+        ang += curl * 3.2 * t * t / m
+        x += math.cos(ang) * L / m
+        y += math.sin(ang) * L / m
+    left, right = [], []
+    for x, y, a, w in cl:
+        nx, ny = -math.sin(a), math.cos(a)
+        left.append((x + nx * w, y + ny * w))
+        right.append((x - nx * w, y - ny * w))
+    # Round bottom: half circle from the right edge (t = 0) round the bottom to the left edge.
+    bottom = [(R * math.cos(a), R * math.sin(a)) for a in np.linspace(math.pi, 0, 24)]
+    outline = list(reversed(right)) + bottom + left
+    sx = -1 if flip else 1
+    P = [(cx + sx * px, cy + py) for px, py in outline]
+    _shape(ops, P, 2, lw)
+    inner = [(cx + sx * px * 0.72, cy + py * 0.72 + R * 0.2) for px, py in outline]
+    _shape(ops, inner, 3, lw * 0.8)
+    flower(ops, cx, cy + R * 0.15, R * 0.42, "five", 0.3, 2, 3, lw * 0.8)
+    if detail:
+        for q in range(0, len(outline), 4):
+            px, py = outline[q]
+            d = math.hypot(px, py) or 1
+            ops.append(("disc", 1, R * 0.05, (cx + sx * px * (1 + 0.16 * R / d), cy + py * (1 + 0.16 * R / d))))
+
+
+def paisley(seed=3, rows=4, cols=3, curl=1.0, detail=1):
+    """Paisley: boteh in rows, each row turned the other way and set half a step over."""
+    rows, cols = max(2, int(rows) // 2 * 2), int(cols)
+    ops = []
+    lw = 0.003
+    R = 0.27 / max(rows * 0.8, cols)
+    for j in range(rows):
+        for i in range(-1, cols + 1):
+            cx = (i + 0.5 + 0.5 * (j % 2)) / cols
+            cy = (j + 0.62) / rows
+            boteh(ops, cx, cy, R, R * 2.2, curl, j % 2 == 1, lw, detail)
+    return render(ops, 1.0, 0)
+
+
+def buta(seed=6, rows=2, cols=3, top=1):
+    """Mughal buta: a flowering plant on a small mound, paired leaves up the stem, side flowers
+    on curving stalks and one at the top, in a half-drop."""
+    r = np.random.default_rng(seed)
+    rows, cols = max(2, int(rows) // 2 * 2), int(cols)
+    ops = []
+    lw = 0.0028
+    hh = 0.8 / rows
+    tk = FLOWERS[int(top) % len(FLOWERS)]
+    for j in range(rows):
+        for i in range(-1, cols + 1):
+            cx = (i + 0.5 + 0.5 * (j % 2)) / cols
+            base = (j + 0.9) / rows
+            topy = base - hh
+            ops.append(("line", 1, lw * 2, [(cx + 0.01 * math.sin(t * 5) * hh, base - t * hh * 0.86) for t in np.linspace(0, 1, 20)]))
+            for q, t in enumerate((0.25, 0.5)):
+                y = base - t * hh
+                for s in (-1, 1):
+                    leaf(ops, cx, y, -math.pi / 2 + s * (0.9 - 0.2 * q), 0.28 * hh, 0.11 * hh, 3, lw)
+            for s in (-1, 1):
+                sy = base - 0.62 * hh
+                stalk = [(cx + s * 0.2 * hh * t, sy - 0.12 * hh * math.sin(math.pi * t * 0.8)) for t in np.linspace(0, 1, 12)]
+                ops.append(("line", 1, lw * 1.4, stalk))
+                ex, ey = stalk[-1]
+                flower(ops, ex, ey, 0.09 * hh, "tulip", -math.pi / 2 + s * 0.6, 2, 3, lw)
+            flower(ops, cx, topy + 0.1 * hh, 0.15 * hh, tk, -math.pi / 2 if tk in ("tulip", "carnation") else 0.2, 2, 3, lw)
+            for s in (-1, 0, 1):
+                ops.append(("line", 1, lw * 1.3, [(cx + s * 0.07 * hh + 0.05 * hh * math.cos(a), base + 0.05 * hh * math.sin(a) * 0.6) for a in np.linspace(math.pi, TAU, 12)]))
+    return render(ops, 1.0, 0)
+
+
+def floral_trellis(seed=8, k=2, amp=0.8, kind=1):
+    """Floral trellis: an ogee lattice of leafy stems with a flower in every cell and a small
+    one where the stems cross."""
+    k = int(k)
+    lw = 0.003
+    stems, ops = [], []
+    fk = FLOWERS[int(kind) % len(FLOWERS)]
+    for rr in range(k + 1):
+        for sgn in (1, -1):
+            f = lambda x, rr=rr, sgn=sgn: (rr + sgn * amp / 2 * math.sin(TAU * k * x)) / k
+            stems.append(("line", 1, lw * 2, [(x, f(x)) for x in np.linspace(-0.02, 1.02, 200)]))
+            for q in range(4 * k):
+                x = (q + 0.5) / (4 * k)
+                y = f(x)
+                slope = sgn * amp / 2 * TAU * math.cos(TAU * k * x)
+                an = math.atan2(slope, 1) + (math.pi / 2 if q % 2 else -math.pi / 2) * 0.7
+                leaf(ops, x, y, an, 0.09 / k, 0.04 / k, 3, lw)
+    for rr in range(k + 1):
+        for m in range(2 * k + 1):
+            # Cells sit where the stems are furthest apart, between the crossings.
+            flower(ops, (2 * m + 1) / (4 * k), (rr + 0.5) / k, (0.26 if fk in ("tulip", "carnation") else 0.16) / k, fk, -math.pi / 2 if fk in ("tulip", "carnation") else 0.3, 2, 3, lw)
+            flower(ops, m / (2 * k), rr / k, 0.06 / k, "five", 0, 3, 2, lw)
+    return render(stems + ops, 1.0, 0)
+
+
+def flower_medallion(petals=16, layers=3, sepals=8):
+    """A full-blown flower: sepals behind, rings of pointed and round petals, a seeded centre."""
+    ops = []
+    lw = 0.003
+    c, R = 0.5, 0.46
+    for q in range(int(sepals)):
+        _shape(ops, petal_pts(c, c, TAU * (q + 0.5) / int(sepals), R, R * 0.32, "leaf"), 3, lw)
+    n = int(petals)
+    for L in range(int(layers)):
+        f = 1 - L * 0.24
+        sh = "pointed" if L % 2 == 0 else "round"
+        cnt = max(5, n - 4 * L)
+        for q in range(cnt):
+            _shape(ops, petal_pts(c, c, TAU * (q + 0.5 * L) / cnt, R * 0.88 * f, R * 0.32 * f, sh), 2 if L % 2 == 0 else 3, lw)
+    disc(ops, c, c, R * 0.18, 3, lw)
+    for q in range(12):
+        a = TAU * q / 12
+        ops.append(("disc", 1, R * 0.025, (c + R * 0.12 * math.cos(a), c + R * 0.12 * math.sin(a))))
+    return render(ops, 1.0, 0)
+
+
+FLORAL = "Florals"
+FK = ("kind", "Flower (rose, tulip, carnation...)", 0, 5, 1)
+CELL_SPECS += [
+    spec("ditsy", ditsy, "Ditsy Florals", FLORAL, False, [SEED, ("n", "Flowers", 6, 90, 1), ("size", "Size", 0.015, 0.08, 0.001), ("leaves", "Leaves", 0, 1, 1), ("mix", "Mixed flowers", 0, 1, 1)]),
+    spec("sakura", sakura, "Cherry Blossom", FLORAL, False, [SEED, ("n", "Blossoms", 4, 50, 1), ("size", "Size", 0.025, 0.12, 0.001), ("fall", "Loose petals", 0, 40, 1)]),
+    spec("chrysanthemum", chrysanthemum, "Chrysanthemums", FLORAL, False, [SEED, ("n", "Flowers", 3, 30, 1), ("size", "Size", 0.05, 0.2, 0.005), ("mix", "Small blossoms", 0, 1, 1)]),
+    spec("damask", damask, "Damask", FLORAL, False, [SEED, ("size", "Size", 0.8, 2.2, 0.01), ("sprigs", "Sprigs", 0, 1, 1)]),
+    spec("vine_scroll", vine_scroll, "Flowering Vine Scroll", FLORAL, False, [SEED, ("rows", "Rows", 1, 4, 1), ("waves", "Waves", 1, 4, 1), ("amp", "Wave", 0, 0.6, 0.01), FK]),
+    spec("paisley", paisley, "Paisley", FLORAL, False, [SEED, ("rows", "Rows", 2, 8, 2), ("cols", "Across", 1, 6, 1), ("curl", "Curl", 0, 2, 0.05), ("detail", "Dots", 0, 1, 1)]),
+    spec("buta", buta, "Mughal Buta", FLORAL, False, [SEED, ("rows", "Rows", 2, 6, 2), ("cols", "Across", 1, 6, 1), ("top", "Top flower", 0, 5, 1)]),
+    spec("floral_trellis", floral_trellis, "Floral Trellis", FLORAL, False, [SEED, ("k", "Repeats", 1, 4, 1), ("amp", "Swell", 0.1, 0.9, 0.01), FK]),
+]
+STAMP_SPECS += [
+    spec("flower_medallion", flower_medallion, "Flower Medallion", FLORAL, False, [("petals", "Petals", 6, 28, 1), ("layers", "Layers", 1, 4, 1), ("sepals", "Sepals", 0, 16, 1)]),
+]

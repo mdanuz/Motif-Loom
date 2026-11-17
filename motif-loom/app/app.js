@@ -40,6 +40,9 @@ const PALETTES = [
   ["Fair Isle", "#efe6d2", "#2b2a3a", "#b4382d", "#3d6b8f"],
   ["Andean", "#b8322a", "#1d1a17", "#e2b23a", "#2f6a5a"],
   ["Jogakbo Ramie", "#ebe6d6", "#4b3f33", "#c9b98f", "#9fb3a6"],
+  ["Chintz", "#f1e7d0", "#2e1f17", "#b33a2b", "#3f6f5a"],
+  ["Sakura", "#f7ecec", "#3b2a2e", "#e6a1b2", "#7c9a6c"],
+  ["Morris Garden", "#e6dec6", "#2b2a22", "#8c3b2a", "#4f6b3a"],
 ];
 
 const DEFAULTS = {
@@ -1127,7 +1130,8 @@ const GEOMETRIC = ["Triangles & Rhombs", "Chequers & Squares", "Crosses", "Key P
 const LINEAR = ["Spirals", "Twists & Plaits", "Key Patterns", "Waves, Mats & Zigzags", "Skirls", "Festoons & Scales", "Arabesque & Borders",
   "Generated Geometry", "Procedural", "Voronoi", "Knots & Line Drawings", "Lattices"];
 const ABSTRACT = ["Spirals", "Skirls", "Emblems & Waves", "Arabesque & Borders", "Shields & Discs", "Circles", "Festoons & Scales", "Twists & Plaits",
-  "Procedural", "Voronoi", "Knots & Line Drawings", "Natural", "Batik"];
+  "Procedural", "Voronoi", "Knots & Line Drawings", "Natural", "Batik", "Florals"];
+const FLORAL = ["Florals", "Plants & Lotus", "Palmette & Foliage", "Rosettes & Radiates", "Batik"];
 
 // families: motif families to draw from (all if left out). simple: keep the simplest share of
 // motifs by point count (0.35 = the simplest 35%). plain: no line-weight or line-colour changes,
@@ -1147,6 +1151,8 @@ const STYLES = {
     recipes: [["scatter", 55], ["tiling", 25], ["solo", 20]], density: [4, 5, 6], small: true, colours: "tonal", grad: 0.15 },
   modern: { label: "Modern Pattern", families: GEOMETRIC.concat(ABSTRACT), simple: 0.6, cov: [0.3, 0.8],
     recipes: [["kaleido", 35], ["tiling", 25], ["duet", 20], ["layered", 20]], layouts: SYMMETRIC.concat(STRAIGHT), density: [1, 1, 2], big: true, colours: "bold", grad: 0.55 },
+  floral: { label: "Floral", families: FLORAL, cov: [0.25, 0.8],
+    recipes: [["tiling", 45], ["cellover", 10], ["solo", 20], ["duet", 15], ["scatter", 10]], layouts: STRAIGHT, density: [1, 2, 2, 3], colours: "calm", grad: 0.15 },
   line: { label: "Simple Line Pattern", families: LINEAR, simple: 0.6, plain: true, cov: [0.08, 0.5],
     recipes: [["solo", 30], ["kaleido", 30], ["tiling", 20], ["frieze", 20]], density: [1, 2, 2, 3], colours: "line", grad: 0.2 },
   geometric: { label: "Geometric Pattern", families: GEOMETRIC, cov: [0.25, 0.8],
