@@ -13,8 +13,14 @@
     <button class="tab on" data-view="studio" role="tab">Studio</button>
     <button class="tab" data-view="review" role="tab">Review <span id="pendingCount" class="count"></span></button>
   </nav>
+  <div class="seg make" id="makeKind" role="group" aria-label="What you are making">
+    <button data-make="tile" title="A seamless tile that repeats both ways">Tile</button><button data-make="patch" title="One patch or badge, does not tile">Patch</button><button data-make="trim" title="A lace or trim edge that repeats sideways">Trim</button><button data-make="rug" title="A round rug: centre, field and rings">Round rug</button>
+  </div>
   <div class="spacer"></div>
-  <button id="undo" class="ghost" title="Undo (Ctrl+Z)">Undo</button>
+  <div class="iconpair">
+    <button id="undo" class="icon big" title="Undo (Ctrl+Z)" aria-label="Undo">&#x21B6;</button>
+    <button id="redo" class="icon big" title="Redo (Ctrl+Y)" aria-label="Redo">&#x21B7;</button>
+  </div>
   <details id="keep" class="keep">
     <summary class="ghost" title="Parts Randomize leaves alone">Keep</summary>
     <div class="keepmenu">
@@ -24,7 +30,17 @@
       <label class="check"><input type="checkbox" value="material" checked> Material</label>
     </div>
   </details>
-  <button id="randomize" class="primary" title="New layout, motifs and colours; tick Keep to hold any of them">Randomize</button>
+  <div class="split">
+    <button id="randomize" class="ghost" title="New layout, motifs and colours (R); tick Keep to hold any of them">Randomize</button>
+    <details id="styleMenu" class="menu">
+      <summary class="ghost" title="Style Randomize aims for"><span id="styleName">Any</span> &#x25BE;</summary>
+      <div class="menubody">
+        <p class="menuhead">Style for Randomize</p>
+        <div id="styles" class="styles" role="group" aria-label="Pattern style for Randomize"></div>
+      </div>
+    </details>
+  </div>
+  <button id="exportOpen" class="primary" title="Export the texture set">Export</button>
 </header>
 
 <main id="studio" class="studio">
@@ -50,42 +66,54 @@
   </aside>
 
   <section class="stage">
-    <div id="styles" class="styles" role="group" aria-label="Pattern style for Randomize"></div>
-    <div class="stagebar">
-      <div class="seg" id="viewMode">
-        <button data-mode="color" class="on">Colour</button><button data-mode="mask">ID Mask</button><button data-mode="height">Height</button><button data-mode="normal">Normal</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
+    <div id="canvasWrap" class="canvaswrap"><canvas id="view"></canvas><canvas id="gl" hidden></canvas><canvas id="brushLayer" hidden></canvas><div id="bakeBusy" class="busy" hidden>Baking material…</div>
+      <div class="float tc">
+        <div class="seg pillseg" id="viewMode">
+          <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
+        </div>
+        <details id="mapsMenu" class="menu">
+          <summary class="ghost pillbtn" title="The texture maps one at a time"><span id="mapsName">Maps</span> &#x25BE;</summary>
+          <div class="menubody" id="mapsList">
+            <button data-mode="mask" class="menuitem">ID mask</button><button data-mode="height" class="menuitem">Height</button><button data-mode="normal" class="menuitem">Normal</button>
+          </div>
+        </details>
+        <button id="dragHint" class="icon help" type="button" aria-label="Mouse and keyboard shortcuts">?</button>
       </div>
-      <div class="seg" id="previewRepeat" title="Preview repeats">
-        <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
+      <div class="float bl">
+        <div class="seg" id="previewRepeat" title="Preview repeats">
+          <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
+        </div>
+        <label class="check" id="seamsLabel"><input id="seams" type="checkbox"> Tile edges</label>
+        <div id="seam" class="pill" title="Compares colour change across the tile edge with the change just inside it">Seam —</div>
       </div>
-      <div class="seg" id="shape3d" title="Preview model" hidden>
-        <button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="rug">Round rug</button>
+      <div class="float br">
+        <div class="seg" id="shape3d" title="Preview model" hidden>
+          <button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="rug">Round rug</button>
+        </div>
+        <div class="seg" id="backdrop" title="Backdrop behind see-through materials such as lace" hidden>
+          <button data-bg="dark" class="on">Dark</button><button data-bg="light">Light</button>
+        </div>
       </div>
-      <div class="seg" id="backdrop" title="Backdrop behind see-through materials such as lace" hidden>
-        <button data-bg="dark" class="on">Dark</button><button data-bg="light">Light</button>
-      </div>
-      <label class="check" id="seamsLabel"><input id="seams" type="checkbox"> Tile edges</label>
-      <span id="dragHint" class="hint inline">Drag to move · Scroll to resize · Shift-scroll turns · Alt-scroll line weight · Double-click or S: new seed · R: Randomize</span>
-      <div class="spacer"></div>
-      <div id="seam" class="pill" title="Compares colour change across the tile edge with the change just inside it">Seam —</div>
     </div>
-    <div id="canvasWrap" class="canvaswrap"><canvas id="view"></canvas><canvas id="gl" hidden></canvas><canvas id="brushLayer" hidden></canvas><div id="bakeBusy" class="busy" hidden>Baking material…</div></div>
   </section>
 
   <aside class="panel right">
-    <section>
+    <nav class="ptabs" id="panelTabs" role="tablist">
+      <button data-tab="design" role="tab">Design</button><button data-tab="colour" role="tab">Colour</button><button data-tab="material" role="tab">Material</button>
+    </nav>
+    <section data-tab="design">
       <div class="row" id="layoutHead"><h2>Layout</h2></div>
       <div id="layouts" class="layouts"></div>
       <div id="densityRow"></div>
       <p id="layoutHint" class="hint"></p>
       <div id="trimControls" class="trim"></div>
     </section>
-    <section>
+    <section data-tab="design">
       <div class="row"><h2>Layers</h2><button id="addLayer" class="ghost small">Add layer</button></div>
       <div id="layers"></div>
       <div id="layerControls"></div>
     </section>
-    <section>
+    <section data-tab="colour">
       <h2>Colour</h2>
       <div id="swatches" class="swatches"></div>
       <div id="palettes" class="palettes"></div>
@@ -105,7 +133,7 @@
       </div>
       <p id="paletteNote" class="hint" role="status"></p>
     </section>
-    <section>
+    <section data-tab="material">
       <div class="row" id="materialHead"><h2>Material</h2></div>
       <div id="presetTarget" hidden></div>
       <div id="presets" class="presets"></div>
@@ -119,8 +147,12 @@
       <div id="brushControls" class="wear"></div>
       <p id="scaleHint" class="hint"></p>
     </section>
-    <section>
-      <h2>Export</h2>
+  </aside>
+</main>
+
+<dialog id="exportDialog" class="dialog" aria-labelledby="exportTitle">
+  <div class="dhead"><h2 id="exportTitle">Export</h2><button id="exportClose" class="icon big" aria-label="Close">&#x2715;</button></div>
+  <div class="dbody">
       <div class="field"><label for="name">Name</label><input id="name" maxlength="60"></div>
       <div class="field"><label for="shape">Shape</label><select id="shape"><option value="1">Square tile</option><option value="2">Strip 2:1</option><option value="4">Strip 4:1</option><option value="8">Strip 8:1</option></select></div>
       <div class="field"><label for="size">Size</label><select id="size"><option>1024</option><option selected>2048</option><option>4096</option><option value="8192">8192 (strips only)</option></select></div>
@@ -131,9 +163,8 @@
       <p id="exportStatus" class="hint" role="status"></p>
       <details class="more" id="batchBox"><summary>Batch export</summary><div id="batchBody"></div></details>
       <details class="more" id="sheetBox"><summary>Trim sheet</summary><div id="sheetBody"></div></details>
-    </section>
-  </aside>
-</main>
+  </div>
+</dialog>
 
 <main id="review" class="review" hidden>
   <div class="reviewbar">

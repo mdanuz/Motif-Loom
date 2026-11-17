@@ -155,6 +155,7 @@ async function loadMotif(id) {
 }
 
 function pushHistory() {
+  state.future = [];
   state.history.push(JSON.stringify(project));
   if (state.history.length > 80) state.history.shift();
 }
@@ -249,12 +250,16 @@ function previewBake(quick = false) {
 function setMode(m) {
   state.mode = m;
   $("viewMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  const map = $("mapsList").querySelector(`[data-mode="${m}"]`);
+  $("mapsName").textContent = map ? map.textContent : "Maps";
+  $("mapsMenu").querySelector("summary").classList.toggle("on", !!map);
+  $("mapsList").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === map));
   const gl = glMode();
   $("shape3d").hidden = m !== "3d";
   $("backdrop").hidden = !gl;
   $("seamsLabel").hidden = gl;
-  $("dragHint").textContent = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn · Shift-drag moves the light · Scroll to zoom"
-    : "Drag to move · Scroll to resize · Shift-scroll turns · Alt-scroll line weight · Double-click or S: new seed · R: Randomize";
+  $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom"
+    : "Drag to move\nScroll to resize\nShift-scroll turns\nAlt-scroll line weight\nDouble-click or S: new seed\nR: Randomize\n[ and ]: pick a layer\nCtrl+Z / Ctrl+Y: undo, redo";
   schedule();
 }
 
@@ -265,7 +270,8 @@ function paintView() {
   $("view").hidden = !!gl;
   $("gl").hidden = !gl;
   if (!gl) { $("brushLayer").hidden = true; if (state.viewer) state.viewer.view.brush = false; }
-  const side = Math.max(120, Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight) - 32));
+  // Room above and below for the floating view bar and the corner controls.
+  const side = Math.max(120, Math.floor(Math.min(wrap.clientWidth - 32, wrap.clientHeight - 112)));
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const px = Math.round(side * dpr);
   if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
@@ -497,13 +503,50 @@ function renderLayouts() {
   renderTrim();
 }
 
+// What you are making: a tile, a patch, a trim edge or a round rug. One at a time; the picker sits in
+// the top bar and only the chosen one's settings show under Layout.
+const MAKES = { tile: "Tile", patch: "Patch", trim: "Trim edge", rug: "Round rug" };
+function makeKind() {
+  if (project.rug?.on) return "rug";
+  if (project.patch?.on) return "patch";
+  if (project.trim?.on) return "trim";
+  return "tile";
+}
+function setMake(k) {
+  if (k === makeKind()) return;
+  mutate(() => {
+    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: k === "rug" };
+    project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: k === "patch" };
+    project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: k === "trim" };
+    if (k === "rug" && !project.layers.some((l) => l.role)) starterRug();
+  }, true);
+  if (k === "rug") setShape("rug");
+  else if (state.shape === "rug") setShape("cloth");
+}
+function setShape(s) {
+  state.shape = s;
+  state.viewer?.setShape(s);
+  $("shape3d").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.shape === s));
+  paintView();
+}
+function renderMake() {
+  const k = makeKind();
+  $("makeKind").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.make === k));
+}
+function wireMake() {
+  $("makeKind").querySelectorAll("button").forEach((b) => { b.onclick = () => setMake(b.dataset.make); });
+}
+
 function renderTrim() {
   const host = $("trimControls");
   host.replaceChildren();
-  if (renderRug(host)) return;
+  const kind = makeKind();
+  host.hidden = kind === "tile";
+  if (kind === "tile") return;
+  host.append(el("h2", { textContent: MAKES[kind] }));
+  if (kind === "rug") { renderRug(host); return; }
   const pc = { ...PATCH_DEFAULTS, ...project.patch };
-  toggle(host, "Patch or badge (one decal, does not tile)", pc.on, (v) => { project.patch = { ...pc, on: v }; });
-  if (pc.on) {
+  if (kind === "patch") {
     const seg = el("div", { className: "seg" });
     for (const [k, label] of Object.entries(PATCH_SHAPES)) {
       const b = el("button", { className: "iconseg" + (k === pc.shape ? " on" : ""), title: label },
@@ -521,8 +564,6 @@ function renderTrim() {
     return;
   }
   const tr = { ...TRIM_DEFAULTS, ...project.trim };
-  toggle(host, "Trim edge (lace border, tiles sideways)", tr.on, (v) => { project.trim = { ...tr, on: v }; });
-  if (!tr.on) return;
   const seg = el("div", { className: "seg" });
   for (const [k, label] of Object.entries(TRIM_EDGES)) {
     const b = el("button", { className: "iconseg" + (k === tr.edge ? " on" : ""), title: label },
@@ -547,15 +588,6 @@ function renderTrim() {
 // controls; this panel sets the rug itself.
 function renderRug(host) {
   const rg = { ...RUG_DEFAULTS, ...project.rug };
-  toggle(host, "Round rug (centre, field and rings; does not tile)", rg.on, (v) => {
-    project.rug = { ...rg, on: v };
-    if (v) {
-      if (project.patch) project.patch.on = false;
-      if (project.trim) project.trim.on = false;
-      if (!project.layers.some((l) => l.role)) starterRug();
-      if (state.viewer && state.mode === "3d") state.viewer.setShape("rug");
-    }
-  });
   if (!rg.on) return false;
   const set = (key) => (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, [key]: v }; };
   const pct = (v) => Math.round(v * 100) + "%";
@@ -1196,6 +1228,7 @@ function markLibrary() {
 }
 
 function renderPanels() {
+  renderMake();
   markLibrary();
   renderLayouts();
   renderLayers();
@@ -1213,6 +1246,25 @@ const KEEP_KEY = "motifloom.keep";
 function keeps() {
   return new Set([...document.querySelectorAll("#keep input:checked")].map((i) => i.value));
 }
+function wireMenus() {
+  document.addEventListener("click", (e) => {
+    for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(e.target)) d.open = false;
+  });
+}
+
+const TAB_KEY = "motifloom.panelTab";
+function wirePanelTabs() {
+  let cur = "design";
+  try { cur = localStorage.getItem(TAB_KEY) || "design"; } catch { /* preference only */ }
+  const show = (t) => {
+    document.querySelectorAll("#panelTabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    document.querySelectorAll(".right > section[data-tab]").forEach((sec) => { sec.hidden = sec.dataset.tab !== t; });
+    try { localStorage.setItem(TAB_KEY, t); } catch { /* preference only */ }
+  };
+  document.querySelectorAll("#panelTabs button").forEach((b) => { b.onclick = () => { show(b.dataset.tab); document.querySelector(".right").scrollTop = 0; }; });
+  show(["design", "colour", "material"].includes(cur) ? cur : "design");
+}
+
 function wireKeep() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEEP_KEY)); } catch { /* private window */ }
@@ -1546,7 +1598,10 @@ function wireStyles() {
   try { state.style = localStorage.getItem(STYLE_KEY) || "any"; } catch { state.style = "any"; }
   if (!STYLES[state.style]) state.style = "any";
   const host = $("styles");
-  const paint = () => host.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.style === state.style));
+  const paint = () => {
+    host.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.style === state.style));
+    $("styleName").textContent = STYLES[state.style].label;
+  };
   host.replaceChildren(...Object.entries(STYLES).map(([k, s]) => {
     const b = el("button", { className: "chip", textContent: s.label, type: "button" });
     b.dataset.style = k;
@@ -1554,6 +1609,7 @@ function wireStyles() {
       state.style = k;
       try { localStorage.setItem(STYLE_KEY, k); } catch { /* private window */ }
       paint();
+      $("styleMenu").open = false;
       randomize();
     };
     return b;
@@ -1971,6 +2027,7 @@ const VIEW_CLASS = { studio: "studio", review: "review" };
 function setView(v) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === v));
   $("studio").hidden = v !== "studio";
+  $("makeKind").hidden = v !== "studio";
   $("review").hidden = v !== "review";
   if (v === "review") renderReview();
   else { renderLibrary(); requestAnimationFrame(paintView); }
@@ -2021,11 +2078,19 @@ async function boot() {
   if (!state.viewer) $("viewMode").querySelectorAll("[data-mode=lit],[data-mode='3d']").forEach((b) => { b.disabled = true; b.title = "WebGL is not available in this browser"; });
   segmented("viewMode", "mode", (m) => setMode(m));
   segmented("previewRepeat", "r", (r) => { state.repeat = +r; paintView(); });
-  segmented("shape3d", "shape", (s) => { state.viewer.setShape(s); paintView(); });
+  segmented("shape3d", "shape", (s) => setShape(s));
   segmented("backdrop", "bg", (b) => { state.viewer.view.backdrop = b; paintView(); });
   $("search").oninput = (e) => { state.filter.q = e.target.value; renderLibrary(); };
   $("seams").onchange = (e) => { state.showSeams = e.target.checked; paintView(); };
   $("undo").onclick = undo;
+  $("redo").onclick = redo;
+  wireMenus();
+  wirePanelTabs();
+  wireMake();
+  $("exportOpen").onclick = () => $("exportDialog").showModal();
+  $("exportClose").onclick = () => $("exportDialog").close();
+  $("exportDialog").onclick = (e) => { if (e.target === $("exportDialog")) $("exportDialog").close(); };
+  for (const b of $("mapsList").querySelectorAll("button")) b.onclick = () => { $("mapsMenu").open = false; setMode(b.dataset.mode); };
   $("randomize").onclick = randomize;
   wireKeep();
   wireStyles();
@@ -2069,7 +2134,11 @@ async function boot() {
   $("rPrev").onclick = () => { state.rPage--; renderReview(); $("review").scrollTop = 0; };
   $("rNext").onclick = () => { state.rPage++; renderReview(); $("review").scrollTop = 0; };
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.target.matches?.("input[type=text],input[type=search],input:not([type]),textarea")) {
+      const k = e.key.toLowerCase();
+      if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); return; }
+      if (k === "z") { e.preventDefault(); undo(); return; }
+    }
     if ($("review").hidden || e.target.matches("input,select")) return;
     const card = document.querySelector(".rcard:hover");
     if (!card) return;
@@ -2094,7 +2163,19 @@ async function boot() {
 function undo() {
   const prev = state.history.pop();
   if (!prev) return;
-  project = JSON.parse(prev);
+  (state.future ||= []).push(JSON.stringify(project));
+  restore(prev);
+}
+
+function redo() {
+  const next = state.future?.pop();
+  if (!next) return;
+  state.history.push(JSON.stringify(project));
+  restore(next);
+}
+
+function restore(json) {
+  project = JSON.parse(json);
   state.activeLayer = Math.min(state.activeLayer, project.layers.length - 1);
   Promise.all(project.layers.map((l) => loadMotif(l.id))).then(() => { renderPanels(); schedule(); persist(); });
 }

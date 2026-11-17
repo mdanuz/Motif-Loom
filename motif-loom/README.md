@@ -14,6 +14,18 @@ To rebuild the exe after changing `serve.py`, `import_art.py` or `vectrace.py` (
 rebuild): `..\.build\venv\Scripts\python.exe tools\build_exe.py`. **Start Motif Loom.bat** is a fallback
 that runs the exe, or plain Python if the exe is missing.
 
+## The Studio at a glance
+
+- **Top bar.** What you are making: **Tile**, **Patch**, **Trim** or **Round rug** (one at a time;
+  only the chosen one's settings show under Layout). Then Undo and Redo (Ctrl+Z, Ctrl+Y),
+  **Randomize** with its style menu beside it, **Keep**, and **Export**, which opens the export
+  dialog (size, normal format, batch export and trim sheets).
+- **Library** on the left.
+- **Canvas.** The bar above it switches **Flat**, **Lit** and **3D**; **Maps** shows the ID mask,
+  height and normal maps one at a time; **?** lists the mouse and key shortcuts. Repeats, tile
+  edges and the seam check sit bottom left; in 3D the model and backdrop sit bottom right.
+- **Right panel**, in three tabs: **Design** (layout and layers), **Colour** and **Material**.
+
 Or from a terminal in `motif-loom`:
 
 ```bash
@@ -80,8 +92,8 @@ environment variables:
 ## Round rugs
 
 Most round rugs are designed in the round: a medallion in the centre, an open field round it,
-and borders in rings (a wide main border between narrow guard stripes). **Round rug** (Layout
-panel) makes one. Like a patch it is a single decal, transparent outside the circle, so it does
+and borders in rings (a wide main border between narrow guard stripes). **Round rug** (top bar)
+makes one. Like a patch it is a single decal, transparent outside the circle, so it does
 not tile and the seam check is skipped. Switching it on keeps your layers as the field and adds
 a flower medallion and three rings to start from.
 
@@ -107,7 +119,7 @@ flat. Exports add an Opacity map, as for patches.
 ## Lace trims
 
 Pick a lace preset in Material: **Net lace** (Chantilly or Leavers style), **Guipure lace** or
-**Crochet lace**. The first time, this also switches on **Trim edge** in the Layout panel.
+**Crochet lace**. The first time, this also switches the top bar to **Trim**.
 
 - **Trim edge** cuts the tile into a border strip that tiles sideways. It has a heading band along the
   top with ladder holes and a cord, and a Scallops, Points, Fans or Straight edge along the bottom.
@@ -236,7 +248,7 @@ and shows the library version instead.
 **On the tile.** Drag moves the active layer. Scroll resizes it (repeats, for tiles and borders),
 Shift-scroll turns a motif, and Alt-scroll changes the line weight. Keys, when not typing: **R**
 Randomize, **S** new seed, arrows nudge the layer (Shift: further), **+** and **−** resize it,
-**[** and **]** pick the layer below or above, Ctrl+Z undoes.
+**[** and **]** pick the layer below or above, Ctrl+Z undoes and Ctrl+Y redoes.
 
 **Gradients.** Any layer can run its colours into second colours (Layer panel > Gradient):
 - **Type:** Linear or Radial.
@@ -248,7 +260,7 @@ The gradient is set inside each motif, so every repeat carries it and the tile s
 tiles it runs out and back, across or down, so neighbouring cells match at their edges. Gradients
 show in colour and in the albedo, but not in masks or relief.
 
-**Styles.** The chips above the tile pick a style; clicking one makes a pattern in that style at
+**Styles.** The menu beside Randomize picks a style; clicking one makes a pattern in that style at
 once, and Randomize keeps using it (remembered per browser):
 
 | Style | What it makes |
@@ -365,10 +377,10 @@ With two colour sets the rebuild is as close as with one (median 1 of 255 at 512
 
 ## Patches, batch export and trim sheets
 
-- **Patch or badge** (Layout panel) makes one decal with a merrowed border and a stitch line: Circle,
+- **Patch** (top bar) makes one decal with a merrowed border and a stitch line: Circle,
   Oval, Shield, Square, Diamond or Hexagon. It does not tile and exports with Opacity.
-- **Batch export** (Export panel) writes every ticked material in every ticked colourway, one folder each.
-- **Trim sheet** (Export panel) stacks up to 8 trims in one square texture. Add each trim with
+- **Batch export** (Export dialog) writes every ticked material in every ticked colourway, one folder each.
+- **Trim sheet** (Export dialog) stacks up to 8 trims in one square texture. Add each trim with
   "Add current as a row". The sheet's JSON lists each row's UV range.
 
 ## Game engines and DCC tools
