@@ -283,7 +283,11 @@ sheen. Stitch size scales every stitch together. Tile size only sets the real-wo
 
 The **Lit** and **3D** views show the material under a movable light. In 3D, drag to turn the
 model, Shift-drag to move the light and scroll to zoom. Silk and metal thread use an
-across-the-thread highlight, so they shine differently from paint.
+across-the-thread highlight, so they shine differently from paint. The models are a draped
+**Cloth**, a **Sphere**, a folded **Blanket** (two folds stacked, the print running on round
+each fold and over the rounded ends) and a **Round rug** (seen from above, with a rounded edge).
+On the blanket and rug the print is laid at its true size, so a tile covers as much as on the
+cloth and nothing is stretched; picking a model also moves the camera to suit it.
 
 Stitch counts are whole repeats per tile and every blur wraps, so material maps tile exactly and
 look the same at 1024 and 4096. A 1K preview bake takes 0.2 to 0.8 s. While a slider moves, the

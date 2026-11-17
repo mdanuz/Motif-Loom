@@ -1,4 +1,5 @@
-// Lit material preview: a flat tiled view and a 3D view on cloth, a sphere or a column.
+// Lit material preview: a flat tiled view and a 3D view on cloth, a sphere, a folded blanket
+// or a round rug.
 // Shading is GGX for the surface plus a Kajiya-Kay highlight across each thread, which is
 // what makes silk and metal thread read differently from paint.
 
@@ -91,6 +92,10 @@ void main() {
 // ---- Meshes ----------------------------------------------------------------------
 
 const TAU = Math.PI * 2;
+// Texture coordinates for the multi-part shapes are lengths on the model divided by this, so
+// one tile covers as much of them as it does of the cloth, and nothing is stretched.
+const TILE = 2.2;
+const DEFAULT_CAM = { pitch: 0.25, dist: 4.2 };
 const SHAPES = {
   plane: { seg: 1, aspect: [1, 1], f: (u, v) => [(u - 0.5) * 2, (0.5 - v) * 2, 0] },
   cloth: {
@@ -110,32 +115,129 @@ const SHAPES = {
       return [Math.sin(p) * Math.cos(t), Math.cos(p), Math.sin(p) * Math.sin(t)];
     },
   },
-  column: {
-    seg: 160, aspect: [2, 1],
-    f: (u, v) => {
-      const t = -u * TAU, r = 0.62 + 0.04 * Math.cos(v * TAU);
-      return [r * Math.cos(t), (0.5 - v) * 2.1, r * Math.sin(t)];
-    },
+  blanket: {
+    // A folded blanket, two folds stacked: like a product shot of bedding.
+    cam: { pitch: 0.42, dist: 4.3 },
+    parts: [...slab(2.06, 1.42, 0.38, -0.2, 0.02, 0.05), ...slab(2.0, 1.36, 0.38, 0.2, 0, 0.08)],
+  },
+  rug: {
+    // A round rug, seen from above at an angle.
+    cam: { pitch: 0.85, dist: 4.4 },
+    parts: roundRug(1.3, 0.06, 0.03),
   },
 };
 
+// A loop round a stadium (a box with fully rounded front and back) in the z-y plane, by arc
+// length: [z, y, outward nz, outward ny]. Starts at the back of the top and runs forward.
+function stadium(D, r) {
+  const L = D - 2 * r, P = 2 * L + TAU * r;
+  return {
+    P,
+    at(s) {
+      s = ((s % P) + P) % P;
+      if (s < L) return [-L / 2 + s, r, 0, 1];
+      s -= L;
+      if (s < Math.PI * r) { const a = s / r; return [L / 2 + r * Math.sin(a), r * Math.cos(a), Math.sin(a), Math.cos(a)]; }
+      s -= Math.PI * r;
+      if (s < L) return [L / 2 - s, -r, 0, -1];
+      const a = (s - L) / r;
+      return [-L / 2 - r * Math.sin(a), -r * Math.cos(a), -Math.sin(a), -Math.cos(a)];
+    },
+  };
+}
+
+// One fold of a blanket: cloth wrapped round a soft slab (width W, depth D, thickness H) whose
+// ends are rounded too. The print runs on round the fold and over the ends without a break.
+function slab(W, D, H, yc, zc, puff) {
+  const r = H / 2, Wb = W - 2 * r, st = stadium(D, r);
+  const soft = (x) => 1 + puff * (1 - Math.min(1, (x / (W / 2)) ** 2));
+  const c = [0, yc, zc];
+  const body = {
+    seg: [100, 180], c,
+    f: (u, v) => { const x = (u - 0.5) * Wb, [z, y] = st.at(v * st.P); return [x, yc + y * soft(x), zc + z]; },
+    uv: (u, v) => [((u - 0.5) * Wb) / TILE, (v * st.P) / TILE],
+  };
+  const cap = (sg) => ({
+    seg: [12, 180], c,
+    f: (u, v) => {
+      const a = u * Math.PI / 2, d = r * (1 - Math.cos(a)), [z, y, nz, ny] = st.at(v * st.P);
+      const x = sg * (Wb / 2 + r * Math.sin(a));
+      return [x, yc + (y - ny * d) * soft(x), zc + z - nz * d];
+    },
+    uv: (u, v) => [(sg * (Wb / 2 + r * u * Math.PI / 2)) / TILE, (v * st.P) / TILE],
+  });
+  return [body, cap(1), cap(-1)];
+}
+
+// A round rug: flat top with a rounded edge (printed straight down from above), a rim and an
+// underside.
+function roundRug(R, t, b) {
+  const k = (R - b) / (R - b + (Math.PI * b) / 2), c = [0, 0, 0];
+  const planar = (p) => [p[0] / TILE, p[2] / TILE];
+  const top = {
+    seg: [80, 260], c,
+    f: (u, v) => {
+      const uu = 0.003 + 0.997 * u, th = -v * TAU;
+      let rho, y;
+      if (uu < k) { rho = (uu / k) * (R - b); y = t / 2; } else {
+        const a = ((uu - k) / (1 - k)) * Math.PI / 2;
+        rho = R - b + b * Math.sin(a); y = t / 2 - b * (1 - Math.cos(a));
+      }
+      return [rho * Math.cos(th), y, rho * Math.sin(th)];
+    },
+  };
+  top.uv = (u, v) => planar(top.f(u, v));
+  const rim = {
+    seg: [260, 2], c,
+    f: (u, v) => { const th = -u * TAU, y = t / 2 - b - v * (t - b); return [R * Math.cos(th), y, R * Math.sin(th)]; },
+    uv: (u, v) => [(u * TAU * R) / TILE, (b + v * (t - b)) / TILE],
+  };
+  const bottom = {
+    seg: [12, 200], c,
+    f: (u, v) => { const rho = (0.003 + 0.997 * u) * R, th = v * TAU; return [rho * Math.cos(th), -t / 2, rho * Math.sin(th)]; },
+  };
+  bottom.uv = (u, v) => planar(bottom.f(u, v));
+  return [top, rim, bottom];
+}
+
 function buildMesh(kind) {
-  const S = SHAPES[kind], n = S.seg, e = 1e-4;
+  const S = SHAPES[kind], e = 1e-4;
+  const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
   const P = [], Nn = [], Tn = [], Bn = [], UV = [], I = [];
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const nrm = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
+  const nrm = (a) => { const l = Math.hypot(...a); return l > 1e-12 ? a.map((x) => x / l) : null; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-    const u = i / n, v = j / n, p = S.f(u, v);
-    const du = nrm(sub(S.f(u + e, v), S.f(u - e, v)));
-    const dv = nrm(sub(S.f(u, v + e), S.f(u, v - e)));
-    P.push(...p); Tn.push(...du); Bn.push(...dv); Nn.push(...nrm(cross(dv, du))); UV.push(u, v);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const part of parts) {
+    const [nu, nv] = part.seg, f = part.f, uvf = part.uv, base = P.length / 3;
+    // Closed shapes give a centre; each part's normals (and winding) then face away from it.
+    let flip = false;
+    if (part.c) {
+      const p = f(0.5, 0.5), n0 = cross(sub(f(0.5, 0.5 + e), f(0.5, 0.5 - e)), sub(f(0.5 + e, 0.5), f(0.5 - e, 0.5)));
+      flip = dot(n0, sub(p, part.c)) < 0;
+    }
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const u = i / nu, v = j / nv, p = f(u, v);
+      const pu = sub(f(u + e, v), f(u - e, v)), pv = sub(f(u, v + e), f(u, v - e));
+      const t0 = uvf(u, v), tu = uvf(u + e, v), tu0 = uvf(u - e, v), tv = uvf(u, v + e), tv0 = uvf(u, v - e);
+      const a = tu[0] - tu0[0], bb = tu[1] - tu0[1], c = tv[0] - tv0[0], d = tv[1] - tv0[1], det = a * d - bb * c;
+      // Tangent and bitangent follow the texture's own axes, so relief and thread direction
+      // line up with the print on every part.
+      let T = pu, B = pv;
+      if (Math.abs(det) > 1e-14) {
+        T = [0, 1, 2].map((q) => (pu[q] * d - pv[q] * bb) / det);
+        B = [0, 1, 2].map((q) => (pv[q] * a - pu[q] * c) / det);
+      }
+      let N = nrm(cross(pv, pu)) || nrm(part.c ? sub(p, part.c) : [0, 1, 0]) || [0, 1, 0];
+      if (flip) N = N.map((x) => -x);
+      P.push(...p); Tn.push(...(nrm(T) || [1, 0, 0])); Bn.push(...(nrm(B) || [0, 1, 0])); Nn.push(...N); UV.push(t0[0], t0[1]);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = base + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
+      if (flip) I.push(a, b, c, b, d, c); else I.push(a, c, b, b, c, d);
+    }
   }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
-    I.push(a, c, b, b, c, d);
-  }
-  return { P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: S.aspect };
+  return { P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1] };
 }
 
 // ---- Matrices (column-major) -----------------------------------------------------
@@ -293,5 +395,12 @@ export function createViewer(canvas) {
     render();
   }, { passive: false });
 
-  return { view, setMaps, render, gl };
+  // Changing shape also moves the camera to suit it (a rug is best seen from above).
+  function setShape(s) {
+    if (!SHAPES[s]) s = "cloth";
+    view.shape = s;
+    Object.assign(view, SHAPES[s].cam || DEFAULT_CAM);
+  }
+
+  return { view, setMaps, render, setShape, gl };
 }

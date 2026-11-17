@@ -1906,7 +1906,7 @@ async function boot() {
   if (!state.viewer) $("viewMode").querySelectorAll("[data-mode=lit],[data-mode='3d']").forEach((b) => { b.disabled = true; b.title = "WebGL is not available in this browser"; });
   segmented("viewMode", "mode", (m) => setMode(m));
   segmented("previewRepeat", "r", (r) => { state.repeat = +r; paintView(); });
-  segmented("shape3d", "shape", (s) => { state.viewer.view.shape = s; paintView(); });
+  segmented("shape3d", "shape", (s) => { state.viewer.setShape(s); paintView(); });
   segmented("backdrop", "bg", (b) => { state.viewer.view.backdrop = b; paintView(); });
   $("search").oninput = (e) => { state.filter.q = e.target.value; renderLibrary(); };
   $("seams").onchange = (e) => { state.showSeams = e.target.checked; paintView(); };
