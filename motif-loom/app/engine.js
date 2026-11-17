@@ -643,22 +643,35 @@ function drawBorder(ctx, layer, motif, info, W, Ht, pal, rug) {
   ctx.putImageData(img, x0, y0);
 }
 
+// The edge round a backed medallion or corner piece: a firm line with a fine one just inside,
+// in ink (or ground, when the backing is ink). shape(r) traces the outline at radius r.
+const MEDAL_FILL = 0.86;
+function medalEdge(ctx, pal, back, rad, shape) {
+  const col = back === "ink" ? pal.ground : pal.ink, w = Math.max(1.2, rad * 0.035);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = w; shape(rad - w / 2); ctx.stroke();
+  ctx.lineWidth = w * 0.4; shape(rad - w * 2.1); ctx.stroke();
+}
+
 // The medallion: one copy of the motif in the middle (a tile pattern is cut to a disc). On a
 // rectangular rug it can stretch along the length into an oval.
 function drawCentre(ctx, layer, motif, info, W, Ht, pal, rug) {
   const c = { ...CENTRE_DEFAULTS, ...layer.centre }, G = rugGeom(W, Ht, rug);
   const { cx, cy } = G, rad = c.size * G.rs, st = G.rect ? Math.max(1, c.stretch || 1) : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const shape = () => { ctx.beginPath(); ctx.ellipse(cx, cy, rad * st, rad, 0, 0, Math.PI * 2); };
-  if (c.back !== "none") { ctx.fillStyle = colourOf(pal, c.back); shape(); ctx.fill(); }
-  const k = (2 * rad) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
+  const shape = (r = rad) => { ctx.beginPath(); ctx.ellipse(cx, cy, r + rad * (st - 1), r, 0, 0, Math.PI * 2); };
+  const backed = c.back !== "none";
+  if (backed) { ctx.fillStyle = colourOf(pal, c.back); shape(); ctx.fill(); }
+  const fit = backed ? MEDAL_FILL : 1;
+  const k = (2 * rad * fit) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
   const a = ((layer.rot || 0) * Math.PI) / 180, f = layer.flip ? -1 : 1;
   const m = [k * Math.cos(a) * f * st, -k * Math.sin(a), k * Math.sin(a) * f * st, k * Math.cos(a), cx, cy];
-  if (motif.kind === "stamp") { drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]); return; }
   ctx.save();
-  shape(); ctx.clip();
+  if (motif.kind !== "stamp" || backed) { shape(backed ? rad * 0.93 : rad); ctx.clip(); }
   drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]);
   ctx.restore();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (backed) medalEdge(ctx, pal, c.back, rad, shape);
 }
 
 // Quarter-medallions: the motif centred on each corner of the field (inside the innermost
@@ -669,8 +682,8 @@ function drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project) {
   const inner = rings.length ? Math.min(...rings.map((l) => { const g = { ...RING_DEFAULTS, ...l.ring }; return Math.min(g.inner, g.outer); })) : 1;
   const inset = (1 - inner) * G.rs, fx = G.bx - inset, fy = G.by - inset;
   if (fx <= 0 || fy <= 0) return;
-  const rad = c.size * G.rs;
-  const k = (2 * rad) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
+  const rad = c.size * G.rs, backed = c.back !== "none";
+  const k = (2 * rad * (backed ? MEDAL_FILL : 1)) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
   const a = ((layer.rot || 0) * Math.PI) / 180, f = layer.flip ? -1 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.save();
@@ -682,11 +695,13 @@ function drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project) {
     // Mirror left to right and top to bottom, so each corner is a reflection of the first.
     const mx = -sx * f, my = -sy;
     const m = [k * Math.cos(a) * mx, -k * Math.sin(a) * my, k * Math.sin(a) * mx, k * Math.cos(a) * my, px, py];
-    if (motif.kind === "stamp") { drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]); continue; }
+    const ring = (r) => { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); };
     ctx.save();
-    ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.clip();
+    if (motif.kind !== "stamp" || backed) { ring(backed ? rad * 0.93 : rad); ctx.clip(); }
     drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]);
     ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (backed) medalEdge(ctx, pal, c.back, rad, ring);
   }
   ctx.restore();
 }
