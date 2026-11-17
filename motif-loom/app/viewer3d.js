@@ -5,12 +5,12 @@
 
 const VS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV;
-uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep;
+uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep; uniform vec2 uOff;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
 void main() {
   vec4 w = uModel * vec4(aP, 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
-  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep;
+  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff;
   gl_Position = uProj * uView * w;
 }`;
 
@@ -125,6 +125,12 @@ const SHAPES = {
     cam: { pitch: 0.85, dist: 4.4 },
     parts: roundRug(1.3, 0.06, 0.03),
   },
+  // The same rug for a round-rug design: the whole texture once across the disc, centred
+  // (offset by half a tile in the shader), so the rug's own edge and fringe show.
+  rugDecal: {
+    cam: { pitch: 0.85, dist: 4.4 },
+    parts: roundRug(1.3, 0.06, 0.03, true),
+  },
 };
 
 // A loop round a stadium (a box with fully rounded front and back) in the z-y plane, by arc
@@ -171,9 +177,9 @@ function slab(W, D, H, yc, zc, puff) {
 
 // A round rug: flat top with a rounded edge (printed straight down from above), a rim and an
 // underside.
-function roundRug(R, t, b) {
+function roundRug(R, t, b, decal = false) {
   const k = (R - b) / (R - b + (Math.PI * b) / 2), c = [0, 0, 0];
-  const planar = (p) => [p[0] / TILE, p[2] / TILE];
+  const planar = decal ? (p) => [p[0] / (2 * R), p[2] / (2 * R)] : (p) => [p[0] / TILE, p[2] / TILE];
   const top = {
     seg: [80, 260], c,
     f: (u, v) => {
@@ -190,7 +196,8 @@ function roundRug(R, t, b) {
   const rim = {
     seg: [260, 2], c,
     f: (u, v) => { const th = -u * TAU, y = t / 2 - b - v * (t - b); return [R * Math.cos(th), y, R * Math.sin(th)]; },
-    uv: (u, v) => [(u * TAU * R) / TILE, (b + v * (t - b)) / TILE],
+    // On a decal the rim takes the colour just inside the rug's edge (its binding).
+    uv: decal ? (u) => [Math.cos(-u * TAU) * 0.497, Math.sin(-u * TAU) * 0.497] : (u, v) => [(u * TAU * R) / TILE, (b + v * (t - b)) / TILE],
   };
   const bottom = {
     seg: [12, 200], c,
@@ -328,7 +335,8 @@ export function createViewer(canvas) {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const flat = view.mode === "lit";
-    const m = mesh(flat ? "plane" : view.shape);
+    const decal = !flat && view.decal && view.shape === "rug";
+    const m = mesh(flat ? "plane" : decal ? "rugDecal" : view.shape);
     const asp = w / h;
     let proj, vw, model, cam;
     if (flat) {
@@ -346,7 +354,10 @@ export function createViewer(canvas) {
     gl.uniformMatrix4fv(U("uProj"), false, proj);
     gl.uniformMatrix4fv(U("uView"), false, vw);
     gl.uniformMatrix4fv(U("uModel"), false, model);
-    gl.uniform2f(U("uRep"), view.repeat * m.aspect[0], view.repeat * m.aspect[1]);
+    // A decal rug maps the rug's circle (rugSize of the texture) onto the disc, centred.
+    const rep = decal ? (view.rugSize || 1) : view.repeat;
+    gl.uniform2f(U("uRep"), rep * m.aspect[0], rep * m.aspect[1]);
+    gl.uniform2f(U("uOff"), decal ? 0.5 : 0, decal ? 0.5 : 0);
     gl.uniform3fv(U("uL"), lightDir());
     gl.uniform3fv(U("uCam"), cam);
     gl.uniform1f(U("uOrtho"), flat ? 1 : 0);

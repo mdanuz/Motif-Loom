@@ -77,6 +77,33 @@ environment variables:
 | `T_<name>_Normal.png` | Tangent-space normal, DirectX or OpenGL |
 | `<name>_project.json` | The settings that made the tile |
 
+## Round rugs
+
+Most round rugs are designed in the round: a medallion in the centre, an open field round it,
+and borders in rings (a wide main border between narrow guard stripes). **Round rug** (Layout
+panel) makes one. Like a patch it is a single decal, transparent outside the circle, so it does
+not tile and the seam check is skipped. Switching it on keeps your layers as the field and adds
+a flower medallion and three rings to start from.
+
+Each layer then has a role (Layer panel > **On the rug**):
+- **Field**: drawn as usual, a pattern running straight across (as on a rug cut from broadloom).
+- **Centre**: one copy of the motif in the middle; **Size**, **Rotate**, and **Behind it** for a
+  disc of colour under it. A tile pattern is cut to a disc.
+- **Ring**: the motif bent round between **Inner edge** and **Outer edge** (shares of the rug's
+  radius), repeating a whole number of times round (**Repeats round**, Auto fits the motif's
+  shape), so the ring always closes. **Behind it** fills the ring first. A ring from the middle
+  (inner edge 0) bends a tile pattern into a radiating field. **Add a ring** adds one inside the
+  innermost.
+
+**Edge**: **Binding** (a band of colour), **Serging** (yarn wrapped round and round the edge) or
+**Fringe** (warp ends lying out from the binding), with width, colour and fringe length.
+**Braided** instead coils one three-strand braid out from the middle, as in a braided rag rug,
+in bands of colour from Ground, Fill A and Fill B with Ink in the creases; **Coils**, **Coils per
+colour** and **Colour order** set it.
+
+In 3D, the **Round rug** model shows the whole design once across the rug, with the fringe lying
+flat. Exports add an Opacity map, as for patches.
+
 ## Lace trims
 
 Pick a lace preset in Material: **Net lace** (Chantilly or Leavers style), **Guipure lace** or

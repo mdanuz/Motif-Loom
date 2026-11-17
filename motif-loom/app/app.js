@@ -1,4 +1,4 @@
-import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS } from "./engine.js";
+import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
@@ -58,6 +58,8 @@ const state = {
   genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
+// Patches and round rugs are single decals: they do not tile, so seam checks do not apply.
+const isDecal = () => !!(project?.patch?.on || project?.rug?.on);
 let project = null;
 
 function name(c) { return state.review[c.id]?.name || `${c.family} ${c.id.slice(1)}`; }
@@ -268,7 +270,7 @@ function paintView() {
   const px = Math.round(side * dpr);
   if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
   if (gl) {
-    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat });
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat, decal: !!project.rug?.on, rugSize: { ...RUG_DEFAULTS, ...project.rug }.size });
     state.viewer.render();
     drawBrush();
     return;
@@ -276,7 +278,7 @@ function paintView() {
   if (!state.tile) return;
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, px, px); // trims are transparent outside the strip
-  const r = state.repeat, t = px / r;
+  const r = isDecal() ? 1 : state.repeat, t = px / r;
   ctx.imageSmoothingQuality = "high";
   for (let j = 0; j < r; j++) for (let i = 0; i < r; i++) {
     const x0 = Math.round(i * t), y0 = Math.round(j * t);
@@ -298,7 +300,7 @@ function paintView() {
 
 function updateSeam() {
   const pill = $("seam");
-  if (project.patch?.on) { pill.textContent = "Patch"; pill.className = "pill"; pill.title = "A patch is a single decal and does not tile."; return; }
+  if (isDecal()) { pill.textContent = project.rug?.on ? "Round rug" : "Patch"; pill.className = "pill"; pill.title = "A single decal: it does not tile."; return; }
   const s = seamReport(project, state.motifs, 512); // exports re-check at full size
   pill.textContent = s.ok ? "Seamless" : "Seam visible";
   pill.className = "pill " + (s.ok ? "ok" : "fail");
@@ -498,6 +500,7 @@ function renderLayouts() {
 function renderTrim() {
   const host = $("trimControls");
   host.replaceChildren();
+  if (renderRug(host)) return;
   const pc = { ...PATCH_DEFAULTS, ...project.patch };
   toggle(host, "Patch or badge (one decal, does not tile)", pc.on, (v) => { project.patch = { ...pc, on: v }; });
   if (pc.on) {
@@ -538,6 +541,115 @@ function renderTrim() {
   toggle(t, "Heading band", tr.heading, (v) => { project.trim = { ...tr, heading: v }; });
   toggle(t, "Picots", tr.picots, (v) => { project.trim = { ...tr, picots: v }; });
   host.append(t);
+}
+
+// Round rug: a decal designed in the round. Layers take roles (Field, Centre, Ring) in the layer
+// controls; this panel sets the rug itself.
+function renderRug(host) {
+  const rg = { ...RUG_DEFAULTS, ...project.rug };
+  toggle(host, "Round rug (centre, field and rings; does not tile)", rg.on, (v) => {
+    project.rug = { ...rg, on: v };
+    if (v) {
+      if (project.patch) project.patch.on = false;
+      if (project.trim) project.trim.on = false;
+      if (!project.layers.some((l) => l.role)) starterRug();
+      if (state.viewer && state.mode === "3d") state.viewer.setShape("rug");
+    }
+  });
+  if (!rg.on) return false;
+  const set = (key) => (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, [key]: v }; };
+  const pct = (v) => Math.round(v * 100) + "%";
+  const t0 = el("div", { className: "toggles" });
+  toggle(t0, "Braided (one braid coiled from the middle)", rg.braid, (v) => { project.rug = { ...rg, braid: v }; });
+  host.append(t0);
+  if (rg.braid) {
+    slider(host, "Coils", rg.coils, 4, 40, 1, set("coils"));
+    slider(host, "Coils per colour", rg.band, 1, 8, 1, set("band"));
+    slider(host, "Colour order", rg.seed, 1, 99, 1, set("seed"));
+  }
+  slider(host, "Rug size", rg.size, 0.6, 1, 0.01, set("size"), pct);
+  const seg = el("div", { className: "seg" });
+  for (const [k, label] of Object.entries(RUG_EDGES)) {
+    const b = el("button", { textContent: label, className: k === rg.edge ? "on" : "" });
+    b.onclick = () => mutate(() => { project.rug = { ...rg, edge: k }; }, true);
+    seg.append(b);
+  }
+  host.append(el("div", { className: "field" }, el("label", { textContent: "Edge" }), seg));
+  if (rg.edge !== "none") {
+    slider(host, "Edge width", rg.edgeWidth, 0.05, 1.5, 0.05, set("edgeWidth"), pct);
+    host.append(colourSelect("rugEdgeColour", "Edge colour", rg.edgeColour, (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, edgeColour: v }; }, false));
+  }
+  if (rg.edge === "fringe") slider(host, "Fringe length", rg.fringe, 0.03, 0.25, 0.01, set("fringe"), pct);
+  const add = el("button", { className: "ghost wide", textContent: "Add a ring" });
+  add.onclick = () => mutate(() => {
+    const rings = project.layers.filter((l) => l.role === "ring");
+    const inner = rings.length ? Math.min(...rings.map((l) => ({ ...RING_DEFAULTS, ...l.ring }).inner)) : 0.9;
+    const outer = Math.max(0.1, inner), w = Math.min(0.12, outer);
+    project.layers.push({ id: RUG_BANDS[rings.length % RUG_BANDS.length], ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, outer, inner: Math.max(0, outer - w) } });
+    state.activeLayer = project.layers.length - 1;
+  }, true);
+  host.append(add, el("p", { className: "hint", textContent: rg.braid
+    ? "A braided rug ignores the layers: its colours are Ground, Fill A and Fill B, with Ink in the creases."
+    : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close." }));
+  return true;
+}
+
+// Band motifs for new rings, and a starter rug: the current layers stay as the field, with a
+// medallion in the middle and a main border between two guard stripes.
+const RUG_BANDS = ["p0095_008", "p0087_029", "p0061_022", "p0094_021", "p0051_006"];
+function starterRug() {
+  for (const l of project.layers) { l.role = "field"; if (state.motifs.get(l.id)?.kind === "cell") l.n = Math.max(l.n || 1, 5); }
+  const centre = state.byId.has("gen_flower_medallion") ? "gen_flower_medallion" : "gen_star12";
+  project.layers.push({ id: centre, ...DEFAULTS.stamp, role: "centre", centre: { ...CENTRE_DEFAULTS, size: 0.36, back: "f2" }, set: 0 });
+  project.layers.push({ id: "p0087_029", ...DEFAULTS.band, role: "ring", ring: { inner: 0.93, outer: 1, count: 0, back: "f2" } });
+  project.layers.push({ id: "p0095_008", ...DEFAULTS.band, role: "ring", ring: { inner: 0.76, outer: 0.93, count: 0, back: "ground" } });
+  project.layers.push({ id: "p0087_029", ...DEFAULTS.band, role: "ring", ring: { inner: 0.69, outer: 0.76, count: 0, back: "f2" }, flip: true });
+  for (const l of project.layers) loadMotif(l.id).then(() => schedule());
+}
+
+function colourSelect(id, label, value, onChange, allowNone = true) {
+  const sel = el("select", { id });
+  const opts = [["ground", "Ground"], ["ink", "Ink"], ["f1", "Fill A"], ["f2", "Fill B"]];
+  if (allowNone) opts.unshift(["none", "None (see through)"]);
+  for (const [v, t] of opts) sel.append(el("option", { value: v, textContent: t, selected: value === v }));
+  sel.onchange = () => mutate(() => onChange(sel.value), true);
+  return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), sel);
+}
+
+// Layer controls on a rug: the layer's role, and the centre's or ring's own settings.
+function rugLayerControls(host, l, m) {
+  const seg = el("div", { className: "seg" });
+  const role = l.role === "centre" || l.role === "ring" ? l.role : "field";
+  for (const [k, label] of [["field", "Field"], ["centre", "Centre"], ["ring", "Ring"]]) {
+    const b = el("button", { textContent: label, className: k === role ? "on" : "" });
+    b.onclick = () => mutate(() => {
+      l.role = k;
+      if (k === "ring" && !l.ring) l.ring = { ...RING_DEFAULTS };
+      if (k === "centre" && !l.centre) l.centre = { ...CENTRE_DEFAULTS };
+    }, true);
+    seg.append(b);
+  }
+  host.append(el("div", { className: "field" }, el("label", { textContent: "On the rug" }), seg));
+  const pct = (v) => Math.round(v * 100) + "%";
+  if (role === "centre") {
+    const c = { ...CENTRE_DEFAULTS, ...l.centre };
+    const setC = (key) => (v) => { l.centre = { ...CENTRE_DEFAULTS, ...l.centre, [key]: v }; };
+    slider(host, "Size", c.size, 0.05, 1, 0.01, setC("size"), pct);
+    slider(host, "Rotate", l.rot || 0, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
+    host.append(colourSelect("centreBack", "Behind it", c.back, (v) => { l.centre = { ...CENTRE_DEFAULTS, ...l.centre, back: v }; }));
+    return true;
+  }
+  if (role === "ring") {
+    const g = { ...RING_DEFAULTS, ...l.ring };
+    const setG = (key) => (v) => { l.ring = { ...RING_DEFAULTS, ...l.ring, [key]: v }; };
+    slider(host, "Outer edge", g.outer, 0.02, 1, 0.005, setG("outer"), pct);
+    slider(host, "Inner edge", g.inner, 0, 0.99, 0.005, setG("inner"), pct);
+    slider(host, "Repeats round", g.count, 0, 96, 1, setG("count"), (v) => (v ? String(v) : "Auto"));
+    if (m.kind === "stamp") slider(host, "Motif size", l.scale ?? 0.9, 0.2, 1.4, 0.01, (v) => { l.scale = v; }, pct);
+    host.append(colourSelect("ringBack", "Behind it", g.back, (v) => { l.ring = { ...RING_DEFAULTS, ...l.ring, back: v }; }));
+    return true;
+  }
+  return false;
 }
 
 function updateHint() {
@@ -594,7 +706,10 @@ function renderLayerControls() {
   if (!m) return;
   const pct = (v) => Math.round(v * 100) + "%";
   shapeControls(host, l);
-  if (m.kind === "stamp") {
+  const onRug = project.rug?.on && !project.rug.braid && rugLayerControls(host, l, m);
+  if (onRug) {
+    // Centre and ring placement replace the usual position controls.
+  } else if (m.kind === "stamp") {
     slider(host, "Scale", l.scale, 0.05, 1.6, 0.01, (v) => { l.scale = v; }, pct);
     slider(host, "Rotate", l.rot, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
     slider(host, "Position X", l.x, 0, 1, 0.005, (v) => { l.x = v; }, (v) => v.toFixed(2));
@@ -627,7 +742,7 @@ function renderLayerControls() {
   if (project.layers.length > 1 || l.set)
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   gradientControls(host, l, m);
-  effectControls(host, l);
+  if (!(project.rug?.on && (l.role === "ring" || l.role === "centre"))) effectControls(host, l);
   const t = el("div", { className: "toggles" });
   if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
   toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
@@ -1484,10 +1599,10 @@ async function exportMaterial(folder, size, status, A = 1) {
     const res = await fetch(`/api/export?folder=${folder}&file=T_${folder}_${suffix}.png`, { method: "POST", body: await blobOf(c) });
     if (!res.ok) throw new Error(`The server refused ${suffix}.`);
   }
-  const geo = project.patch?.on ? { ok: true } : seamReport(project, state.motifs, Math.min(size, 2048));
+  const geo = isDecal() ? { ok: true } : seamReport(project, state.motifs, Math.min(size, 2048));
   const problems = [];
   if (!geo.ok) problems.push(`pattern seam check failed (${(geo.bad * 100).toFixed(2)}% of edge pixels differ)`);
-  if (out.seam > 3 && !project.patch?.on) problems.push(`material edges change ${out.seam.toFixed(1)}× faster than the interior`);
+  if (out.seam > 3 && !isDecal()) problems.push(`material edges change ${out.seam.toFixed(1)}× faster than the interior`);
   const meta = { ...project, export: { width: size * A, height: size, shape: A === 1 ? "square" : `strip ${A}:1`, ms: out.ms, materialSeamRatio: +out.seam.toFixed(3), counts: out.counts,
     orm: "R = ambient occlusion, G = roughness, B = metallic", wear: "R = dirt, G = fade, B = fraying and pilling",
     recolour: RECOLOUR, zones: zoneNames(),
@@ -1536,7 +1651,7 @@ async function exportOne(folder, size, A, status) {
       status.textContent = `Rendering ${suffix} at ${size}…`;
       await new Promise((r) => setTimeout(r, 20));
       const c = stripOf(renderTile(size, mode, project, state.motifs, set), A);
-      if (mode === "color" && !project.patch?.on) {
+      if (mode === "color" && !isDecal()) {
         const s = seamReport(project, state.motifs, Math.min(size, 2048));
         if (!s.ok) failure = `Seam check failed: ${(s.bad * 100).toFixed(2)}% of edge pixels differ.`;
       }
@@ -1544,7 +1659,7 @@ async function exportOne(folder, size, A, status) {
       if (!res.ok) throw new Error(`The server refused ${suffix}.`);
     }
     let count = maps.length;
-    if (project.trim?.on || project.patch?.on) {
+    if (project.trim?.on || isDecal()) {
       // Opacity from the strip's alpha, for engines that want it as its own map.
       const m = renderTile(size, "mask", project, state.motifs), d = m.getContext("2d").getImageData(0, 0, size, size);
       for (let i = 0; i < d.data.length; i += 4) { const a = d.data[i + 3]; d.data[i] = d.data[i + 1] = d.data[i + 2] = a; d.data[i + 3] = 255; }
