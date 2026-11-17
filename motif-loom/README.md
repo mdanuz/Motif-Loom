@@ -20,11 +20,18 @@ that runs the exe, or plain Python if the exe is missing.
   only the chosen one's settings show under Layout). Then Undo and Redo (Ctrl+Z, Ctrl+Y),
   **Randomize** with its style menu beside it, **Keep**, and **Export**, which opens the export
   dialog (size, normal format, batch export and trim sheets).
-- **Library** on the left.
+- **Library** on the left, in four tabs: **Patterns** (seamless tiles), **Motifs**, **Borders** and
+  **Mine** (your imports). Each tab is grouped by family in folding sections; long families show 48
+  at a time. Search looks through every tab at once.
 - **Canvas.** The bar above it switches **Flat**, **Lit** and **3D**; **Maps** shows the ID mask,
   height and normal maps one at a time; **?** lists the mouse and key shortcuts. Repeats, tile
   edges and the seam check sit bottom left; in 3D the model and backdrop sit bottom right.
 - **Right panel**, in three tabs: **Design** (layout and layers), **Colour** and **Material**.
+  Layers show what each one is (Pattern, Motif, Border; Field, Centre or Ring on a rug), and a
+  layer's colour set, gradient and finish fold under one heading. Colour shows your recent
+  palettes, with every palette grouped under **All palettes**. Material shows the presets and the
+  stitch for each colour; stitch and tile size, wear and stitch direction fold away, and the thread
+  counts sit in the note's tooltip, shown as text only when stitches are too fine to export.
 
 Or from a terminal in `motif-loom`:
 

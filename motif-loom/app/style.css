@@ -268,3 +268,46 @@ details.menu[open] > summary { border-color: #5a5242; }
 .dbody { padding: 12px 14px 16px; overflow-y: auto; max-height: calc(86vh - 52px); }
 .field .seg { display: flex; flex-wrap: wrap; min-width: 0; }
 .field .seg button { flex: 1 0 auto; padding: 4px 7px; }
+
+/* ---- Stage 2: library groups, layer badges, palette groups, folding sections ---- */
+.studio { grid-template-columns: 296px minmax(0, 1fr) 318px; }
+#kindFilter button { padding: 5px 4px; }
+.lib { display: block; padding-right: 4px; }
+.libgroup { border-bottom: 1px solid var(--line); }
+.libgroup > summary, details.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 2px; color: var(--text); font-weight: 600; font-size: 12.5px; }
+.libgroup > summary::-webkit-details-marker, details.fold > summary::-webkit-details-marker { display: none; }
+.libgroup > summary::before, details.fold > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; flex: none; margin-right: 2px; }
+.libgroup[open] > summary::before, details.fold[open] > summary::before { transform: rotate(45deg); }
+.libgroup > summary .n, details.fold > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.libgroup > summary:hover, details.fold > summary:hover { color: var(--accent); }
+.libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 2px 0 10px; }
+.libgrid .card { padding: 7px; border-radius: 8px; }
+.libmore { margin: 0 0 10px; }
+
+.layer { grid-template-columns: 32px minmax(0, 1fr) auto auto auto; padding: 4px 6px; border-radius: 8px; }
+.layer.off .nm, .layer.off img { opacity: .45; }
+.layer .nm { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.layer .nm .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer .icon { display: inline-flex; padding: 3px; border-radius: 5px; }
+.layer .icon:hover { background: var(--line); }
+.layer .icon:disabled { opacity: .3; cursor: default; }
+.badge { flex: none; font-size: 10px; padding: 1px 6px; border-radius: 99px; background: var(--line); color: var(--muted); }
+.badge.role-centre { background: #5b3f12; color: #f2c46b; }
+.badge.role-ring { background: #1f3f4f; color: #8fcbe6; }
+.badge.role-field { background: #2f3a24; color: #b6d38c; }
+
+.palettes { display: block; margin-top: 10px; }
+.palgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.palgrid .pal { flex-direction: column; align-items: stretch; gap: 4px; padding: 4px; }
+.palgrid .pal i { display: flex; height: 20px; }
+.palgrid .pal b { flex: 1; height: 20px; width: auto; }
+.palgrid .pal span { font-size: 10.5px; text-align: center; }
+p.sub { margin: 10px 0 5px; color: var(--muted); font-size: 11.5px; }
+
+details.fold { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 2px; }
+details.fold[open] { padding-bottom: 4px; }
+#materialGlobal, .wear { border-top: 0; padding-top: 0; margin-top: 0; }
+.hint.warn { color: var(--bad); }
+.canvaswrap .busy { top: 14px; right: 16px; bottom: auto; }
+.slider { grid-template-columns: 76px minmax(0, 1fr) 52px; }
+.slider output { white-space: nowrap; }

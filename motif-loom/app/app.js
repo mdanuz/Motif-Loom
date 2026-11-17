@@ -52,7 +52,7 @@ const DEFAULTS = {
 };
 
 const state = {
-  catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "" },
+  catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "cell" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
   zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
   genSvg: new Map(), genDown: false, variations: null,
@@ -306,6 +306,9 @@ function paintView() {
 
 function updateSeam() {
   const pill = $("seam");
+  // A patch or rug is one decal: repeats and tile edges mean nothing for it.
+  $("previewRepeat").hidden = isDecal();
+  $("seamsLabel").hidden = isDecal() || glMode();
   if (isDecal()) { pill.textContent = project.rug?.on ? "Round rug" : "Patch"; pill.className = "pill"; pill.title = "A single decal: it does not tile."; return; }
   const s = seamReport(project, state.motifs, 512); // exports re-check at full size
   pill.textContent = s.ok ? "Seamless" : "Seam visible";
@@ -315,29 +318,67 @@ function updateSeam() {
 
 // ---- Panels -----------------------------------------------------------------------
 
+// The library in four tabs (Patterns, Motifs, Borders, Mine), each grouped by family in folding
+// sections. A section draws its cards only when opened, and a page at a time, so the 2,700 Petrie
+// motifs stay quick. Typing in search looks through every tab at once.
+const LIB_PAGE = 48;
+const libOpen = new Set();
+function libKindOf(c) { return c.user ? "mine" : c.kind; }
+function libMatch(c, kind, needle) {
+  if (needle) return name(c).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle);
+  return kind === "mine" ? !!c.user : !c.user && c.kind === kind;
+}
+function libCard(c, active) {
+  const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
+  const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
+    el("img", { src: `/data/svg/${c.id}.svg`, alt: name(c), loading: "lazy" }));
+  if (c.user) {
+    const del = el("button", { className: "del", textContent: "✕", title: "Remove from library", ariaLabel: `Remove ${name(c)}` });
+    del.onclick = (e) => { e.stopPropagation(); removeArtwork(c); };
+    b.append(del);
+  }
+  b.dataset.id = c.id;
+  b.onclick = () => setLayerMotif(c.id);
+  b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLayerMotif(c.id); } };
+  return b;
+}
 function renderLibrary() {
   const lib = $("library");
-  const { q, kind } = state.filter;
-  const needle = q.toLowerCase();
-  const items = approved().filter((c) => (!kind || (kind === "mine" ? c.user : kind === "gen" ? c.flags?.includes("generated") : c.kind === kind))
-    && (!needle || name(c).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle)));
+  const { q } = state.filter, kind = state.filter.kind || "cell";
+  const needle = q.trim().toLowerCase();
+  const items = approved().filter((c) => libMatch(c, kind, needle));
   const active = baseId(project.layers[state.activeLayer]?.id || "");
-  lib.replaceChildren(...items.map((c) => {
-    const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
-    const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
-      el("img", { src: `/data/svg/${c.id}.svg`, alt: name(c), loading: "lazy" }));
-    if (c.kind !== "stamp") b.append(el("span", { className: "tag", textContent: c.kind === "cell" ? "tile" : c.kind }));
-    if (c.user) {
-      const del = el("button", { className: "del", textContent: "✕", title: "Remove from library", ariaLabel: `Remove ${name(c)}` });
-      del.onclick = (e) => { e.stopPropagation(); removeArtwork(c); };
-      b.append(del);
-    }
-    b.dataset.id = c.id;
-    b.onclick = () => setLayerMotif(c.id);
-    b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLayerMotif(c.id); } };
-    return b;
+  const activeFam = state.byId.get(active)?.family;
+  const groups = new Map();
+  for (const c of items) {
+    const key = c.user ? "Your artwork" : c.family;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const keys = [...groups.keys()].sort((x, y) => groups.get(y).length - groups.get(x).length);
+  const tag = (k) => kind + ":" + k; // open sections are remembered per tab
+  if (!needle && keys.length && !keys.some((k) => libOpen.has(tag(k)))) libOpen.add(tag(groups.has(activeFam) ? activeFam : keys[0]));
+  lib.replaceChildren(...keys.map((k) => {
+    const list = groups.get(k);
+    const open = !!needle || libOpen.has(tag(k)) || keys.length === 1;
+    const sec = el("details", { className: "libgroup", open });
+    const grid = el("div", { className: "libgrid" });
+    let shown = 0;
+    const more = el("button", { className: "ghost small wide libmore", type: "button" });
+    const page = () => {
+      grid.append(...list.slice(shown, shown + LIB_PAGE).map((c) => libCard(c, active)));
+      shown = Math.min(list.length, shown + LIB_PAGE);
+      more.hidden = shown >= list.length;
+      more.textContent = `Show ${Math.min(LIB_PAGE, list.length - shown)} more of ${list.length - shown}`;
+    };
+    more.onclick = page;
+    sec.append(el("summary", {}, el("span", { textContent: k }), el("span", { className: "n", textContent: list.length })), grid, more);
+    const fill = () => { if (!shown) page(); };
+    if (open) fill();
+    sec.ontoggle = () => { if (needle) { if (sec.open) fill(); return; } if (sec.open) { libOpen.add(tag(k)); fill(); } else libOpen.delete(tag(k)); };
+    return sec;
   }));
-  if (!items.length) lib.append(el("p", { className: "hint", textContent: kind === "mine" ? "Nothing imported yet. Use Import artwork above." : "No approved motifs match." }));
+  if (!items.length) lib.append(el("p", { className: "hint", textContent: kind === "mine" && !needle ? "Nothing imported yet. Use Import artwork above." : "Nothing matches." }));
 }
 
 // ---- Artwork import ---------------------------------------------------------------
@@ -702,17 +743,30 @@ function setLayout(key) {
   }, true);
 }
 
+// Small line icons, drawn in the text colour.
+const svgI = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  up: svgI('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  eye: svgI('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svgI('<path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A16.6 16.6 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+  x: svgI('<path d="M6 6l12 12M18 6L6 18"/>'),
+};
+
 function renderLayers() {
   const host = $("layers");
   host.replaceChildren(...project.layers.map((l, i) => {
     const c = state.byId.get(baseId(l.id));
-    const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") },
+    const m = state.motifs.get(l.id);
+    const kindName = { stamp: "Motif", band: "Border", cell: "Pattern" }[m?.kind || c?.kind] || "";
+    const rugRole = project.rug?.on && !project.rug.braid ? ({ centre: "Centre", ring: "Ring" }[l.role] || "Field") : "";
+    const badge = el("span", { className: "badge" + (rugRole ? " role-" + rugRole.toLowerCase() : ""), textContent: rugRole || kindName });
+    const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") + (l.hidden ? " off" : "") },
       el("img", { src: thumbOf(l.id), alt: "" }),
-      el("span", { className: "nm", textContent: c ? name(c) : l.id }));
-    if (l.set) row.querySelector(".nm").prepend(el("span", { className: "setbadge", textContent: l.set + 1, title: `Colour set ${l.set + 1}` }));
-    const up = el("button", { className: "icon", textContent: "↑", title: "Move up", disabled: i === project.layers.length - 1 });
-    const eye = el("button", { className: "icon", textContent: l.hidden ? "Show" : "Hide" });
-    const del = el("button", { className: "icon", textContent: "✕", title: "Remove layer", disabled: project.layers.length === 1 });
+      el("span", { className: "nm" }, el("span", { className: "t", textContent: c ? name(c) : l.id }), badge));
+    if (l.set) badge.before(el("span", { className: "setbadge", textContent: l.set + 1, title: `Colour set ${l.set + 1}` }));
+    const up = el("button", { className: "icon", innerHTML: ICONS.up, title: "Move up", ariaLabel: "Move up", disabled: i === project.layers.length - 1 });
+    const eye = el("button", { className: "icon", innerHTML: l.hidden ? ICONS.eyeOff : ICONS.eye, title: l.hidden ? "Show" : "Hide", ariaLabel: l.hidden ? "Show" : "Hide" });
+    const del = el("button", { className: "icon", innerHTML: ICONS.x, title: "Remove layer", ariaLabel: "Remove layer", disabled: project.layers.length === 1 });
     row.append(up, eye, del);
     row.onclick = () => { state.activeLayer = i; renderPanels(); };
     up.onclick = (e) => { e.stopPropagation(); mutate(() => {
@@ -730,7 +784,7 @@ function renderLayers() {
 }
 
 function renderLayerControls() {
-  const host = $("layerControls");
+  let host = $("layerControls");
   host.replaceChildren();
   const l = project.layers[state.activeLayer];
   if (!l) return;
@@ -764,6 +818,18 @@ function renderLayerControls() {
     sel.append(el("option", { value: v, textContent: t, selected: l.inkSlot === v })));
   sel.onchange = () => mutate(() => { l.inkSlot = sel.value; });
   host.append(el("div", { className: "field" }, el("label", { htmlFor: slotId, textContent: "Line colour" }), sel));
+  const toggles = el("div", { className: "toggles" });
+  if (m.kind !== "cell") toggle(toggles, "Flip", l.flip, (v) => { l.flip = v; });
+  toggle(toggles, "Swap fills", l.swap, (v) => { l.swap = v; });
+  if (m.clean) toggle(toggles, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
+  host.append(toggles);
+  const extra = [l.set && "colour set", l.grad?.type && "gradient", l.effect && "finish"].filter(Boolean);
+  const moreBox = el("details", { className: "fold", open: !!state.layerMore });
+  moreBox.ontoggle = () => { state.layerMore = moreBox.open; };
+  moreBox.append(el("summary", {}, el("span", { textContent: "Colour set, gradient and finish" }),
+    el("span", { className: "n", textContent: extra.length ? extra.join(", ") : "" })));
+  host.append(moreBox);
+  host = moreBox;
   const sets = el("div", { className: "seg" });
   for (let s = 0; s < MAX_SETS; s++) {
     const b = el("button", { textContent: String(s + 1), className: (l.set || 0) === s ? "on" : "", title: `Colour set ${s + 1}` });
@@ -775,11 +841,6 @@ function renderLayerControls() {
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   gradientControls(host, l, m);
   if (!(project.rug?.on && (l.role === "ring" || l.role === "centre"))) effectControls(host, l);
-  const t = el("div", { className: "toggles" });
-  if (m.kind !== "cell") toggle(t, "Flip", l.flip, (v) => { l.flip = v; });
-  toggle(t, "Swap fills", l.swap, (v) => { l.swap = v; });
-  if (m.clean) toggle(t, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
-  host.append(t);
 }
 
 // Finish: an effect worked on the layer's pixels (ikat bleed, cross stitch).
@@ -898,14 +959,36 @@ function renderColour() {
     input.onchange = () => { started = false; state.paletteName = null; paletteNote(); };
     return el("label", {}, input, labels[i]);
   }));
-  $("palettes").replaceChildren(...PALETTES.map(([n, ...cols]) => {
-    const b = el("button", { className: "pal" },
+  const card = ([n, ...cols]) => {
+    const b = el("button", { className: "pal", title: n },
       el("i", {}, ...cols.map((c) => { const s = el("b"); s.style.background = c; return s; })),
       el("span", { textContent: n }));
-    b.onclick = () => { state.paletteName = n + " (historical)"; mutate(() => { project.palette = withExtras(cols); }, true); };
+    b.onclick = () => usePalette(n, cols);
     return b;
-  }));
+  };
+  const recent = recentPalettes().map((n) => PALETTES.find((p) => p[0] === n)).filter(Boolean);
+  const host = $("palettes");
+  host.replaceChildren();
+  if (recent.length) host.append(el("p", { className: "sub", textContent: "Recent" }), el("div", { className: "palgrid" }, ...recent.map(card)));
+  const all = el("details", { className: "fold", open: !!state.palettesOpen });
+  all.ontoggle = () => { state.palettesOpen = all.open; };
+  all.append(el("summary", {}, el("span", { textContent: "All palettes" }), el("span", { className: "n", textContent: PALETTES.length })));
+  for (const [title, a, b] of PALETTE_GROUPS)
+    all.append(el("p", { className: "sub", textContent: title }), el("div", { className: "palgrid" }, ...PALETTES.slice(a, b).map(card)));
+  host.append(all);
   paletteNote();
+}
+
+// Palette groups (start and end index into PALETTES), and the last few palettes picked.
+const PALETTE_GROUPS = [["Ancient world", 0, 12], ["World traditions", 12, 25], ["Textiles and florals", 25, 99]];
+const RECENT_KEY = "motifloom.recentPalettes";
+function recentPalettes() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+function usePalette(n, cols) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([n, ...recentPalettes().filter((x) => x !== n)].slice(0, 6))); } catch { /* preference only */ }
+  state.paletteName = n + " (historical)";
+  mutate(() => { project.palette = withExtras(cols); }, true);
 }
 
 // Names the palette and flags colours that will not read well on the tile.
@@ -986,17 +1069,33 @@ function markPresets() {
     : usesCross
     ? `${c.cross} stitches across the tile: ${((c.cross / cm) * 2.54).toFixed(1)}-count Aida at ${cm} cm`
     : `${c.satin} satin threads and ${c.linen} weave threads across the tile: ${(c.satin / cm).toFixed(1)} and ${(c.linen / cm).toFixed(1)} per cm at ${cm} cm`;
-  // Warn when stitches get finer than the export can draw (under about 3 pixels each).
+  // The counts are reference, so they sit in a tooltip. Only a problem shows as text: stitches finer
+  // than the export can draw (under about 3 pixels each).
+  const hint = $("scaleHint");
+  hint.title = hint.textContent + ".";
   const A = +$("shape").value || 1, px = (+$("size").value || 2048) / A;
   const finest = Math.max(usesKnit ? c.knit : 0, usesCross ? c.cross : 0, c.satin, c.linen);
-  if (px / finest < 3)
-    $("scaleHint").textContent += `. Too fine for a ${px} px export: stitches would be ${(px / finest).toFixed(1)} px wide and blur. Use a smaller tile, bigger stitches or a larger export.`;
+  hint.textContent = px / finest < 3
+    ? `Too fine for a ${px} px export: stitches would be ${(px / finest).toFixed(1)} px wide and blur. Use a smaller tile, bigger stitches or a larger export.`
+    : "";
+  hint.classList.toggle("warn", !!hint.textContent);
+  const n = $("sizeFold")?.querySelector(".n");
+  if (n) n.textContent = `${(cur.scale ?? 1).toFixed(2)}× · ${cm} cm` + (hint.textContent ? " · too fine" : "");
 }
 
 function editMaterial(fn) {
   fn(project.material);
   project.material.preset = "custom";
   markPresets();
+}
+
+// A folding section that stays open or closed as you left it.
+const foldState = {};
+function foldBox(id, title, note = "") {
+  const d = el("details", { className: "fold", id, open: !!foldState[id] });
+  d.ontoggle = () => { foldState[id] = d.open; };
+  d.append(el("summary", {}, el("span", { textContent: title }), el("span", { className: "n", textContent: note })));
+  return d;
 }
 
 function renderMaterial() {
@@ -1079,9 +1178,11 @@ function renderMaterial() {
   const g = $("materialGlobal");
   g.replaceChildren();
   const mat = project.material;
-  slider(g, "Stitch size", mat.scale ?? 1, 0.7, 2.5, 0.05, (v) => editMaterial((m) => { m.scale = v; }), (v) => v.toFixed(2) + "×");
-  slider(g, "Tile size", mat.tileCm ?? 30, 5, 200, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
-  g.append(el("p", { className: "hint", textContent: "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them." }));
+  const box = foldBox("sizeFold", "Stitch and tile size");
+  slider(box, "Stitch size", mat.scale ?? 1, 0.7, 2.5, 0.05, (v) => editMaterial((m) => { m.scale = v; }), (v) => v.toFixed(2) + "×");
+  slider(box, "Tile size", mat.tileCm ?? 30, 5, 200, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
+  box.append(el("p", { className: "hint", textContent: "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them. Hover the note below for thread counts." }));
+  g.append(box);
   renderWear();
   renderBrush();
   markPresets();
@@ -1090,12 +1191,14 @@ function renderMaterial() {
 // ---- Stitch direction brush ------------------------------------------------------
 
 function renderBrush() {
-  const host = $("brushControls");
+  let host = $("brushControls");
   host.replaceChildren();
   const n = project.material.strokes?.length || 0;
-  const clear = el("button", { className: "ghost small", textContent: "Clear", disabled: !n });
+  const clear = el("button", { className: "ghost small", textContent: "Clear strokes", disabled: !n });
   clear.onclick = () => mutate(() => { project.material.strokes = []; }, true);
-  host.append(el("div", { className: "row" }, el("h2", { textContent: "Stitch direction" }), clear));
+  const box = foldBox("brushFold", "Stitch direction", n ? `${n} stroke${n > 1 ? "s" : ""}` : (state.brush ? "painting" : ""));
+  host.append(box);
+  host = box;
   const t = el("div", { className: "toggles" });
   const input = el("input", { type: "checkbox", checked: state.brush });
   input.onchange = () => { state.brush = input.checked; if (state.brush && state.mode !== "lit") setMode("lit"); else paintView(); };
@@ -1105,6 +1208,7 @@ function renderBrush() {
   host.append(el("p", { className: "hint", textContent: n
     ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold.`
     : "Drag along the way the threads should run. Works on satin, crewel wool and couched gold." }));
+  host.append(el("div", { className: "btnrow" }, clear));
 }
 
 function drawBrush() {
@@ -1168,18 +1272,22 @@ function wireBrush() {
 
 const WEAR = [["fuzz", "Fuzz"], ["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
 function renderWear() {
-  const host = $("wearControls");
+  let host = $("wearControls");
   host.replaceChildren();
   const w = project.material.wear || {};
-  const again = el("button", { className: "ghost small", textContent: "New pattern", title: "Same amounts, different placement" });
+  const again = el("button", { className: "ghost small", textContent: "New wear pattern", title: "Same amounts, different placement" });
   again.onclick = () => mutate(() => { project.material.wear = { ...w, seed: ((w.seed ?? 1) % 997) + 1 }; });
-  host.append(el("div", { className: "row" }, el("h2", { textContent: "Wear" }), again));
+  const used = WEAR.filter(([k]) => (k === "fuzz" ? 0 : w[k] ?? 0) > 0).map(([, t]) => t.toLowerCase());
+  const box = foldBox("wearFold", "Wear", used.length ? used.join(", ") : "");
+  host.append(box);
+  host = box;
   const hasMetal = ZONE_KEYS.slice(0, 3 * setsUsed()).some((k, i) => ["couched", "wire"].includes(zoneOf(project.material, i).type)) || project.material.ground.type === "metal";
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
     slider(host, label, key === "fuzz" ? fuzzOf(project.material) : w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
       (v) => Math.round(v * 100) + "%");
   }
+  host.append(el("div", { className: "btnrow" }, again));
 }
 
 function renderZoneControls() {
@@ -2072,7 +2180,7 @@ async function boot() {
   await Promise.all(project.layers.map((l) => loadMotif(l.id)));
 
   document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => setView(t.dataset.view); });
-  segmented("kindFilter", "kind", (k) => { state.filter.kind = k; renderLibrary(); });
+  segmented("kindFilter", "kind", (k) => { state.filter.kind = k; renderLibrary(); $("library").scrollTop = 0; });
   try { state.viewer = createViewer($("gl")); } catch (e) { console.error(e); }
   bake.worker = new Worker("./material-worker.js", { type: "module" });
   if (!state.viewer) $("viewMode").querySelectorAll("[data-mode=lit],[data-mode='3d']").forEach((b) => { b.disabled = true; b.title = "WebGL is not available in this browser"; });
