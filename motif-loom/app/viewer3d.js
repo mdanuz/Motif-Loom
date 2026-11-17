@@ -123,13 +123,13 @@ const SHAPES = {
   rug: {
     // A round rug, seen from above at an angle.
     cam: { pitch: 0.85, dist: 4.4 },
-    parts: roundRug(1.3, 0.06, 0.03),
+    parts: roundRug(1.3, 0.022, 0.011),
   },
   // The same rug for a round-rug design: the whole texture once across the disc, centred
   // (offset by half a tile in the shader), so the rug's own edge and fringe show.
   rugDecal: {
     cam: { pitch: 0.85, dist: 4.4 },
-    parts: roundRug(1.3, 0.06, 0.03, true),
+    parts: roundRug(1.3, 0.022, 0.011, true),
   },
 };
 
@@ -265,7 +265,7 @@ function buildMesh(kind) {
   let S = SHAPES[kind];
   if (!S && kind.startsWith("rect:")) {
     const [, ratio, fringe] = kind.split(":").map(Number);
-    S = { parts: rectRug(1.4, ratio, fringe, 0.06, 0.03) };
+    S = { parts: rectRug(1.4, ratio, fringe, 0.022, 0.011) };
   }
   const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
