@@ -328,7 +328,7 @@ export function createViewer(canvas) {
     const w = canvas.width, h = canvas.height;
     gl.viewport(0, 0, w, h);
     if (view.backdrop === "light") gl.clearColor(0.86, 0.84, 0.8, 1);
-    else gl.clearColor(0.085, 0.078, 0.065, 1);
+    else gl.clearColor(0.06, 0.063, 0.071, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!view.ready) return;
     gl.enable(gl.DEPTH_TEST);

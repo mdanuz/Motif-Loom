@@ -16,6 +16,12 @@ that runs the exe, or plain Python if the exe is missing.
 
 ## The Studio at a glance
 
+**Search** (Ctrl+K) finds any setting by name: what to make, views, 3D models, layouts, palettes,
+Randomize styles, material presets and actions, plus library patterns by name or family. Arrows
+and Enter pick one. **?** (the key, or the button on the canvas) lists every shortcut. The sun and
+moon button switches between the graphite dark theme and a light one; the 3D backdrop follows it.
+A short welcome card shows on the first visit (and again from Search, "Show the welcome card").
+
 - **Top bar.** What you are making: **Tile**, **Patch**, **Trim** or **Round rug** (one at a time;
   only the chosen one's settings show under Layout). Then Undo and Redo (Ctrl+Z, Ctrl+Y),
   **Randomize** with its style menu beside it, **Keep**, and **Export**, which opens the export

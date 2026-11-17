@@ -17,6 +17,8 @@
     <button data-make="tile" title="A seamless tile that repeats both ways">Tile</button><button data-make="patch" title="One patch or badge, does not tile">Patch</button><button data-make="trim" title="A lace or trim edge that repeats sideways">Trim</button><button data-make="rug" title="A round rug: centre, field and rings">Round rug</button>
   </div>
   <div class="spacer"></div>
+  <button id="cmdOpen" class="ghost searchbtn" title="Find any setting, palette or pattern (Ctrl+K)">Search <kbd>Ctrl K</kbd></button>
+  <button id="themeToggle" class="icon big" title="Light or dark theme" aria-label="Switch theme"></button>
   <div class="iconpair">
     <button id="undo" class="icon big" title="Undo (Ctrl+Z)" aria-label="Undo">&#x21B6;</button>
     <button id="redo" class="icon big" title="Redo (Ctrl+Y)" aria-label="Redo">&#x21B7;</button>
@@ -67,6 +69,17 @@
 
   <section class="stage">
     <div id="canvasWrap" class="canvaswrap"><canvas id="view"></canvas><canvas id="gl" hidden></canvas><canvas id="brushLayer" hidden></canvas><div id="bakeBusy" class="busy" hidden>Baking material…</div>
+      <div id="welcome" class="welcome" hidden>
+        <h3>Welcome to Motif Loom</h3>
+        <ol>
+          <li>Pick what you're making at the top: <b>Tile</b>, <b>Patch</b>, <b>Trim</b> or <b>Round rug</b>.</li>
+          <li>Choose a pattern or motif from the <b>Library</b>, or press <b>Randomize</b>.</li>
+          <li>Set the look in <b>Colour</b> and <b>Material</b>, then check it in <b>3D</b>.</li>
+          <li><b>Export</b> when it's ready.</li>
+        </ol>
+        <p class="hint">Press <kbd>Ctrl</kbd> <kbd>K</kbd> to find any setting, and <kbd>?</kbd> for shortcuts.</p>
+        <button id="welcomeClose" class="primary wide">Got it</button>
+      </div>
       <div class="float tc">
         <div class="seg pillseg" id="viewMode">
           <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
@@ -163,6 +176,39 @@
       <p id="exportStatus" class="hint" role="status"></p>
       <details class="more" id="batchBox"><summary>Batch export</summary><div id="batchBody"></div></details>
       <details class="more" id="sheetBox"><summary>Trim sheet</summary><div id="sheetBody"></div></details>
+  </div>
+</dialog>
+
+<dialog id="cmdk" class="dialog cmdk" aria-label="Search">
+  <input id="cmdInput" placeholder="Find a setting, palette, layout, material or pattern" autocomplete="off" spellcheck="false">
+  <div id="cmdList" class="cmdlist" role="listbox"></div>
+</dialog>
+
+<dialog id="keysDialog" class="dialog" aria-labelledby="keysTitle">
+  <div class="dhead"><h2 id="keysTitle">Shortcuts</h2><button id="keysClose" class="icon big" aria-label="Close">&#x2715;</button></div>
+  <div class="dbody keys">
+    <h3>Anywhere in the Studio</h3>
+    <div><span>Find anything</span><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></div>
+    <div><span>Undo, redo</span><span><kbd>Ctrl</kbd> <kbd>Z</kbd> · <kbd>Ctrl</kbd> <kbd>Y</kbd></span></div>
+    <div><span>Randomize</span><span><kbd>R</kbd></span></div>
+    <div><span>New seed</span><span><kbd>S</kbd> or double-click</span></div>
+    <div><span>Layer below, above</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
+    <div><span>Nudge the layer</span><span>Arrows, <kbd>Shift</kbd> further</span></div>
+    <div><span>Resize the layer</span><span><kbd>+</kbd> <kbd>−</kbd></span></div>
+    <div><span>This sheet</span><span><kbd>?</kbd></span></div>
+    <h3>Flat view</h3>
+    <div><span>Move the layer</span><span>Drag</span></div>
+    <div><span>Resize it</span><span>Scroll</span></div>
+    <div><span>Turn it</span><span><kbd>Shift</kbd> scroll</span></div>
+    <div><span>Line weight</span><span><kbd>Alt</kbd> scroll</span></div>
+    <h3>Lit and 3D views</h3>
+    <div><span>Move the light (Lit)</span><span>Drag</span></div>
+    <div><span>Turn the model (3D)</span><span>Drag</span></div>
+    <div><span>Move the light (3D)</span><span><kbd>Shift</kbd> drag</span></div>
+    <div><span>Zoom (3D)</span><span>Scroll</span></div>
+    <h3>Review</h3>
+    <div><span>Approve the card under the pointer</span><span><kbd>A</kbd></span></div>
+    <div><span>Reject it</span><span><kbd>R</kbd></span></div>
   </div>
 </dialog>
 

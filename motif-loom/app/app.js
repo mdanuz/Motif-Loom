@@ -572,6 +572,8 @@ function setShape(s) {
 }
 function renderMake() {
   const k = makeKind();
+  $("previewRepeat").hidden = isDecal();
+  $("seamsLabel").hidden = isDecal() || glMode();
   $("makeKind").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.make === k));
 }
 function wireMake() {
@@ -750,7 +752,158 @@ const ICONS = {
   eye: svgI('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: svgI('<path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 3.9M6.6 6.6A16.6 16.6 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   x: svgI('<path d="M6 6l12 12M18 6L6 18"/>'),
+  tile: svgI('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>'),
+  patch: svgI('<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>'),
+  trim: svgI('<path d="M3 6h18"/><path d="M3 10c0 3 2.2 5 4.5 5S12 13 12 10c0 3 2.2 5 4.5 5S21 13 21 10V6"/><path d="M3 6v4"/>'),
+  rug: svgI('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>'),
+  undo: svgI('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+  redo: svgI('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
+  dice: svgI('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.1" fill="currentColor"/><circle cx="15" cy="15" r="1.1" fill="currentColor"/><circle cx="15" cy="9" r="1.1" fill="currentColor"/><circle cx="9" cy="15" r="1.1" fill="currentColor"/>'),
+  download: svgI('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+  lock: svgI('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  design: svgI('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 10v10"/>'),
+  colour: svgI('<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-2 0-1.4-1.2-1.6-1.2-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'),
+  material: svgI('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>'),
+  flat: svgI('<rect x="5" y="5" width="14" height="14" rx="1.5"/>'),
+  lit: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  cube: svgI('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
+  sun: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  moon: svgI('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
+  search: svgI('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
 };
+function iconEl(k) {
+  const t = document.createElement("template");
+  t.innerHTML = ICONS[k];
+  return t.content.firstChild;
+}
+
+// Icons on the fixed controls: the top bar, the view bar and the panel tabs.
+function decorate() {
+  const put = (sel, k) => { const e = document.querySelector(sel); if (e) e.prepend(iconEl(k)); };
+  for (const k of ["tile", "patch", "trim", "rug"]) put(`#makeKind [data-make=${k}]`, k);
+  $("undo").replaceChildren(iconEl("undo"));
+  $("redo").replaceChildren(iconEl("redo"));
+  put("#randomize", "dice");
+  put("#exportOpen", "download");
+  put("#keep > summary", "lock");
+  put("#cmdOpen", "search");
+  put("#panelTabs [data-tab=design]", "design");
+  put("#panelTabs [data-tab=colour]", "colour");
+  put("#panelTabs [data-tab=material]", "material");
+  put("#viewMode [data-mode=color]", "flat");
+  put("#viewMode [data-mode=lit]", "lit");
+  put('#viewMode [data-mode="3d"]', "cube");
+  put("#mapsMenu > summary", "material");
+}
+
+// Light or dark, remembered in this browser. Dark is the default.
+const THEME_KEY = "motifloom.theme";
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $("themeToggle").replaceChildren(iconEl(t === "light" ? "moon" : "sun"));
+  $("themeToggle").title = t === "light" ? "Dark theme" : "Light theme";
+  // The 3D backdrop follows the theme; its Dark / Light buttons still override it.
+  if (state.viewer) {
+    state.viewer.view.backdrop = t;
+    $("backdrop").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.bg === t));
+    if (glMode()) paintView();
+  }
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* preference only */ }
+}
+function wireTheme() {
+  let t = "dark";
+  try { t = localStorage.getItem(THEME_KEY) || "dark"; } catch { /* preference only */ }
+  applyTheme(t);
+  $("themeToggle").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+}
+
+// First visit: a short card on how the Studio flows.
+const WELCOME_KEY = "motifloom.welcomed";
+function wireWelcome() {
+  let seen = false;
+  try { seen = !!localStorage.getItem(WELCOME_KEY); } catch { /* show it */ }
+  $("welcome").hidden = seen;
+  $("welcomeClose").onclick = () => { $("welcome").hidden = true; try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* ignore */ } };
+}
+
+// Ctrl+K: find any setting, palette, layout, material, style or library pattern by name.
+function commands() {
+  const C = [];
+  const add = (label, kind, run, extra = {}) => C.push({ label, kind, run, ...extra });
+  add("Randomize", "Action", randomize, { keys: "R" });
+  add("New seed", "Action", newSeed, { keys: "S" });
+  add("Undo", "Action", undo, { keys: "Ctrl Z" });
+  add("Redo", "Action", redo, { keys: "Ctrl Y" });
+  add("Export the texture set", "Action", () => $("exportOpen").click());
+  add("Add a layer", "Action", () => $("addLayer").click());
+  add("Import artwork", "Action", () => { if ($("importForm").hidden) $("importToggle").click(); $("importFile").focus(); });
+  add("Switch light or dark theme", "Action", () => $("themeToggle").click());
+  add("Show the shortcuts", "Action", () => $("keysDialog").showModal(), { keys: "?" });
+  add("Show the welcome card", "Action", () => { $("welcome").hidden = false; });
+  for (const [k, t] of Object.entries(MAKES)) add(`Make a ${t.toLowerCase()}`, "Make", () => setMake(k), { icon: k });
+  for (const [k, t] of [["design", "Design"], ["colour", "Colour"], ["material", "Material"]])
+    add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
+  for (const [m, t, i] of [["color", "Flat view", "flat"], ["lit", "Lit view", "lit"], ["3d", "3D view", "cube"], ["mask", "ID mask map"], ["height", "Height map"], ["normal", "Normal map"]])
+    add(t, "View", () => setMode(m), { icon: i });
+  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["rug", "Round rug"]])
+    add(`3D model: ${t}`, "View", () => { setMode("3d"); setShape(k); }, { icon: "cube" });
+  for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.label}`, "Layout", () => setLayout(k));
+  for (const [n, ...cols] of PALETTES) add(`Palette: ${n}`, "Colour", () => usePalette(n, cols), { swatch: cols });
+  for (const [k, st] of Object.entries(STYLES)) add(`Style: ${st.label}`, "Randomize", () => $("styles").querySelector(`[data-style="${k}"]`).click());
+  for (const [k, p] of Object.entries(MATERIAL_PRESETS)) add(`Material: ${p.label}`, "Material", () => $("presets").querySelector(`[data-key="${k}"]`)?.click());
+  return C;
+}
+function wireCommands() {
+  const dlg = $("cmdk"), input = $("cmdInput"), list = $("cmdList");
+  let all = [], shown = [], sel = 0;
+  const paint = () => {
+    list.replaceChildren(...shown.map((c, i) => {
+      const b = el("button", { className: "cmd" + (i === sel ? " sel" : ""), type: "button", role: "option" });
+      if (c.img) b.append(el("img", { src: c.img, alt: "" }));
+      else if (c.swatch) b.append(el("i", { className: "sw" }, ...c.swatch.map((col) => { const x = el("b"); x.style.background = col; return x; })));
+      else if (c.icon && ICONS[c.icon]) b.append(iconEl(c.icon));
+      b.append(el("span", { textContent: c.label }), el("span", { className: "k", textContent: c.keys || c.kind }));
+      b.onmouseenter = () => { sel = i; list.querySelectorAll(".cmd").forEach((x, j) => x.classList.toggle("sel", j === i)); };
+      b.onclick = () => run(c);
+      return b;
+    }));
+    if (!shown.length) list.append(el("p", { className: "cmdempty", textContent: "Nothing matches. Try a family, a palette or a material name." }));
+    list.querySelector(".cmd.sel")?.scrollIntoView({ block: "nearest" });
+  };
+  const filter = () => {
+    const q = input.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+    const hit = (t) => words.every((w) => t.includes(w));
+    let res = q ? all.filter((c) => hit((c.label + " " + c.kind).toLowerCase())) : all.filter((c) => ["Action", "Make", "Panel", "View"].includes(c.kind)).slice(0, 18);
+    if (q.length > 1) {
+      const lib = approved().filter((c) => hit((name(c) + " " + c.family).toLowerCase())).slice(0, 30)
+        .map((c) => ({ label: name(c), kind: c.user ? "Your artwork" : c.family, img: `/data/svg/${c.id}.svg`, run: () => setLayerMotif(c.id) }));
+      res = [...res, ...lib];
+      res.sort((a, b) => (b.label.toLowerCase().startsWith(q) || b.label.toLowerCase().includes(": " + q)) - (a.label.toLowerCase().startsWith(q) || a.label.toLowerCase().includes(": " + q)));
+    }
+    shown = res.slice(0, 60);
+    sel = 0;
+    paint();
+  };
+  const run = (c) => { dlg.close(); c.run(); };
+  const open = () => { all = commands(); input.value = ""; filter(); dlg.showModal(); input.focus(); };
+  input.oninput = filter;
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length);
+      list.querySelectorAll(".cmd").forEach((x, j) => x.classList.toggle("sel", j === sel));
+      list.querySelector(".cmd.sel")?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && shown[sel]) { e.preventDefault(); run(shown[sel]); }
+  };
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+  $("cmdOpen").onclick = open;
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !$("studio").hidden) { e.preventDefault(); dlg.open ? dlg.close() : open(); }
+  });
+  $("dragHint").onclick = () => $("keysDialog").showModal();
+  $("keysClose").onclick = () => $("keysDialog").close();
+  $("keysDialog").onclick = (e) => { if (e.target === $("keysDialog")) $("keysDialog").close(); };
+}
 
 function renderLayers() {
   const host = $("layers");
@@ -2047,6 +2200,7 @@ function wireKeys() {
     const l = project.layers[state.activeLayer];
     const m = l && state.motifs.get(l.id);
     const k = e.key;
+    if (k === "?") { e.preventDefault(); $("keysDialog").showModal(); return; }
     if (k === "r" || k === "R") { e.preventDefault(); $("randomize").click(); return; }
     if (k === "s" || k === "S") { e.preventDefault(); newSeed(); return; }
     if (k === "[" || k === "]") {
@@ -2193,6 +2347,10 @@ async function boot() {
   $("undo").onclick = undo;
   $("redo").onclick = redo;
   wireMenus();
+  decorate();
+  wireTheme();
+  wireWelcome();
+  wireCommands();
   wirePanelTabs();
   wireMake();
   $("exportOpen").onclick = () => $("exportDialog").showModal();
