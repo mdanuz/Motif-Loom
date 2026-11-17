@@ -369,3 +369,6 @@ button.primary { display: inline-flex; align-items: center; gap: 6px; border-rad
 #keysDialog { width: min(720px, 94vw); }
 .keys span:last-child { white-space: nowrap; }
 .keep > summary { display: inline-flex; align-items: center; gap: 6px; }
+.badge.role-corner { background: var(--b-corner); color: var(--b-corner-t); }
+:root { --b-corner: #3d2546; --b-corner-t: #e0a9f0; }
+:root[data-theme="light"] { --b-corner: #f0def5; --b-corner-t: #6a2c80; }

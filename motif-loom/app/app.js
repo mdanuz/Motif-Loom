@@ -1,4 +1,4 @@
-import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS } from "./engine.js";
+import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
@@ -276,7 +276,7 @@ function paintView() {
   const px = Math.round(side * dpr);
   if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
   if (gl) {
-    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat, decal: !!project.rug?.on, rugSize: { ...RUG_DEFAULTS, ...project.rug }.size });
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat, decal: !!project.rug?.on, rugSize: { ...RUG_DEFAULTS, ...project.rug }.size, rugRatio: isRect() ? { ...RUG_DEFAULTS, ...project.rug }.ratio : 0, rugFringe: isRect() && project.rug.edge === "fringe" ? project.rug.fringe ?? RUG_DEFAULTS.fringe : 0 });
     state.viewer.render();
     drawBrush();
     return;
@@ -309,7 +309,7 @@ function updateSeam() {
   // A patch or rug is one decal: repeats and tile edges mean nothing for it.
   $("previewRepeat").hidden = isDecal();
   $("seamsLabel").hidden = isDecal() || glMode();
-  if (isDecal()) { pill.textContent = project.rug?.on ? "Round rug" : "Patch"; pill.className = "pill"; pill.title = "A single decal: it does not tile."; return; }
+  if (isDecal()) { pill.textContent = project.rug?.on ? (isRect() ? "Rectangle rug" : "Round rug") : "Patch"; pill.className = "pill"; pill.title = "A single decal: it does not tile."; return; }
   const s = seamReport(project, state.motifs, 512); // exports re-check at full size
   pill.textContent = s.ok ? "Seamless" : "Seam visible";
   pill.className = "pill " + (s.ok ? "ok" : "fail");
@@ -546,9 +546,10 @@ function renderLayouts() {
 
 // What you are making: a tile, a patch, a trim edge or a round rug. One at a time; the picker sits in
 // the top bar and only the chosen one's settings show under Layout.
-const MAKES = { tile: "Tile", patch: "Patch", trim: "Trim edge", rug: "Round rug" };
+const MAKES = { tile: "Tile", patch: "Patch", trim: "Trim edge", rug: "Round rug", rect: "Rectangle rug" };
+const isRect = () => !!project.rug?.on && project.rug.shape === "rect";
 function makeKind() {
-  if (project.rug?.on) return "rug";
+  if (project.rug?.on) return project.rug.shape === "rect" ? "rect" : "rug";
   if (project.patch?.on) return "patch";
   if (project.trim?.on) return "trim";
   return "tile";
@@ -556,12 +557,23 @@ function makeKind() {
 function setMake(k) {
   if (k === makeKind()) return;
   mutate(() => {
-    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: k === "rug" };
+    const rug = k === "rug" || k === "rect";
+    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: k === "rect" ? "rect" : "round" };
     project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: k === "patch" };
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: k === "trim" };
-    if (k === "rug" && !project.layers.some((l) => l.role)) starterRug();
+    if (rug && !project.layers.some((l) => l.role)) starterRug();
+    // A rectangle has corners: add quarter-medallions matching the medallion, if there are none.
+    if (k === "rect" && !project.layers.some((l) => l.role === "corner")) {
+      const med = project.layers.find((l) => l.role === "centre");
+      const id = med?.id || (state.byId.has("gen_flower_medallion") ? "gen_flower_medallion" : "gen_star12");
+      const at = project.layers.findIndex((l) => l.role === "ring");
+      const layer = { id, ...DEFAULTS.stamp, role: "corner", corner: { ...CORNER_DEFAULTS, back: med?.centre?.back || "f2" }, set: med?.set || 0 };
+      project.layers.splice(at < 0 ? project.layers.length : at, 0, layer);
+      loadMotif(id).then(() => schedule());
+      if (med) med.centre = { ...CENTRE_DEFAULTS, ...med.centre, stretch: med.centre?.stretch > 1 ? med.centre.stretch : 1.35 };
+    }
   }, true);
-  if (k === "rug") setShape("rug");
+  if (k === "rug" || k === "rect") setShape("rug");
   else if (state.shape === "rug") setShape("cloth");
 }
 function setShape(s) {
@@ -587,7 +599,7 @@ function renderTrim() {
   host.hidden = kind === "tile";
   if (kind === "tile") return;
   host.append(el("h2", { textContent: MAKES[kind] }));
-  if (kind === "rug") { renderRug(host); return; }
+  if (kind === "rug" || kind === "rect") { renderRug(host); return; }
   const pc = { ...PATCH_DEFAULTS, ...project.patch };
   if (kind === "patch") {
     const seg = el("div", { className: "seg" });
@@ -634,10 +646,21 @@ function renderRug(host) {
   if (!rg.on) return false;
   const set = (key) => (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, [key]: v }; };
   const pct = (v) => Math.round(v * 100) + "%";
-  const t0 = el("div", { className: "toggles" });
-  toggle(t0, "Braided (one braid coiled from the middle)", rg.braid, (v) => { project.rug = { ...rg, braid: v }; });
-  host.append(t0);
-  if (rg.braid) {
+  const rect = rg.shape === "rect";
+  if (rect) {
+    const seg = el("div", { className: "seg" });
+    for (const [k, label] of Object.entries(RUG_RATIOS)) {
+      const b = el("button", { textContent: label, className: Math.abs(+k - rg.ratio) < 0.01 ? "on" : "" });
+      b.onclick = () => mutate(() => { project.rug = { ...rg, ratio: +k }; }, true);
+      seg.append(b);
+    }
+    host.append(el("div", { className: "field" }, el("label", { textContent: "Proportions" }), seg));
+  } else {
+    const t0 = el("div", { className: "toggles" });
+    toggle(t0, "Braided (one braid coiled from the middle)", rg.braid, (v) => { project.rug = { ...rg, braid: v }; });
+    host.append(t0);
+  }
+  if (rg.braid && !rect) {
     slider(host, "Coils", rg.coils, 4, 40, 1, set("coils"));
     slider(host, "Coils per colour", rg.band, 1, 8, 1, set("band"));
     slider(host, "Colour order", rg.seed, 1, 99, 1, set("seed"));
@@ -654,8 +677,8 @@ function renderRug(host) {
     slider(host, "Edge width", rg.edgeWidth, 0.05, 1.5, 0.05, set("edgeWidth"), pct);
     host.append(colourSelect("rugEdgeColour", "Edge colour", rg.edgeColour, (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, edgeColour: v }; }, false));
   }
-  if (rg.edge === "fringe") slider(host, "Fringe length", rg.fringe, 0.03, 0.25, 0.01, set("fringe"), pct);
-  const add = el("button", { className: "ghost wide", textContent: "Add a ring" });
+  if (rg.edge === "fringe") slider(host, "Fringe length", rect ? rg.fringe : Math.min(rg.fringe, 0.25), 0.03, rect ? 0.4 : 0.25, 0.01, set("fringe"), pct);
+  const add = el("button", { className: "ghost wide", textContent: rect ? "Add a border" : "Add a ring" });
   add.onclick = () => mutate(() => {
     const rings = project.layers.filter((l) => l.role === "ring");
     const inner = rings.length ? Math.min(...rings.map((l) => ({ ...RING_DEFAULTS, ...l.ring }).inner)) : 0.9;
@@ -663,7 +686,9 @@ function renderRug(host) {
     project.layers.push({ id: RUG_BANDS[rings.length % RUG_BANDS.length], ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, outer, inner: Math.max(0, outer - w) } });
     state.activeLayer = project.layers.length - 1;
   }, true);
-  host.append(add, el("p", { className: "hint", textContent: rg.braid
+  host.append(add, el("p", { className: "hint", textContent: rect
+    ? "Each layer is the Field, the Medallion, the Corners or a Border (Layer panel > On the rug). Borders repeat a whole number of times along each side and turn the corners on a mitre or round a corner block. Fringe runs along the short ends. The rug lies across the square texture, transparent round it."
+    : rg.braid
     ? "A braided rug ignores the layers: its colours are Ground, Fill A and Fill B, with Ink in the creases."
     : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close." }));
   return true;
@@ -691,16 +716,25 @@ function colourSelect(id, label, value, onChange, allowNone = true) {
   return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), sel);
 }
 
+// What each role is called on a round and on a rectangular rug.
+const ROLE_NAMES = {
+  round: { field: "Field", centre: "Centre", ring: "Ring", corner: "Corners" },
+  rect: { field: "Field", centre: "Medallion", corner: "Corners", ring: "Border" },
+};
+
 // Layer controls on a rug: the layer's role, and the centre's or ring's own settings.
 function rugLayerControls(host, l, m) {
   const seg = el("div", { className: "seg" });
-  const role = l.role === "centre" || l.role === "ring" ? l.role : "field";
-  for (const [k, label] of [["field", "Field"], ["centre", "Centre"], ["ring", "Ring"]]) {
-    const b = el("button", { textContent: label, className: k === role ? "on" : "" });
+  const rect = isRect();
+  const roles = rect || l.role === "corner" ? ["field", "centre", "corner", "ring"] : ["field", "centre", "ring"];
+  const role = roles.includes(l.role) ? l.role : "field";
+  for (const k of roles) {
+    const b = el("button", { textContent: ROLE_NAMES[rect ? "rect" : "round"][k], className: k === role ? "on" : "" });
     b.onclick = () => mutate(() => {
       l.role = k;
       if (k === "ring" && !l.ring) l.ring = { ...RING_DEFAULTS };
       if (k === "centre" && !l.centre) l.centre = { ...CENTRE_DEFAULTS };
+      if (k === "corner" && !l.corner) l.corner = { ...CORNER_DEFAULTS };
     }, true);
     seg.append(b);
   }
@@ -710,8 +744,19 @@ function rugLayerControls(host, l, m) {
     const c = { ...CENTRE_DEFAULTS, ...l.centre };
     const setC = (key) => (v) => { l.centre = { ...CENTRE_DEFAULTS, ...l.centre, [key]: v }; };
     slider(host, "Size", c.size, 0.05, 1, 0.01, setC("size"), pct);
+    if (rect) slider(host, "Stretch", c.stretch ?? 1, 1, 2.5, 0.05, setC("stretch"), (v) => (v > 1.001 ? v.toFixed(2) + "× long" : "Round"));
     slider(host, "Rotate", l.rot || 0, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
     host.append(colourSelect("centreBack", "Behind it", c.back, (v) => { l.centre = { ...CENTRE_DEFAULTS, ...l.centre, back: v }; }));
+    return true;
+  }
+  if (role === "corner") {
+    const c = { ...CORNER_DEFAULTS, ...l.corner };
+    const setK = (key) => (v) => { l.corner = { ...CORNER_DEFAULTS, ...l.corner, [key]: v }; };
+    if (!rect) host.append(el("p", { className: "hint warn", textContent: "Corners show on a rectangular rug only. On a round rug this layer is not drawn." }));
+    slider(host, "Size", c.size, 0.05, 1.2, 0.01, setK("size"), pct);
+    slider(host, "Rotate", l.rot || 0, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
+    host.append(colourSelect("cornerBack", "Behind it", c.back, (v) => { l.corner = { ...CORNER_DEFAULTS, ...l.corner, back: v }; }),
+      el("p", { className: "hint", textContent: "Sits in each corner of the field, inside the borders, mirrored so all four match." }));
     return true;
   }
   if (role === "ring") {
@@ -719,7 +764,16 @@ function rugLayerControls(host, l, m) {
     const setG = (key) => (v) => { l.ring = { ...RING_DEFAULTS, ...l.ring, [key]: v }; };
     slider(host, "Outer edge", g.outer, 0.02, 1, 0.005, setG("outer"), pct);
     slider(host, "Inner edge", g.inner, 0, 0.99, 0.005, setG("inner"), pct);
-    slider(host, "Repeats round", g.count, 0, 96, 1, setG("count"), (v) => (v ? String(v) : "Auto"));
+    slider(host, rect ? "Repeats along" : "Repeats round", g.count, 0, 96, 1, setG("count"), (v) => (v ? String(v) : "Auto"));
+    if (rect) {
+      const cs = el("div", { className: "seg" });
+      for (const [k, label] of [["mitre", "Mitred"], ["block", "Corner blocks"]]) {
+        const b = el("button", { textContent: label, className: (g.corner || "mitre") === k ? "on" : "" });
+        b.onclick = () => mutate(() => { l.ring = { ...RING_DEFAULTS, ...l.ring, corner: k }; }, true);
+        cs.append(b);
+      }
+      host.append(el("div", { className: "field" }, el("label", { textContent: "Corners" }), cs));
+    }
     if (m.kind === "stamp") slider(host, "Motif size", l.scale ?? 0.9, 0.2, 1.4, 0.01, (v) => { l.scale = v; }, pct);
     host.append(colourSelect("ringBack", "Behind it", g.back, (v) => { l.ring = { ...RING_DEFAULTS, ...l.ring, back: v }; }));
     return true;
@@ -756,6 +810,7 @@ const ICONS = {
   patch: svgI('<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>'),
   trim: svgI('<path d="M3 6h18"/><path d="M3 10c0 3 2.2 5 4.5 5S12 13 12 10c0 3 2.2 5 4.5 5S21 13 21 10V6"/><path d="M3 6v4"/>'),
   rug: svgI('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>'),
+  rect: svgI('<rect x="3" y="6" width="18" height="12" rx="1"/><rect x="6" y="9" width="12" height="6"/><path d="M1.5 8v8M22.5 8v8"/>'),
   undo: svgI('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
   redo: svgI('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
   dice: svgI('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.1" fill="currentColor"/><circle cx="15" cy="15" r="1.1" fill="currentColor"/><circle cx="15" cy="9" r="1.1" fill="currentColor"/><circle cx="9" cy="15" r="1.1" fill="currentColor"/>'),
@@ -780,7 +835,7 @@ function iconEl(k) {
 // Icons on the fixed controls: the top bar, the view bar and the panel tabs.
 function decorate() {
   const put = (sel, k) => { const e = document.querySelector(sel); if (e) e.prepend(iconEl(k)); };
-  for (const k of ["tile", "patch", "trim", "rug"]) put(`#makeKind [data-make=${k}]`, k);
+  for (const k of ["tile", "patch", "trim", "rug", "rect"]) put(`#makeKind [data-make=${k}]`, k);
   $("undo").replaceChildren(iconEl("undo"));
   $("redo").replaceChildren(iconEl("redo"));
   put("#randomize", "dice");
@@ -911,8 +966,11 @@ function renderLayers() {
     const c = state.byId.get(baseId(l.id));
     const m = state.motifs.get(l.id);
     const kindName = { stamp: "Motif", band: "Border", cell: "Pattern" }[m?.kind || c?.kind] || "";
-    const rugRole = project.rug?.on && !project.rug.braid ? ({ centre: "Centre", ring: "Ring" }[l.role] || "Field") : "";
-    const badge = el("span", { className: "badge" + (rugRole ? " role-" + rugRole.toLowerCase() : ""), textContent: rugRole || kindName });
+    const onRug = project.rug?.on && (isRect() || !project.rug.braid);
+    const names = ROLE_NAMES[isRect() ? "rect" : "round"], roleKey = names[l.role] ? l.role : "field";
+    const rugRole = onRug ? names[roleKey] : "";
+    const badge = el("span", { className: "badge" + (rugRole ? " role-" + roleKey : ""), textContent: rugRole || kindName });
+    if (onRug && roleKey === "corner" && !isRect()) { badge.title = "Shows on a rectangular rug only"; badge.style.opacity = 0.5; }
     const row = el("div", { className: "layer" + (i === state.activeLayer ? " on" : "") + (l.hidden ? " off" : "") },
       el("img", { src: thumbOf(l.id), alt: "" }),
       el("span", { className: "nm" }, el("span", { className: "t", textContent: c ? name(c) : l.id }), badge));
@@ -945,7 +1003,7 @@ function renderLayerControls() {
   if (!m) return;
   const pct = (v) => Math.round(v * 100) + "%";
   shapeControls(host, l);
-  const onRug = project.rug?.on && !project.rug.braid && rugLayerControls(host, l, m);
+  const onRug = project.rug?.on && (isRect() || !project.rug.braid) && rugLayerControls(host, l, m);
   if (onRug) {
     // Centre and ring placement replace the usual position controls.
   } else if (m.kind === "stamp") {
@@ -993,7 +1051,7 @@ function renderLayerControls() {
   if (project.layers.length > 1 || l.set)
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   gradientControls(host, l, m);
-  if (!(project.rug?.on && (l.role === "ring" || l.role === "centre"))) effectControls(host, l);
+  if (!(project.rug?.on && ["ring", "centre", "corner"].includes(l.role))) effectControls(host, l);
 }
 
 // Finish: an effect worked on the layer's pixels (ikat bleed, cross stitch).

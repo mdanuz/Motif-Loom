@@ -177,7 +177,7 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
   const info = layoutInfo(project.layout, project.density);
   ctx.lineJoin = "round";
   const rug = project.rug?.on ? { ...RUG_DEFAULTS, ...project.rug } : null;
-  if (rug?.braid) {
+  if (rug?.braid && rug.shape !== "rect") {
     drawBraid(ctx, W, Ht, rug, pal);
     finishRug(ctx, W, Ht, rug, pal);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -188,6 +188,7 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     if (!motif || layer.hidden) continue;
     if (rug && layer.role === "ring") { drawRing(ctx, layer, motif, info, W, Ht, pal, rug); continue; }
     if (rug && layer.role === "centre") { drawCentre(ctx, layer, motif, info, W, Ht, pal, rug); continue; }
+    if (rug && layer.role === "corner") { if (rug.shape === "rect") drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project); continue; }
     const fx = EFFECTS[layer.effect];
     if (!fx) { drawLayer(ctx, layer, motif, info, W, Ht, pal, shift); continue; }
     // Effects work on the layer's pixels, so the layer is drawn on its own and composited.
@@ -473,16 +474,39 @@ function drawPatch(ctx, W, Ht, pc, pal) {
 // rug is cut to a circle and finished at the edge with binding, serging or fringe. A braided
 // rug instead coils one long three-strand braid out from the middle, in bands of colour.
 // Like a patch it is a single decal: everything outside the circle is transparent.
+//
+// A rectangular rug (shape "rect") is laid out the way most carpets are: a field, a medallion in
+// the middle (which can stretch into an oval along the length), quarter-medallions in the four
+// corners of the field, and borders running round it. A border repeats a whole number of times
+// along each side and turns each corner on a mitre (the pattern meets itself on the diagonal) or
+// round a corner block. Fringe runs along the two short ends only, as the warp ends of a woven
+// rug do. The rug lies across the square texture, long way left to right, transparent round it.
 
 export const RUG_EDGES = { none: "None", binding: "Binding", serging: "Serging", fringe: "Fringe" };
-export const RUG_DEFAULTS = { on: false, size: 0.96, edge: "binding", edgeWidth: 0.35, edgeColour: "ink", fringe: 0.12,
+export const RUG_DEFAULTS = { on: false, shape: "round", ratio: 0.6, size: 0.96, edge: "binding", edgeWidth: 0.35, edgeColour: "ink", fringe: 0.12,
   braid: false, coils: 10, band: 2, seed: 3 };
-export const RING_DEFAULTS = { inner: 0.72, outer: 0.9, count: 0, back: "ground" };
-export const CENTRE_DEFAULTS = { size: 0.4, back: "none" };
+export const RUG_RATIOS = { 0.8: "4:5", 0.667: "2:3", 0.6: "3:5", 0.5: "1:2", 0.333: "Runner 1:3" };
+export const RING_DEFAULTS = { inner: 0.72, outer: 0.9, count: 0, back: "ground", corner: "mitre" };
+export const CENTRE_DEFAULTS = { size: 0.4, back: "none", stretch: 1 };
+export const CORNER_DEFAULTS = { size: 0.45, back: "none" };
+
+// The rug's outline and body (inside any fringe), as half sizes about the middle. rs is the
+// body's short half: centres, rings and borders are all measured against it.
+export function rugGeom(W, Ht, rug) {
+  const cx = W / 2, cy = Ht / 2;
+  if (rug.shape !== "rect") {
+    const R = rugRadius(W, Ht, rug), Rb = bodyRadius(W, Ht, rug);
+    return { rect: false, cx, cy, hx: R, hy: R, bx: Rb, by: Rb, rs: Rb };
+  }
+  const hx = (rug.size * Math.min(W, Ht)) / 2, hy = hx * Math.min(1, Math.max(0.2, rug.ratio));
+  const f = rug.edge === "fringe" ? rug.fringe * hy : 0;
+  return { rect: true, cx, cy, hx, hy, bx: hx - f, by: hy, rs: hy };
+}
 
 const rugRadius = (W, Ht, rug) => (rug.size * Math.min(W, Ht)) / 2;
 // The body's edge: inside the fringe, if there is one.
-const bodyRadius = (W, Ht, rug) => rugRadius(W, Ht, rug) * (rug.edge === "fringe" ? 1 - rug.fringe : 1);
+// A rectangle allows a longer fringe on its ends than a round rug takes all round.
+const bodyRadius = (W, Ht, rug) => rugRadius(W, Ht, rug) * (rug.edge === "fringe" ? 1 - Math.min(rug.fringe, 0.25) : 1);
 const colourOf = (pal, key) => (key === "ground" ? pal.ground : pal[key] || pal.ink);
 
 function hexRGB(c) {
@@ -493,16 +517,9 @@ function hexRGB(c) {
 
 // One ring: the motif repeated across a strip as long as the ring's middle circumference and as
 // tall as the ring is wide, then wrapped round (top of the strip to the outside).
-function drawRing(ctx, layer, motif, info, W, Ht, pal, rug) {
-  const g = { ...RING_DEFAULTS, ...layer.ring };
-  const R = bodyRadius(W, Ht, rug), cx = W / 2, cy = Ht / 2;
-  const ro = Math.max(g.inner, g.outer) * R, ri = Math.min(g.inner, g.outer) * R;
-  if (ro - ri < 1) return;
-  const SH = Math.max(4, Math.round(ro - ri)), circ = 2 * Math.PI * ((ro + ri) / 2);
-  const aspect = motif.h / motif.w;
-  let count = Math.round(g.count) || Math.max(1, Math.round(circ / (SH / Math.min(aspect, 4))));
-  if (motif.kind === "stamp") count = Math.round(g.count) || Math.max(3, Math.round(circ / SH));
-  const SW = Math.max(16, Math.round(circ));
+// The motif repeated `count` times across a strip SW wide and SH tall (the top of the strip is the
+// ring's or border's outside edge). Whole repeats, so the strip wraps round seamlessly.
+function bandStrip(layer, motif, info, pal, SW, SH, count) {
   const strip = newCanvas(SW, SH), sg = strip.getContext("2d", { willReadFrequently: true });
   sg.lineJoin = "round";
   const cw = SW / count, mats = [];
@@ -516,7 +533,22 @@ function drawRing(ctx, layer, motif, info, W, Ht, pal, rug) {
     }
   }
   drawLayer(sg, { ...layer, effect: undefined }, motif, info, SW, SH, pal, 0, mats);
-  const src = sg.getImageData(0, 0, SW, SH).data;
+  return sg.getImageData(0, 0, SW, SH).data;
+}
+// How long one repeat of the motif is along a band SH tall.
+const bandUnit = (motif, SH) => (motif.kind === "stamp" ? SH : SH / Math.min(motif.h / motif.w, 4));
+
+function drawRing(ctx, layer, motif, info, W, Ht, pal, rug) {
+  if (rug.shape === "rect") { drawBorder(ctx, layer, motif, info, W, Ht, pal, rug); return; }
+  const g = { ...RING_DEFAULTS, ...layer.ring };
+  const R = bodyRadius(W, Ht, rug), cx = W / 2, cy = Ht / 2;
+  const ro = Math.max(g.inner, g.outer) * R, ri = Math.min(g.inner, g.outer) * R;
+  if (ro - ri < 1) return;
+  const SH = Math.max(4, Math.round(ro - ri)), circ = 2 * Math.PI * ((ro + ri) / 2);
+  let count = Math.round(g.count) || Math.max(1, Math.round(circ / bandUnit(motif, SH)));
+  if (motif.kind === "stamp") count = Math.round(g.count) || Math.max(3, Math.round(circ / SH));
+  const SW = Math.max(16, Math.round(circ));
+  const src = bandStrip(layer, motif, info, pal, SW, SH, count);
   // Paint the ring's own background, then lay the strip over it pixel by pixel.
   const x0 = Math.max(0, Math.floor(cx - ro)), y0 = Math.max(0, Math.floor(cy - ro));
   const x1 = Math.min(W, Math.ceil(cx + ro)), y1 = Math.min(Ht, Math.ceil(cy + ro));
@@ -544,22 +576,118 @@ function drawRing(ctx, layer, motif, info, W, Ht, pal, rug) {
   ctx.putImageData(img, x0, y0);
 }
 
-// The medallion: one copy of the motif in the middle (a tile pattern is cut to a disc).
-function drawCentre(ctx, layer, motif, info, W, Ht, pal, rug) {
-  const c = { ...CENTRE_DEFAULTS, ...layer.centre };
-  const R = bodyRadius(W, Ht, rug), cx = W / 2, cy = Ht / 2, rad = c.size * R;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (c.back !== "none") {
-    ctx.fillStyle = colourOf(pal, c.back);
-    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+// A border round a rectangular rug: four sides of the same band, each a whole number of repeats,
+// meeting on a mitre or round corner blocks. Drawn pixel by pixel from a strip per side length,
+// with the strip's top along the rug's outside edge on every side (it runs clockwise).
+function drawBorder(ctx, layer, motif, info, W, Ht, pal, rug) {
+  const g = { ...RING_DEFAULTS, ...layer.ring }, G = rugGeom(W, Ht, rug), { cx, cy } = G;
+  const a = (1 - Math.max(g.inner, g.outer)) * G.rs, b = (1 - Math.min(g.inner, g.outer)) * G.rs;
+  const ox = G.bx - a, oy = G.by - a, bw = b - a;
+  if (bw < 1 || ox <= bw || oy <= bw) return;
+  const block = g.corner === "block";
+  const SH = Math.max(4, Math.round(bw)), unit = bandUnit(motif, SH);
+  const Lh = 2 * ox - (block ? 2 : 1) * bw, Lv = 2 * oy - (block ? 2 : 1) * bw;
+  const nH = Math.round(g.count) || Math.max(1, Math.round(Lh / unit));
+  const nV = Math.round(g.count) ? Math.max(1, Math.round((g.count * Lv) / Lh)) : Math.max(1, Math.round(Lv / unit));
+  const SWh = Math.max(16, Math.round(Lh)), SWv = Math.max(16, Math.round(Lv));
+  const sh = bandStrip(layer, motif, info, pal, SWh, SH, nH), sv = bandStrip(layer, motif, info, pal, SWv, SH, nV);
+  // A corner block holds one repeat of the motif, mirrored into each corner.
+  let sq = null;
+  if (block) {
+    const c = newCanvas(SH, SH), q = c.getContext("2d", { willReadFrequently: true });
+    q.lineJoin = "round";
+    const k = (SH / 1000) * (motif.kind === "stamp" ? (layer.scale ?? 0.9) : 1);
+    const m = motif.kind === "stamp" ? [k, 0, 0, k, SH / 2, SH / 2] : [SH / 1000, 0, 0, SH / motif.h, SH / 2, SH / 2];
+    drawLayer(q, { ...layer, effect: undefined }, motif, info, SH, SH, pal, 0, [m]);
+    sq = q.getImageData(0, 0, SH, SH).data;
   }
+  const x0 = Math.max(0, Math.floor(cx - ox)), y0 = Math.max(0, Math.floor(cy - oy));
+  const x1 = Math.min(W, Math.ceil(cx + ox)), y1 = Math.min(Ht, Math.ceil(cy + oy));
+  if (x1 <= x0 || y1 <= y0) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const img = ctx.getImageData(x0, y0, x1 - x0, y1 - y0), d = img.data, iw = x1 - x0;
+  const back = g.back !== "none" ? hexRGB(colourOf(pal, g.back)) : null;
+  const wrap = (u) => u - Math.floor(u);
+  for (let y = y0; y < y1; y++) {
+    const dy = y + 0.5 - cy, dT = dy + oy, dB = oy - dy;
+    for (let x = x0; x < x1; x++) {
+      const dx = x + 0.5 - cx, dL = dx + ox, dR = ox - dx;
+      const m = Math.min(dT, dB, dL, dR);
+      if (m < 0 || m >= bw) continue;
+      let src, sx, sy, SW;
+      if (block && Math.min(dT, dB) < bw && Math.min(dL, dR) < bw) {
+        src = sq; SW = SH;
+        sx = Math.min(SH - 1, Math.floor(Math.min(dL, dR)));
+        sy = Math.min(SH - 1, Math.floor(Math.min(dT, dB)));
+      } else {
+        const off = block ? bw : bw / 2;
+        let u, horiz;
+        if (m === dT) { u = (dx + ox - off) / Lh; horiz = true; }
+        else if (m === dR) { u = (dy + oy - off) / Lv; horiz = false; }
+        else if (m === dB) { u = (ox - off - dx) / Lh; horiz = true; }
+        else { u = (oy - off - dy) / Lv; horiz = false; }
+        src = horiz ? sh : sv; SW = horiz ? SWh : SWv;
+        sx = Math.min(SW - 1, Math.floor(wrap(u) * SW));
+        sy = Math.min(SH - 1, Math.floor(m));
+      }
+      const o = ((y - y0) * iw + (x - x0)) * 4;
+      if (back) { d[o] = back[0]; d[o + 1] = back[1]; d[o + 2] = back[2]; d[o + 3] = 255; }
+      const si = (sy * SW + sx) * 4, al = src[si + 3] / 255;
+      if (al <= 0) continue;
+      d[o] = src[si] * al + d[o] * (1 - al);
+      d[o + 1] = src[si + 1] * al + d[o + 1] * (1 - al);
+      d[o + 2] = src[si + 2] * al + d[o + 2] * (1 - al);
+      d[o + 3] = Math.max(d[o + 3], src[si + 3]);
+    }
+  }
+  ctx.putImageData(img, x0, y0);
+}
+
+// The medallion: one copy of the motif in the middle (a tile pattern is cut to a disc). On a
+// rectangular rug it can stretch along the length into an oval.
+function drawCentre(ctx, layer, motif, info, W, Ht, pal, rug) {
+  const c = { ...CENTRE_DEFAULTS, ...layer.centre }, G = rugGeom(W, Ht, rug);
+  const { cx, cy } = G, rad = c.size * G.rs, st = G.rect ? Math.max(1, c.stretch || 1) : 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const shape = () => { ctx.beginPath(); ctx.ellipse(cx, cy, rad * st, rad, 0, 0, Math.PI * 2); };
+  if (c.back !== "none") { ctx.fillStyle = colourOf(pal, c.back); shape(); ctx.fill(); }
   const k = (2 * rad) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
   const a = ((layer.rot || 0) * Math.PI) / 180, f = layer.flip ? -1 : 1;
-  const m = [k * Math.cos(a) * f, -k * Math.sin(a), k * Math.sin(a) * f, k * Math.cos(a), cx, cy];
+  const m = [k * Math.cos(a) * f * st, -k * Math.sin(a), k * Math.sin(a) * f * st, k * Math.cos(a), cx, cy];
   if (motif.kind === "stamp") { drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]); return; }
   ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+  shape(); ctx.clip();
   drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]);
+  ctx.restore();
+}
+
+// Quarter-medallions: the motif centred on each corner of the field (inside the innermost
+// border), mirrored so the four match, and cut to the field so only a quarter shows.
+function drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project) {
+  const c = { ...CORNER_DEFAULTS, ...layer.corner }, G = rugGeom(W, Ht, rug), { cx, cy } = G;
+  const rings = project.layers.filter((l) => l.role === "ring" && !l.hidden);
+  const inner = rings.length ? Math.min(...rings.map((l) => { const g = { ...RING_DEFAULTS, ...l.ring }; return Math.min(g.inner, g.outer); })) : 1;
+  const inset = (1 - inner) * G.rs, fx = G.bx - inset, fy = G.by - inset;
+  if (fx <= 0 || fy <= 0) return;
+  const rad = c.size * G.rs;
+  const k = (2 * rad) / Math.max(motif.w, motif.h) * (motif.kind === "stamp" ? 1 : SQRT2);
+  const a = ((layer.rot || 0) * Math.PI) / 180, f = layer.flip ? -1 : 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(cx - fx, cy - fy, 2 * fx, 2 * fy); ctx.clip();
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const px = cx + sx * fx, py = cy + sy * fy;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // drawing a motif leaves its own transform behind
+    if (c.back !== "none") { ctx.fillStyle = colourOf(pal, c.back); ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill(); }
+    // Mirror left to right and top to bottom, so each corner is a reflection of the first.
+    const mx = -sx * f, my = -sy;
+    const m = [k * Math.cos(a) * mx, -k * Math.sin(a) * my, k * Math.sin(a) * mx, k * Math.cos(a) * my, px, py];
+    if (motif.kind === "stamp") { drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]); continue; }
+    ctx.save();
+    ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.clip();
+    drawLayer(ctx, layer, motif, info, W, Ht, pal, 0, [m]);
+    ctx.restore();
+  }
   ctx.restore();
 }
 const SQRT2 = Math.SQRT2;
@@ -614,6 +742,7 @@ function drawBraid(ctx, W, Ht, rug, pal) {
 
 // Cut to the circle and finish the edge.
 function finishRug(ctx, W, Ht, rug, pal) {
+  if (rug.shape === "rect") { finishRect(ctx, W, Ht, rug, pal); return; }
   const cx = W / 2, cy = Ht / 2, R = rugRadius(W, Ht, rug), Rb = bodyRadius(W, Ht, rug);
   const ew = Math.max(1, rug.edgeWidth * 0.06 * Rb);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -650,6 +779,52 @@ function finishRug(ctx, W, Ht, rug, pal) {
       const a = (i / n) * Math.PI * 2, b = a + 0.25 * ew / Rb;
       ctx.moveTo(cx + Math.cos(a) * (Rb - ew), cy + Math.sin(a) * (Rb - ew));
       ctx.lineTo(cx + Math.cos(b) * Rb, cy + Math.sin(b) * Rb);
+    }
+    ctx.stroke();
+  }
+}
+
+// Cut to the rectangle and finish it: fringe on the two short ends (the warp ends), and the
+// binding or serging round the body.
+function finishRect(ctx, W, Ht, rug, pal) {
+  const G = rugGeom(W, Ht, rug), { cx, cy, bx, by, hx } = G;
+  const ew = Math.max(1, rug.edgeWidth * 0.06 * G.rs);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillRect(cx - bx, cy - by, 2 * bx, 2 * by);
+  ctx.globalCompositeOperation = "source-over";
+  if (rug.edge === "fringe") {
+    const n = Math.round((2 * by) / Math.max(2, ew * 0.55));
+    ctx.strokeStyle = colourOf(pal, rug.edgeColour === "ink" ? "f1" : rug.edgeColour);
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(1, ew * 0.22);
+    ctx.beginPath();
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < n; i++) {
+        const y = cy - by + ((i + 0.5) / n) * 2 * by, j = Math.sin((i + (s > 0 ? 977 : 0)) * 12.9898) * 43758.5453;
+        const len = (hx - bx) * (0.82 + 0.18 * (j - Math.floor(j)));
+        ctx.moveTo(cx + s * (bx - ew * 0.3), y);
+        ctx.lineTo(cx + s * (bx + len), y + (j - Math.floor(j) - 0.5) * ew * 0.4);
+      }
+    }
+    ctx.stroke();
+  }
+  if (rug.edge === "none") return;
+  ctx.strokeStyle = colourOf(pal, rug.edgeColour);
+  ctx.lineWidth = ew;
+  ctx.strokeRect(cx - bx + ew / 2, cy - by + ew / 2, 2 * bx - ew, 2 * by - ew);
+  if (rug.edge === "serging") {
+    const step = Math.max(1.5, ew * 0.18), lean = ew * 0.25;
+    ctx.strokeStyle = pal.ground;
+    ctx.lineWidth = Math.max(0.6, ew * 0.05);
+    ctx.beginPath();
+    for (let x = cx - bx; x < cx + bx; x += step) {
+      ctx.moveTo(x, cy - by + ew); ctx.lineTo(x + lean, cy - by);
+      ctx.moveTo(x, cy + by - ew); ctx.lineTo(x + lean, cy + by);
+    }
+    for (let y = cy - by; y < cy + by; y += step) {
+      ctx.moveTo(cx - bx + ew, y); ctx.lineTo(cx - bx, y + lean);
+      ctx.moveTo(cx + bx - ew, y); ctx.lineTo(cx + bx, y + lean);
     }
     ctx.stroke();
   }

@@ -22,7 +22,7 @@ and Enter pick one. **?** (the key, or the button on the canvas) lists every sho
 moon button switches between the graphite dark theme and a light one; the 3D backdrop follows it.
 A short welcome card shows on the first visit (and again from Search, "Show the welcome card").
 
-- **Top bar.** What you are making: **Tile**, **Patch**, **Trim** or **Round rug** (one at a time;
+- **Top bar.** What you are making: **Tile**, **Patch**, **Trim**, **Round rug** or **Rectangle rug** (one at a time;
   only the chosen one's settings show under Layout). Then Undo and Redo (Ctrl+Z, Ctrl+Y),
   **Randomize** with its style menu beside it, **Keep**, and **Export**, which opens the export
   dialog (size, normal format, batch export and trim sheets).
@@ -126,8 +126,35 @@ Each layer then has a role (Layer panel > **On the rug**):
 in bands of colour from Ground, Fill A and Fill B with Ink in the creases; **Coils**, **Coils per
 colour** and **Colour order** set it.
 
-In 3D, the **Round rug** model shows the whole design once across the rug, with the fringe lying
+In 3D, the **Rug** model shows the whole design once across the rug, with the fringe lying
 flat. Exports add an Opacity map, as for patches.
+
+## Rectangular rugs
+
+Most carpets are laid out the same way: an open field, a medallion in the middle, a quarter of
+a medallion in each corner of the field, and borders running round it. **Rectangle rug** (top
+bar) makes one, long way left to right, in **Proportions** 4:5, 2:3, 3:5, 1:2 or a 1:3 runner.
+Switching to it keeps your layers as the field and adds a medallion, matching corners and three
+borders (or adds the corners to a round-rug design you already have).
+
+The roles (Layer panel > **On the rug**):
+- **Field**, as for a round rug.
+- **Medallion**: as a round rug's Centre, plus **Stretch** to draw it out along the length into
+  an oval.
+- **Corners**: the motif centred on each corner of the field, inside the innermost border,
+  mirrored so the four match and cut to the field so a quarter shows. **Size**, **Rotate** and
+  **Behind it**.
+- **Border**: a band round the rug between **Inner edge** and **Outer edge** (shares of the way
+  out from the middle across the short side). It repeats a whole number of times along each
+  side (**Repeats along**: Auto fits each side, or set the long side's count), and turns each
+  corner on a **Mitre** (the pattern meets itself on the diagonal) or round **Corner blocks**
+  (one repeat, mirrored into each corner). **Add a border** adds one inside the innermost.
+
+**Edge** is as for a round rug, except that **Fringe** runs along the two short ends only, as the
+warp ends of a woven rug do, and can be longer. Braiding is for round rugs only. The rug lies
+across the square texture, transparent round it, so the export is still a square set with an
+Opacity map (a 3:5 rug at 1024 px fills 984 × 590 of it). In 3D the **Rug** model becomes a
+rectangular rug of the same proportions, with the fringe lying flat beyond each end.
 
 ## Lace trims
 

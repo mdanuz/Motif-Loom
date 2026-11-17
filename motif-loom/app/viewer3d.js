@@ -207,8 +207,67 @@ function roundRug(R, t, b, decal = false) {
   return [top, rim, bottom];
 }
 
+// A rectangular rug for a rectangular-rug design: a soft slab (rounded top edge, a rim, an
+// underside) the size of the rug's body, with the fringe lying flat beyond each short end. The
+// whole texture maps once across it, centred, as for the round rug decal. Built per proportion.
+function rectRug(A, ratio, fringe, t, b) {
+  const B = A * ratio, Ab = A - fringe * B, c = [0, 0, 0];
+  const planar = (p) => [p[0] / (2 * A), p[2] / (2 * A)];
+  // Thickness falls away over the last b of the edge, on a quarter circle.
+  const edgeY = (x, z) => {
+    const d = Math.min(Ab - Math.abs(x), B - Math.abs(z));
+    return d >= b ? t / 2 : t / 2 - (b - Math.sqrt(Math.max(0, b * b - (b - d) * (b - d))));
+  };
+  // Grid points crowd towards the edges, where the rounding is.
+  const ease = (u) => { const w = 2 * u - 1; return (Math.sign(w) * (1 - (1 - Math.abs(w)) ** 1.6)) / 2 + 0.5; };
+  const top = {
+    seg: [260, Math.max(60, Math.round(260 * ratio))], c,
+    f: (u, v) => { const x = (ease(u) - 0.5) * 2 * Ab, z = (ease(v) - 0.5) * 2 * B; return [x, edgeY(x, z), z]; },
+  };
+  top.uv = (u, v) => planar(top.f(u, v));
+  const P = 4 * Ab + 4 * B;
+  const around = (u) => {
+    let s2 = u * P;
+    if (s2 < 2 * Ab) return [-Ab + s2, -B];
+    s2 -= 2 * Ab;
+    if (s2 < 2 * B) return [Ab, -B + s2];
+    s2 -= 2 * B;
+    if (s2 < 2 * Ab) return [Ab - s2, B];
+    s2 -= 2 * Ab;
+    return [-Ab, B - s2];
+  };
+  const rim = {
+    seg: [400, 2], c,
+    f: (u, v) => { const [x, z] = around(u); return [x, t / 2 - b - v * (t - b), z]; },
+    // The rim takes the colour just inside the rug's edge (its binding).
+    uv: (u) => { const [x, z] = around(u); return planar([x * 0.993, 0, z * 0.993]); },
+  };
+  const bottom = {
+    seg: [8, 8], c,
+    f: (u, v) => [(u - 0.5) * 2 * Ab, -t / 2, (v - 0.5) * 2 * B],
+  };
+  bottom.uv = (u, v) => planar(bottom.f(u, v));
+  const parts = [top, rim, bottom];
+  if (Ab < A - 1e-4) {
+    for (const sg of [-1, 1]) {
+      const fr = {
+        seg: [8, 40], c: [sg * (Ab + A) / 2, -1, 0],
+        f: (u, v) => [sg * (Ab + u * (A - Ab)), -t / 2 + 0.004, (v - 0.5) * 2 * B],
+      };
+      fr.uv = (u, v) => planar(fr.f(u, v));
+      parts.push(fr);
+    }
+  }
+  return parts;
+}
+
 function buildMesh(kind) {
-  const S = SHAPES[kind], e = 1e-4;
+  let S = SHAPES[kind];
+  if (!S && kind.startsWith("rect:")) {
+    const [, ratio, fringe] = kind.split(":").map(Number);
+    S = { parts: rectRug(1.4, ratio, fringe, 0.06, 0.03) };
+  }
+  const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
   const P = [], Nn = [], Tn = [], Bn = [], UV = [], I = [];
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -336,7 +395,8 @@ export function createViewer(canvas) {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const flat = view.mode === "lit";
     const decal = !flat && view.decal && view.shape === "rug";
-    const m = mesh(flat ? "plane" : decal ? "rugDecal" : view.shape);
+    const rectKind = decal && view.rugRatio ? `rect:${view.rugRatio.toFixed(3)}:${(view.rugFringe || 0).toFixed(3)}` : null;
+    const m = mesh(flat ? "plane" : rectKind || (decal ? "rugDecal" : view.shape));
     const asp = w / h;
     let proj, vw, model, cam;
     if (flat) {
@@ -354,7 +414,7 @@ export function createViewer(canvas) {
     gl.uniformMatrix4fv(U("uProj"), false, proj);
     gl.uniformMatrix4fv(U("uView"), false, vw);
     gl.uniformMatrix4fv(U("uModel"), false, model);
-    // A decal rug maps the rug's circle (rugSize of the texture) onto the disc, centred.
+    // A decal rug maps the rug (rugSize of the texture across) onto the model, centred.
     const rep = decal ? (view.rugSize || 1) : view.repeat;
     gl.uniform2f(U("uRep"), rep * m.aspect[0], rep * m.aspect[1]);
     gl.uniform2f(U("uOff"), decal ? 0.5 : 0, decal ? 0.5 : 0);
