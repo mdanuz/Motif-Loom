@@ -1452,3 +1452,328 @@ STAMP_SPECS = [
     spec("guilloche_rosette", guilloche_rosette, "Guilloche Rosette", KNOT, False,
          [("lobes", "Lobes", 3, 30, 1), ("lines", "Lines", 3, 24, 1), ("depth", "Depth", 0, 0.25, 0.005)]),
 ]
+
+
+# ---- Batik (Java) -------------------------------------------------------------------------
+
+def outline_wrap(out, width=5):
+    """Ink along every border between two indices, wrapping round the tile edges."""
+    p = width + 2
+    ext = np.pad(out, p, mode="wrap")
+    e = np.zeros(ext.shape, bool)
+    e[:, 1:] |= ext[:, 1:] != ext[:, :-1]
+    e[1:, :] |= ext[1:, :] != ext[:-1, :]
+    e = np.asarray(Image.fromarray(e.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(width))) > 0
+    res = out.copy()
+    res[e[p:-p, p:-p]] = 1
+    return res
+
+
+def kawung(k=3, plump=0.5, lw=0.011, inner=0.45):
+    """Kawung: four ovals round every grid point, laid along the diagonals like the halves of a
+    palm fruit, so four tips also meet at every cell centre; a seed line in each oval and a
+    small lozenge in the gaps between."""
+    k = int(k)
+    x, y = G.grid()
+    fu, fv = G.frac(x * k), G.frac(y * k)
+    a = 0.25 * SQ2 * 0.98
+    b = a * plump
+    out = np.zeros(x.shape, np.uint8)
+    ink = np.zeros(x.shape, bool)
+    for cx, cy, sgn in ((0.25, 0.25, 1), (0.75, 0.75, 1), (0.75, 0.25, -1), (0.25, 0.75, -1)):
+        dx, dy = fu - cx, fv - cy
+        along = (dx + sgn * dy) / SQ2
+        across = (dx - sgn * dy) / SQ2
+        r = np.hypot(along / a, across / b)
+        out[r < 1] = 2
+        out[r < inner] = 3
+        ink |= np.abs(r - 1) * b * k < lw
+        ink |= np.abs(r - inner) * b * k < lw * 0.6
+    for cx, cy in ((0.5, 0.0), (0.0, 0.5), (0.5, 1.0), (1.0, 0.5)):
+        c = np.abs(fu - cx) + np.abs(fv - cy)
+        out[c < 0.07] = 3
+        ink |= np.abs(c - 0.07) * k < lw * 0.6
+    for cx, cy in ((0, 0), (0.5, 0.5)):
+        ink |= np.hypot(G.wrap(fu - cx), G.wrap(fv - cy)) < 0.035
+    out[ink] = 1
+    return out
+
+
+def parang(bands=3, reps=2, wave=0.3, lw=0.008):
+    """Parang: diagonal bands of S-shaped blades with echo lines, each band edged by a narrow
+    border of small lozenges."""
+    bands, reps = int(bands), int(reps)
+    x, y = G.grid()
+    t = (x + y) * bands
+    u = G.frac(t)
+    s = (x - y) * reps
+    c = 0.41 + wave * 0.5 * np.sin(TAU * s)
+    out = np.where(u < c, 2, 3).astype(np.uint8)
+    sc = 1 / (bands * SQ2)
+    for off, wd in ((0, 1.0), (-0.11, 0.6), (0.11, 0.6), (-0.22, 0.45), (0.22, 0.45)):
+        line = np.abs(u - (c + off)) * sc < lw * wd
+        out[line & (u < 0.82)] = 1
+    sep = u >= 0.82
+    out[sep] = 0
+    dia = np.abs(G.frac(s * 3) - 0.5) * 0.9 + np.abs(u - 0.91) * 2.2 < 0.13
+    out[sep & dia] = 2
+    out[(np.abs(u - 0.82) * sc < lw * 0.7) | (np.abs(u - 1) * sc < lw * 0.7) | (u * sc < lw * 0.7)] = 1
+    return out
+
+
+def ceplok(seed=5, k=3, petals=8, plump=0.6):
+    """Ceplok: a family of four-fold rosettes in a square grid, petals, rings and corner
+    quarter-flowers joining the neighbours; the seed picks the variant."""
+    r = np.random.default_rng(seed)
+    k, n = int(k), int(petals)
+    x, y = G.grid()
+    fu, fv = G.frac(x * k) - 0.5, G.frac(y * k) - 0.5
+    R, th = np.hypot(fu, fv), np.arctan2(fv, fu)
+    out = np.zeros(x.shape, np.uint8)
+    ring = r.random() < 0.6
+    leaves = r.random() < 0.6
+    cor = 0.14 + 0.12 * r.random()
+    if leaves:      # diagonal leaves reaching to the corners
+        d = np.abs(np.sin(2 * th))
+        out[(R < 0.55) & (R > 0.18) & (np.abs(np.cos(2 * th)) < 0.25 * (1 - R) + 0.02) & (d > 0.5)] = 3
+    shape = np.abs(np.cos(n * th / 2)) ** plump
+    out[R < 0.38 * shape] = 2
+    out[R < 0.2 * shape] = 3
+    if ring:
+        out[np.abs(R - 0.24) < 0.025] = 0
+    out[R < 0.07] = 2
+    Rc = np.hypot(G.wrap(fu + 0.5), G.wrap(fv + 0.5))
+    out[Rc < cor] = 3
+    out[Rc < cor * 0.5] = 2
+    return outline_wrap(out, 5)
+
+
+def truntum(k=5, size=0.4, dots=1):
+    """Truntum: small eight-point flowers scattered on a dark ground in a diamond grid, with
+    tiny dots between."""
+    k = int(k)
+    ops = []
+    for j in range(2 * k):
+        for i in range(k):
+            cx, cy = (i + (0.5 if j % 2 else 0)) / k, j / (2 * k)
+            big = (i + j // 2) % 2 == 0
+            rr = size / k * (1 if big else 0.7)
+            pts = []
+            for q in range(16):
+                rad = rr if q % 2 == 0 else rr * 0.45
+                a = q * math.pi / 8
+                pts.append((cx + rad * math.cos(a), cy + rad * math.sin(a)))
+            ops.append(("poly", 2, pts))
+            ops.append(("disc", 3, rr * 0.3, (cx, cy)))
+            ops.append(("disc", 1, rr * 0.1, (cx, cy)))
+            if dots:
+                ops.append(("disc", 3, 0.05 / k, ((cx + 0.5 / k) % 1, cy)))
+    return render(ops, 1.0, 0)
+
+
+# ---- Fair Isle (Shetland) -----------------------------------------------------------------
+
+def _peerie(kind, w, h=5):
+    g = np.zeros((h, w), bool)
+    c = h // 2
+    for yy in range(h):
+        for xx in range(w):
+            dx, dy = abs(xx - w // 2), abs(yy - c)
+            if kind == 0:
+                g[yy, xx] = (xx + yy) % w == 0 or (xx - yy) % w == 0
+            elif kind == 1:
+                g[yy, xx] = dx + dy == min(c, w // 2)
+            elif kind == 2:
+                g[yy, xx] = (xx % 2 == 0) and (yy % 2 == 1)
+            else:
+                g[yy, xx] = (dx == 0 and dy <= 1) or (dy == 0 and dx <= 1)
+    return g
+
+
+def fair_isle(seed=3, reps=2, style=1):
+    """Fair Isle: bands of large O and X motifs between small 'peerie' bands, two colours to a
+    row, knitted stitch by stitch."""
+    r = np.random.default_rng(seed)
+    reps = int(reps)
+    W = 24 * reps
+    rows = []
+
+    def band(grid, bg, fg):
+        for row in grid:
+            rows.append(np.where(row, fg, bg))
+
+    def plain(c):
+        rows.append(np.full(W, c))
+
+    for part in range(2):
+        pw = int(r.choice([4, 6, 8, 12]))
+        pk = int(r.integers(0, 4))
+        pg = np.tile(_peerie(pk, pw), (1, W // pw))
+        bg, fg = (3, 1) if part == 0 else (2, 1)
+        plain(1)
+        band(pg, bg, fg)
+        plain(1)
+        # OXO band: alternate O and X motifs, 12 stitches each, 11 rows.
+        g = np.zeros((11, W), bool)
+        for m in range(2 * reps):
+            for yy in range(11):
+                for xx in range(12):
+                    dx, dy = abs(xx - 5.5), abs(yy - 5)
+                    if m % 2 == 0:
+                        oc = max(dx, dy, (dx + dy) * 0.72)
+                        on = 3.4 <= oc <= 4.6 or (dx + dy <= 1.5)
+                    else:
+                        on = (abs(dx - dy) < 0.8 and max(dx, dy) <= 5) or (dx + dy <= 1.5)
+                    g[yy, m * 12 + xx] = on
+        band(g, 0, 2 if part == 0 else 3)
+    grid = np.array(rows)
+    gh, gw = grid.shape
+    sa = 0.8 if style else 1.0
+    asp = gh * sa / gw
+    x, y = G.grid(asp)
+    ci = np.floor(x * gw).astype(int) % gw
+    cj = np.floor(y * gw / sa).astype(int) % gh
+    val = grid[cj, ci].astype(np.uint8)
+    if style:
+        fx, fy = G.frac(x * gw), G.frac(y * gw / sa)
+
+        def seg(px, py, ax, ay, bx, by):
+            vx, vy = bx - ax, by - ay
+            t = np.clip(((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy), 0, 1)
+            return np.hypot(px - ax - t * vx, (py - ay - t * vy) * sa)
+
+        legs = np.minimum(seg(fx, fy, 0.12, 0.0, 0.5, 0.95), seg(fx, fy, 0.88, 0.0, 0.5, 0.95))
+        val = np.where(legs < 0.24, val, 1).astype(np.uint8)
+    return val
+
+
+# ---- Stepped frets (the Americas) ---------------------------------------------------------
+
+def xicalcoliuhqui(steps=3, reps=3, gap=1):
+    """Xicalcoliuhqui, the Mesoamerican stepped fret: stairs that rise and turn into a square
+    hook, interlocked with the same fret turned upside down from above."""
+    n, reps, gp = int(steps), int(reps), int(gap)
+    P = n + 3 + gp
+    H = 2 * n + 1 + 2
+    pts = [(0, 0)]
+    for s in range(n):
+        pts += [(s, s + 1), (s + 1, s + 1)] if s < n - 1 else [(s, s + 1)]
+    pts += [(n + 2, n), (n + 2, n - 3), (n, n - 3), (n, n - 2), (n + 1, n - 2), (n + 1, n - 1), (n - 1, n - 1), (n - 1, 0)]
+    pts = [(px, py) for px, py in pts]
+    Wd = P * reps
+    ops = []
+    for k in range(reps + 1):
+        x0 = k * P
+        A = [((x0 + px) / Wd, (H - 1 - py) / Wd) for px, py in pts]
+        B = [((x0 + P / 2 + (n + 2) - px) / Wd, (1 + py) / Wd) for px, py in pts]
+        ops += [("poly", 2, A), ("poly", 3, B)]
+    asp = H / Wd
+    ops += [("poly", 1, [(0, 0), (1, 0), (1, 1 / Wd), (0, 1 / Wd)]), ("poly", 1, [(0, asp - 1 / Wd), (1, asp - 1 / Wd), (1, asp), (0, asp)])]
+    return render(ops, asp, 0)
+
+
+def chakana(k=3, steps=3, hole=0.35, offset=1):
+    """Chakana, the Andean stepped cross: three steps to each arm and a round hole at the
+    centre, set in a grid with small stepped diamonds between."""
+    k, st = int(k), int(steps)
+    x, y = G.grid()
+    out = np.zeros(x.shape, np.uint8)
+    rows = k if not offset else k
+    for j in range(rows):
+        for i in range(k):
+            cx = (i + 0.5 + (0.5 if (offset and j % 2) else 0)) / k
+            cy = (j + 0.5) / k
+            dx, dy = np.abs(G.wrap(x - cx)), np.abs(G.wrap(y - cy))
+            u = 0.42 / k / (st + 1)
+            m = np.zeros(x.shape, bool)
+            for s in range(st + 1):
+                m |= (dx <= (s + 1) * u) & (dy <= (st + 1 - s) * u)
+            out[m] = 2
+            inner = np.zeros(x.shape, bool)
+            for s in range(st + 1):
+                inner |= (dx <= (s + 1) * u - u * 0.35) & (dy <= (st + 1 - s) * u - u * 0.35)
+            out[m & ~inner] = 1
+            out[np.hypot(dx, dy) < hole * u * 1.6] = 3
+    # Small stepped diamonds between the crosses.
+    fu, fv = G.frac(x * k), G.frac(y * k)
+    d = np.floor(np.abs(G.wrap(fu)) * 16) + np.floor(np.abs(G.wrap(fv)) * 16)
+    out[(d <= 2) & (out == 0)] = 3
+    return out
+
+
+def tocapu(seed=6, k=6):
+    """Tocapu: a chequer of small square panels, each holding its own geometric sign, as on
+    Inca tunics."""
+    r = np.random.default_rng(seed)
+    k = int(k)
+    x, y = G.grid()
+    i = np.floor(x * k).astype(int) % k
+    j = np.floor(y * k).astype(int) % k
+    fu, fv = G.frac(x * k), G.frac(y * k)
+    kind = r.integers(0, 7, (k, k))[j, i]
+    bg = r.choice([0, 2, 3], (k, k))[j, i]
+    fg = np.where(bg == 2, 3, np.where(bg == 3, 2, r.choice([2, 3], (k, k))[j, i]))
+    du, dv = np.abs(fu - 0.5), np.abs(fv - 0.5)
+    sq = np.maximum(du, dv)
+    sigs = [
+        (np.floor(fu * 4) + np.floor(fv * 4)).astype(int) % 2 == 0,
+        fu > fv,
+        (np.floor(sq * 8).astype(int) % 2 == 0),
+        (np.floor(du * 6) + np.floor(dv * 6)) <= 2,
+        ((du < 0.12) | (dv < 0.12)) & (sq < 0.38),
+        np.floor(fv * 6).astype(int) % 2 == 0,
+        (np.abs(du - dv) < 0.07) & (sq < 0.4),
+    ]
+    on = np.select([kind == q for q in range(6)], sigs[:6], sigs[6])
+    out = np.where(on, fg, bg).astype(np.uint8)
+    out[(np.minimum(fu, 1 - fu) < 0.03) | (np.minimum(fv, 1 - fv) < 0.03)] = 1
+    return out
+
+
+# ---- Jogakbo (Korea) ----------------------------------------------------------------------
+
+def jogakbo(seed=4, size=0.03, seam=0.005, allowance=0.4):
+    """Jogakbo: wrapping-cloth patchwork of scraps, cut into rectangles of every size and joined
+    with flat seams, the folded seam allowances showing darker through the sheer cloth."""
+    r = np.random.default_rng(seed)
+    todo = [(0.0, 0.0, 1.0, 1.0)]
+    leaves = []
+    while todo:
+        x0, y0, x1, y1 = todo.pop()
+        w, h = x1 - x0, y1 - y0
+        if w * h < size * (0.5 + r.random()) or min(w, h) < 0.05:
+            leaves.append((x0, y0, x1, y1))
+            continue
+        t = 0.25 + 0.5 * r.random()
+        if (w > h) ^ (r.random() < 0.2):
+            xm = x0 + w * t
+            todo += [(x0, y0, xm, y1), (xm, y0, x1, y1)]
+        else:
+            ym = y0 + h * t
+            todo += [(x0, y0, x1, ym), (x0, ym, x1, y1)]
+    ops, seams = [], []
+    a = seam * 2.6
+    for x0, y0, x1, y1 in leaves:
+        c = int(r.choice([0, 2, 3, 0, 2]))
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        ops.append(("poly", c, box))
+        if r.random() < allowance:
+            band = 3 if c != 3 else 2
+            ops += [("poly", band, [(x0, y0), (x1, y0), (x1, y0 + a), (x0, y0 + a)]),
+                    ("poly", band, [(x0, y0), (x0 + a, y0), (x0 + a, y1), (x0, y1)])]
+        seams.append(("line", 1, seam, box + [box[0]]))
+    return render(ops + seams, 1.0, 0)
+
+
+BATIK, STEP = "Batik", "Key Patterns"
+CELL_SPECS += [
+    spec("kawung", kawung, "Kawung", BATIK, False, [("k", "Repeats", 1, 8, 1), ("plump", "Plumpness", 0.3, 0.9, 0.01), ("lw", "Line", 0.004, 0.03, 0.001), ("inner", "Seed", 0.2, 0.8, 0.01)]),
+    spec("parang", parang, "Parang", BATIK, False, [("bands", "Bands", 1, 6, 1), ("reps", "Blades", 1, 6, 1), ("wave", "Wave", 0, 0.6, 0.01), ("lw", "Line", 0.003, 0.02, 0.001)]),
+    spec("ceplok", ceplok, "Ceplok Rosettes", BATIK, False, [SEED, ("k", "Repeats", 1, 6, 1), ("petals", "Petals", 4, 16, 2), ("plump", "Plumpness", 0.2, 2, 0.05)]),
+    spec("truntum", truntum, "Truntum Flowers", BATIK, False, [("k", "Repeats", 2, 12, 1), ("size", "Flower", 0.15, 0.45, 0.01), ("dots", "Dots", 0, 1, 1)]),
+    spec("fair_isle", fair_isle, "Fair Isle Bands", TEX, True, [SEED, ("reps", "Repeats", 1, 4, 1), ("style", "Knit stitch", 0, 1, 1)]),
+    spec("jogakbo", jogakbo, "Jogakbo Patchwork", TEX, True, [SEED, ("size", "Piece size", 0.008, 0.12, 0.002), ("seam", "Seam", 0.002, 0.015, 0.0005), ("allowance", "Seam allowances", 0, 1, 0.05)]),
+    spec("tocapu", tocapu, "Tocapu Squares", TEX, True, [SEED, ("k", "Squares", 2, 12, 1)]),
+    spec("xicalcoliuhqui", xicalcoliuhqui, "Xicalcoliuhqui Stepped Fret", STEP, True, [("steps", "Steps", 2, 6, 1), ("reps", "Repeats", 1, 6, 1), ("gap", "Gap", 0, 3, 1)]),
+    spec("chakana", chakana, "Chakana Crosses", STEP, True, [("k", "Repeats", 1, 6, 1), ("steps", "Steps", 1, 5, 1), ("hole", "Centre", 0, 1, 0.05), ("offset", "Offset rows", 0, 1, 1)]),
+]

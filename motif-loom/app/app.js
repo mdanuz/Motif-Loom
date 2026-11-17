@@ -36,6 +36,10 @@ const PALETTES = [
   ["Mezen", "#efe2c4", "#1f1a17", "#a8321f", "#c9a36a"],
   ["Shibori Indigo", "#1e2f5e", "#e7ecf2", "#3b5a99", "#7f99c9"],
   ["Zellige", "#f0ebe0", "#1b2f4a", "#1f7a6d", "#c9a227"],
+  ["Batik Sogan", "#e9dcc0", "#2a1a10", "#7a4a22", "#2d3550"],
+  ["Fair Isle", "#efe6d2", "#2b2a3a", "#b4382d", "#3d6b8f"],
+  ["Andean", "#b8322a", "#1d1a17", "#e2b23a", "#2f6a5a"],
+  ["Jogakbo Ramie", "#ebe6d6", "#4b3f33", "#c9b98f", "#9fb3a6"],
 ];
 
 const DEFAULTS = {
@@ -1119,11 +1123,11 @@ const SYMMETRIC = ["p2", "pm", "pg", "cm", "pmm", "pmg", "pgg", "cmm", "p4", "p4
 const STRAIGHT = ["grid", "halfdrop", "brick", "hexgrid"];
 const GEOMETRIC = ["Triangles & Rhombs", "Chequers & Squares", "Crosses", "Key Patterns", "Steps & Pavements",
   "Metopes & Right Angles", "Circles", "Waves, Mats & Zigzags", "Rebuilt Geometry", "Generated Geometry", "Voronoi",
-  "Islamic Stars", "Tilings & Paving", "Lattices", "Textiles"];
+  "Islamic Stars", "Tilings & Paving", "Lattices", "Textiles", "Batik"];
 const LINEAR = ["Spirals", "Twists & Plaits", "Key Patterns", "Waves, Mats & Zigzags", "Skirls", "Festoons & Scales", "Arabesque & Borders",
   "Generated Geometry", "Procedural", "Voronoi", "Knots & Line Drawings", "Lattices"];
 const ABSTRACT = ["Spirals", "Skirls", "Emblems & Waves", "Arabesque & Borders", "Shields & Discs", "Circles", "Festoons & Scales", "Twists & Plaits",
-  "Procedural", "Voronoi", "Knots & Line Drawings", "Natural"];
+  "Procedural", "Voronoi", "Knots & Line Drawings", "Natural", "Batik"];
 
 // families: motif families to draw from (all if left out). simple: keep the simplest share of
 // motifs by point count (0.35 = the simplest 35%). plain: no line-weight or line-colour changes,

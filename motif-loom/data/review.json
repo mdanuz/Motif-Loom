@@ -9056,5 +9056,41 @@
 "gen_guilloche_rosette": {
 "status": "approved",
 "name": "Guilloche Rosette"
+},
+"cell_kawung": {
+"status": "approved",
+"name": "Kawung"
+},
+"cell_parang": {
+"status": "approved",
+"name": "Parang"
+},
+"cell_ceplok": {
+"status": "approved",
+"name": "Ceplok Rosettes"
+},
+"cell_truntum": {
+"status": "approved",
+"name": "Truntum Flowers"
+},
+"cell_fair_isle": {
+"status": "approved",
+"name": "Fair Isle Bands"
+},
+"cell_jogakbo": {
+"status": "approved",
+"name": "Jogakbo Patchwork"
+},
+"cell_tocapu": {
+"status": "approved",
+"name": "Tocapu Squares"
+},
+"cell_xicalcoliuhqui": {
+"status": "approved",
+"name": "Xicalcoliuhqui Stepped Fret"
+},
+"cell_chakana": {
+"status": "approved",
+"name": "Chakana Crosses"
 }
 }

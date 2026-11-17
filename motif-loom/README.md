@@ -123,7 +123,7 @@ than they are wide. Exports and material bakes use the same weight.
 from (Greek black-figure, Byzantine gold, Egyptian faience and so on), plus twelve after the dyes
 and pigments of the world patterns below (Ajrakh indigo and madder, Kente, Kolam rice on earth,
 Bogolan, Ndebele, Kuba raffia, Gzhel cobalt, Khokhloma, Rushnyk, Mezen, Shibori indigo,
-Zellige). **Generate** builds a new
+Zellige, Batik sogan, Fair Isle, Andean, Jogakbo ramie). **Generate** builds a new
 palette from colour theory instead. Pick a scheme beside it (monochromatic, analogous,
 complementary, split-complementary, triadic or square) or leave it on Any. It works in OKLCH, where
 equal steps look equally different, and assigns roles by the 60-30-10 rule: a calm Ground, Fill A
@@ -149,7 +149,9 @@ two fills look alike, whichever way the colours were chosen.
   triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
   of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
 
-**World patterns.** A further 63, from pattern traditions around the world (`gen_world.py`):
+**World patterns.** A further 72, from pattern traditions around the world (`gen_world.py`):
+- **Batik** (Java): kawung (four ovals round every point, on the diagonals), parang (diagonal
+  bands of S-shaped blades), ceplok rosettes (the seed picks the variant), truntum flowers.
 - **Knots & Line Drawings**: kolam loops and pulli kolam web (South India), sona sand drawings and
   Lunda designs (Chokwe, Angola), Celtic knotwork and interlace panel, hexagonal Truchet, Moore
   curve, guilloche waves and a guilloche rosette. Kolam, sona, Lunda and Celtic share one model,
@@ -172,7 +174,11 @@ two fills look alike, whichever way the colours were chosen.
   triangles (uroko).
 - **Textiles**: tartan (a mirrored sett in 2/2 twill), gingham, twill, satin and basketweave cloth
   woven thread by thread, kente strips, bandhani tie-dye dots, Kuba labyrinth, rushnyk cross-stitch
-  embroidery, Mezen borders, bogolan marks, Ndebele panels.
+  embroidery, Mezen borders, bogolan marks, Ndebele panels, Fair Isle bands (O and X motifs
+  between small peerie bands, knitted stitch by stitch), jogakbo patchwork (Korean wrapping-cloth
+  scraps with darker seam allowances), tocapu squares (Inca).
+- **Key Patterns**: the xicalcoliuhqui stepped fret (Mesoamerica) and chakana stepped crosses
+  (Andes), beside the Greek keys from the plates.
 - **Natural**: Turing maze and spots, leopard rosettes, wood grain, veined marble.
 
 **Finish** (Layer panel) works a layer's pixels after it is drawn. **Ikat bleed** shifts bundles of
