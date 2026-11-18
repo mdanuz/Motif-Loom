@@ -190,7 +190,8 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     if (rug && layer.role === "centre") { drawCentre(ctx, layer, motif, info, W, Ht, pal, rug); continue; }
     if (rug && layer.role === "corner") { if (rug.shape === "rect") drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project); continue; }
     const fx = EFFECTS[layer.effect];
-    if (!fx) { drawLayer(ctx, layer, motif, info, W, Ht, pal, shift); continue; }
+    const mirror = rug && rug.mirror !== false;
+    if (!fx) { drawLayer(ctx, layer, motif, info, W, Ht, pal, shift); if (mirror) mirrorQuarters(ctx, W, Ht); continue; }
     // Effects work on the layer's pixels, so the layer is drawn on its own and composited.
     const c = newCanvas(ctx.canvas.width, ctx.canvas.height), g = c.getContext("2d", { willReadFrequently: true });
     g.lineJoin = "round";
@@ -201,11 +202,29 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(out, 0, 0);
     ctx.restore();
+    if (mirror) mirrorQuarters(ctx, W, Ht);
   }
   if (rug) finishRug(ctx, W, Ht, rug, pal);
   else if (project.patch?.on) drawPatch(ctx, W, Ht, { ...PATCH_DEFAULTS, ...project.patch }, pal);
   else if (project.trim?.on) drawTrim(ctx, W, Ht, { ...TRIM_DEFAULTS, ...project.trim }, pal, shift);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// A rug's field, mirrored four ways round the rug's centre (the top-left quarter reflected into
+// the others), as a woven rug's field is, so it sits square on the medallion and the borders
+// whatever the pattern's repeat.
+function mirrorQuarters(ctx, W, Ht) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const img = ctx.getImageData(0, 0, W, Ht), d = img.data, hw = W >> 1, hh = Ht >> 1;
+  for (let y = 0; y < Ht; y++) {
+    const sy = y < hh ? y : Ht - 1 - y;
+    for (let x = 0; x < W; x++) {
+      if (x < hw && y < hh) continue;
+      const sx = x < hw ? x : W - 1 - x, o = (y * W + x) * 4, so = (sy * W + sx) * 4;
+      d[o] = d[so]; d[o + 1] = d[so + 1]; d[o + 2] = d[so + 2]; d[o + 3] = d[so + 3];
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 // ---- Layer effects ------------------------------------------------------------------
@@ -483,7 +502,7 @@ function drawPatch(ctx, W, Ht, pc, pal) {
 // rug do. The rug lies across the square texture, long way left to right, transparent round it.
 
 export const RUG_EDGES = { none: "None", binding: "Binding", serging: "Serging", fringe: "Fringe" };
-export const RUG_DEFAULTS = { on: false, shape: "round", ratio: 0.6, size: 0.96, edge: "binding", edgeWidth: 0.35, edgeColour: "ink", fringe: 0.12,
+export const RUG_DEFAULTS = { on: false, shape: "round", mirror: true, ratio: 0.6, size: 0.96, edge: "binding", edgeWidth: 0.35, edgeColour: "ink", fringe: 0.12,
   braid: false, coils: 10, band: 2, seed: 3 };
 export const RUG_RATIOS = { 0.8: "4:5", 0.667: "2:3", 0.6: "3:5", 0.5: "1:2", 0.333: "Runner 1:3" };
 export const RING_DEFAULTS = { inner: 0.72, outer: 0.9, count: 0, back: "ground", corner: "mitre" };

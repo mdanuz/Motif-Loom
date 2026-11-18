@@ -655,11 +655,11 @@ function renderRug(host) {
       seg.append(b);
     }
     host.append(el("div", { className: "field" }, el("label", { textContent: "Proportions" }), seg));
-  } else {
-    const t0 = el("div", { className: "toggles" });
-    toggle(t0, "Braided (one braid coiled from the middle)", rg.braid, (v) => { project.rug = { ...rg, braid: v }; });
-    host.append(t0);
   }
+  const t0 = el("div", { className: "toggles" });
+  if (!rect) toggle(t0, "Braided (one braid coiled from the middle)", rg.braid, (v) => { project.rug = { ...rg, braid: v }; });
+  if (rect || !rg.braid) toggle(t0, "Mirror the field round the centre", rg.mirror, (v) => { project.rug = { ...rg, mirror: v }; });
+  host.append(t0);
   if (rg.braid && !rect) {
     slider(host, "Coils", rg.coils, 4, 40, 1, set("coils"));
     slider(host, "Coils per colour", rg.band, 1, 8, 1, set("band"));
