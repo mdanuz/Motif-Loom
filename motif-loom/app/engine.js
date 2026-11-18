@@ -90,6 +90,8 @@ function addContour(path, c, smooth) {
 
 import { ZONE_KEYS } from "./material.js";
 import { gradientEnd } from "./colour.js";
+import { drawScroll, SCROLL_DEFAULTS } from "./scroll.js";
+export { SCROLL_DEFAULTS };
 
 const shapeCache = new Map();
 export function shapeOf(motif, clean) {
@@ -191,11 +193,11 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     if (rug && layer.role === "corner") { if (rug.shape === "rect") drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project); continue; }
     const fx = EFFECTS[layer.effect];
     const mirror = rug && rug.mirror !== false;
-    if (!fx) { drawLayer(ctx, layer, motif, info, W, Ht, pal, shift); if (mirror) mirrorQuarters(ctx, W, Ht); continue; }
+    if (!fx) { drawField(ctx, layer, motif, info, W, Ht, pal, shift); if (mirror) mirrorQuarters(ctx, W, Ht); continue; }
     // Effects work on the layer's pixels, so the layer is drawn on its own and composited.
     const c = newCanvas(ctx.canvas.width, ctx.canvas.height), g = c.getContext("2d", { willReadFrequently: true });
     g.lineJoin = "round";
-    drawLayer(g, layer, motif, info, W, Ht, pal, shift);
+    drawField(g, layer, motif, info, W, Ht, pal, shift);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const out = fx(c, layer, W, Ht, shift);
     ctx.save();
@@ -284,6 +286,25 @@ const EFFECTS = {
     return out;
   },
 };
+
+// A field layer: its motif repeated by the layout, with scrollwork under it when that is on.
+function drawField(ctx, layer, motif, info, W, Ht, pal, shift) {
+  if (layer.scroll?.on && motif.kind === "stamp") {
+    const k = (m) => Math.hypot(m[0], m[2]);
+    const flowers = [];
+    for (const m of matricesFor(layer, motif, info, W, Ht, 0)) {
+      const x = ((m[4] % W) + W) % W, y = ((m[5] % Ht) + Ht) % Ht;
+      if (flowers.some((f) => Math.abs(f.x - x) < 0.5 && Math.abs(f.y - y) < 0.5)) continue;
+      flowers.push({ x, y, r: 0.5 * Math.max(motif.w, motif.h) * k(m) * 0.85 });
+    }
+    const base = 3 * (layer.set || 0);
+    const col = (slot) => slot === "ground" ? pal.ground : pal[ZONE_KEYS[base + ["ink", "f1", "f2"].indexOf(slot)]] ?? pal[slot] ?? pal.ink;
+    const o = { ...SCROLL_DEFAULTS, ...layer.scroll };
+    drawScroll(ctx, layer, flowers, W, Ht, { ink: col(layer.inkSlot || "ink"), leaf: col(o.leafCol), bud: col(o.budCol) }, shift);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  drawLayer(ctx, layer, motif, info, W, Ht, pal, shift);
+}
 
 function drawLayer(ctx, layer, motif, info, W, Ht, pal, shift, placed = null) {
   {

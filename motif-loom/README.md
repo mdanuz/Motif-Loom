@@ -156,6 +156,23 @@ across the square texture, transparent round it, so the export is still a square
 Opacity map (a 3:5 rug at 1024 px fills 984 × 590 of it). In 3D the **Rug** model becomes a
 rectangular rug of the same proportions, with the fringe lying flat beyond each end.
 
+## Scrollwork
+
+Any motif layer can be joined into Chinese-style scrollwork (Layer panel > Scroll). It follows
+Owen Jones's account of how Chinese floral ornament is composed (*Examples of Chinese
+Ornament*, 1867): the layout fixes the principal flowers on a symmetrical lattice; a continuous
+stem then unites them; leaves spring from the stem; side branches carry buds into the larger
+spaces; and curls and dots fill what is left until the tint is even.
+
+- **Branches**: how many neighbours each flower's stem reaches (2 runs chains, 3 or 4 a net).
+- **Wave**: how far each stem swings; **Stem weight**, **Leaves**, **Leaf size**, **Buds**.
+- **Fill**: how far the curls and dots go into the gaps, from open to dense.
+- **Variation**: another arrangement of the same parts.
+- Leaves and buds take Fill A or Fill B (or Ink); stems, curls and dots take the line colour.
+
+It is worked out on the tile's own wrap-around, so the result is always seamless. Give the
+flowers room: a smaller Scale and a lower Density leave space for the stems.
+
 ## Lace trims
 
 Pick a lace preset in Material: **Net lace** (Chantilly or Leavers style), **Guipure lace** or

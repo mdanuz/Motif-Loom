@@ -1,4 +1,4 @@
-import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS } from "./engine.js";
+import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
@@ -1034,6 +1034,7 @@ function renderLayerControls() {
   toggle(toggles, "Swap fills", l.swap, (v) => { l.swap = v; });
   if (m.clean) toggle(toggles, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
   host.append(toggles);
+  if (m.kind === "stamp" && !(onRug && ["ring", "centre", "corner"].includes(l.role))) scrollControls(host, l);
   const extra = [l.set && "colour set", l.grad?.type && "gradient", l.effect && "finish"].filter(Boolean);
   const moreBox = el("details", { className: "fold", open: !!state.layerMore });
   moreBox.ontoggle = () => { state.layerMore = moreBox.open; };
@@ -1052,6 +1053,37 @@ function renderLayerControls() {
     host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
   gradientControls(host, l, m);
   if (!(project.rug?.on && ["ring", "centre", "corner"].includes(l.role))) effectControls(host, l);
+}
+
+// Scrollwork (after Owen Jones's Chinese ornament): the layout fixes the principal flowers; a
+// continuous stem joins them, leaves spring from it, and buds, curls and dots fill what is left.
+function scrollControls(host, l) {
+  const sc = { ...SCROLL_DEFAULTS, ...l.scroll };
+  const box = foldBox("scrollFold", "Scroll", sc.on ? "on" : "");
+  host.append(box);
+  const set = (k) => (v) => { l.scroll = { ...SCROLL_DEFAULTS, ...l.scroll, [k]: v }; };
+  const t = el("div", { className: "toggles" });
+  toggle(t, "Join the motifs with a flowing stem", sc.on, (v) => { l.scroll = { ...sc, on: v }; });
+  box.append(t);
+  if (!sc.on) {
+    box.append(el("p", { className: "hint", textContent: "Chinese scrollwork: the layout places the flowers, a stem winds between them, leaves grow from it and curls, buds and dots fill the gaps." }));
+    return;
+  }
+  const pct = (v) => Math.round(v * 100) + "%";
+  slider(box, "Branches", sc.branches, 1, 4, 1, set("branches"), (v) => (v === 1 ? "1 per flower" : v + " per flower"));
+  slider(box, "Wave", sc.wave, 0, 1.2, 0.01, set("wave"), pct);
+  slider(box, "Stem weight", sc.stem, 0.3, 3, 0.05, set("stem"), pct);
+  slider(box, "Leaves", sc.leaves, 0, 1.5, 0.05, set("leaves"), pct);
+  slider(box, "Leaf size", sc.leafSize, 0.4, 2.5, 0.05, set("leafSize"), pct);
+  slider(box, "Buds", sc.buds, 0, 1, 0.05, set("buds"), pct);
+  slider(box, "Fill", sc.fill, 0, 1, 0.05, set("fill"), (v) => (v < 0.15 ? "Open" : v > 0.85 ? "Dense" : pct(v)));
+  slider(box, "Variation", sc.seed, 1, 99, 1, set("seed"));
+  for (const [k, label] of [["leafCol", "Leaf colour"], ["budCol", "Bud colour"]]) {
+    const id = "sc" + k, sel = el("select", { id });
+    [["ink", "Ink"], ["f1", "Fill A"], ["f2", "Fill B"]].forEach(([v, tx]) => sel.append(el("option", { value: v, textContent: tx, selected: sc[k] === v })));
+    sel.onchange = () => mutate(() => { l.scroll = { ...SCROLL_DEFAULTS, ...l.scroll, [k]: sel.value }; });
+    box.append(el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), sel));
+  }
 }
 
 // Finish: an effect worked on the layer's pixels (ikat bleed, cross stitch).
