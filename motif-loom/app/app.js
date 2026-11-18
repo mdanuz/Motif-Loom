@@ -570,7 +570,7 @@ function setMake(k) {
       const layer = { id, ...DEFAULTS.stamp, role: "corner", corner: { ...CORNER_DEFAULTS, back: med?.centre?.back || "f2" }, set: med?.set || 0 };
       project.layers.splice(at < 0 ? project.layers.length : at, 0, layer);
       loadMotif(id).then(() => schedule());
-      if (med) med.centre = { ...CENTRE_DEFAULTS, ...med.centre, stretch: med.centre?.stretch > 1 ? med.centre.stretch : 1.35 };
+      if (med) med.centre = { ...CENTRE_DEFAULTS, ...med.centre, stretch: med.centre?.stretch > 1 ? med.centre.stretch : 1 };
     }
   }, true);
   if (k === "rug" || k === "rect") setShape("rug");
