@@ -90,6 +90,7 @@ environment variables:
 | `app/material.js` | Material bake: stitches, cloth, lace, wear, recolour maps (runs in a worker) |
 | `app/viewer3d.js` | Lit and 3D preview |
 | `import_art.py` | Traces imported artwork |
+| `ingest_books.py`, `publish_books.py` | Pattern books to library (see Pattern books) |
 | `tools/` | Importers for Blender, Unreal, Substance Painter and Unity |
 
 ## Export set
@@ -172,6 +173,36 @@ spaces; and curls and dots fill what is left until the tint is even.
 
 It is worked out on the tile's own wrap-around, so the result is always seamless. Give the
 flowers room: a smaller Scale and a lower Density leave space for the stems.
+
+## Pattern books
+
+Three 19th-century pattern books are traced into the library, each pattern under its style
+(Egyptian, Greek, Moresque, Indian, Celtic, Chinese and so on):
+
+- *The Grammar of Ornament*, Owen Jones, 1856: the colour plates, every chapter.
+- *Nature in Ornament*, Lewis F. Day, 1892: the line blocks of borders, roundels and diapers.
+- *Examples of Chinese Ornament*, Owen Jones, 1867.
+
+```bash
+python -I ingest_books.py --src "<book.pdf or folder of page images>" --out "<work>/<book>"
+python -I publish_books.py --work "<work>"
+```
+
+`ingest_books.py` needs PyMuPDF (`pip install pymupdf scipy`). It renders each page at its scan's
+own resolution, splits the plate into its swatches along the paper gutters, and finds each
+swatch's repeat: a seamless pattern (both ways), a border (one way) or a single motif. Where a
+swatch repeats, the median of all its copies is traced, which cancels print grain, engraved
+hatching and hand wobble. Colours are reduced to ground, ink and two fills, and the in-between
+colours that blur along every edge are given back to the colours either side, so shapes have
+no false outlines. A run can be stopped and started again; it carries on where it left off
+(set `--pages 46,78` to redo pages).
+
+`publish_books.py` writes the motifs and adds them to the library, named by style and kind
+("Greek Border 14"). Each book is printed differently, so cleanliness is judged against the
+book's own spread: the cleaner patterns go straight into the library and the rest (hatched
+shading, photographs, weak repeats) wait in Review, where the style filter finds them.
+Decisions made in Review are kept when it is run again. A book pattern keeps its plate's
+colours: **Use the plate's colours** in the Layer panel puts them on the palette.
 
 ## Lace trims
 

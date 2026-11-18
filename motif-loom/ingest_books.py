@@ -141,7 +141,13 @@ def panels(rgb, scale=2):
                 if bh * bw < (w * h) * 0.002:
                     continue
                 parts.append((s_, (lab2[s_] == k).mean()))
-        if len(parts) > 1 and all(f > 0.55 for _, f in parts):
+        def overlap(a, b):
+            return (min(a[0].stop, b[0].stop) > max(a[0].start, b[0].start)
+                    and min(a[1].stop, b[1].stop) > max(a[1].start, b[1].start))
+        # Real panels sit apart; blocks whose boxes overlap are pieces of one design (a dark
+        # ground broken up by light lines), so the box stays whole.
+        apart = all(not overlap(a[0], b[0]) for i, a in enumerate(parts) for b in parts[i + 1:])
+        if len(parts) > 1 and apart and all(f > 0.55 for _, f in parts):
             for s_, _ in parts:
                 sub2 = []
                 xy_cut(m, x0 + s_[1].start, y0 + s_[0].start, x0 + s_[1].stop, y0 + s_[0].stop, 2, max(12, w // 40), sub2)
@@ -154,7 +160,7 @@ def panels(rgb, scale=2):
         if (x1 - x0) * (y1 - y0) < (w * h) * 0.002 or fill < 0.25:
             continue
         boxes.append((bx0 + x0 * scale, by0 + y0 * scale, bx0 + x1 * scale, by0 + y1 * scale))
-    return boxes, paper
+    return boxes, paper, (bx0, by0, bx1, by1)
 
 
 # ---- Colour ------------------------------------------------------------------------------
@@ -473,6 +479,9 @@ def build_item(zone, colours, kind, unit, cx, cy, wrap=0):
 def process_panel(rgb):
     """One panel -> a list of items (a stacked panel gives several)."""
     sm = soften(rgb)
+    med = np.median(sm.reshape(-1, 3), axis=0)
+    if (np.abs(sm - med).max(axis=2) > 40).mean() < 0.05:
+        return []  # nearly blank: printed rules, a page edge
     px, py = periods(sm)
     H, W = sm.shape[:2]
     field = px and py and W / px[0] >= 1.8 and H / py[0] >= 1.8
@@ -506,6 +515,20 @@ def process_sm(sm):
         cell, kind = sm, "stamp"
     zone, colours, lost = zones_of(cell)
     ch, cw = zone.shape
+    # Cleanliness: how much of the swatch is edge between colours (engraved hatching and
+    # photographic texture are nearly all edge), and how much is not ground at all.
+    d = (zone[1:, 1:] != zone[:-1, 1:]) | (zone[1:, 1:] != zone[1:, :-1])
+    edge = float(d.mean()) * min(cw, ch) / 100  # per 100 px of swatch, so size does not matter
+    cover = float((zone != 0).mean())
+    # Fidelity: how far the flat colours are from the softened swatch (Lab distance). Hatched
+    # shading and photographs, which flat colour cannot hold, score high.
+    flat = np.zeros_like(cell)
+    for zi, name in enumerate(["ground", "ink", "f1", "f2"]):
+        if name in colours:
+            flat[zone == zi] = [int(colours[name][k:k + 2], 16) for k in (1, 3, 5)]
+    resid = float(np.linalg.norm(to_lab(cell) - to_lab(flat), axis=2).mean())
+    if cover < 0.03 or max(cw, ch) > 14 * min(cw, ch):
+        return []  # a printed rule or frame line, not a pattern
     if kind in ("cell", "band"):
         # Trace with a wrapped margin so shapes crossing the repeat's edge come out whole in
         # every copy, and neighbouring copies overlap exactly.
@@ -530,6 +553,9 @@ def process_sm(sm):
     if rotated:
         item["rotated"] = True
     item["lost"] = round(lost, 3)
+    item["edge"] = round(edge, 3)
+    item["cover"] = round(cover, 3)
+    item["resid"] = round(resid, 1)
     item.update(note)
     return [item]
 
@@ -567,27 +593,26 @@ def raster(item, size=360, reps=2):
     return img
 
 
-if __name__ == "__main__":
-    import pymupdf
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--src", required=True)
-    ap.add_argument("--pages", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--preview", action="store_true")
-    a = ap.parse_args()
-    doc = pymupdf.open(a.src)
-    for p in [int(v) for v in a.pages.split(",")]:
-        rgb = render(doc, p)
-        boxes, paper = panels(rgb)
+def run_page(a, load, p):
+    if True:
+        rgb = load(p)
+        boxes, paper, (px0, py0, px1, py1) = panels(rgb)
         items = []
         for bi, (x0, y0, x1, y1) in enumerate(boxes):
+            tol = 0.02 * (px1 - px0)
+            thin = max(x1 - x0, y1 - y0) > 8 * min(x1 - x0, y1 - y0)
+            if thin and (x0 <= px0 + tol or y0 <= py0 + tol or x1 >= px1 - tol or y1 >= py1 - tol):
+                continue  # the edge of the page or the book's binding, caught in the scan
             inset = 6  # the printed frame line round each swatch
             for it in process_panel(rgb[y0 + inset: y1 - inset, x0 + inset: x1 - inset]):
                 it["src"] = [int(x0), int(y0), int(x1), int(y1)]
                 items.append(it)
         print(p, len(boxes), "panels ->", len(items), "items:",
-              ", ".join(f"{it['kind']}{'(%d)' % it.get('copies', 0) if it.get('copies') else ''}" for it in items))
-        json.dump(items, open(os.path.join(a.out, f"items_{p}.json"), "w"))
+              ", ".join(f"{it['kind']}{'(%d)' % it.get('copies', 0) if it.get('copies') else ''} e{it['edge']} r{it['resid']}" for it in items), flush=True)
+        tmp = os.path.join(a.out, f"items_{p}.json.part")
+        with open(tmp, "w") as f:
+            json.dump(items, f)
+        os.replace(tmp, os.path.join(a.out, f"items_{p}.json"))  # whole, or not there at all
         if a.preview:
             for k, it in enumerate(items):
                 x0, y0, x1, y1 = it["src"]
@@ -598,3 +623,40 @@ if __name__ == "__main__":
                 sheet.paste(src, (10, 10))
                 sheet.paste(r, (src.width + 20, 10))
                 sheet.save(os.path.join(a.out, f"it_{p}_{k:02d}_{it['kind']}.png"))
+
+
+def main():
+    import pymupdf
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--pages", default="all")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--preview", action="store_true")
+    a = ap.parse_args()
+    if os.path.isdir(a.src):  # a folder of page images
+        files = sorted(f for f in os.listdir(a.src) if f.lower().endswith((".jpg", ".jpeg", ".png")))
+        load = lambda i: np.asarray(Image.open(os.path.join(a.src, files[i])).convert("RGB"))
+    else:
+        doc = pymupdf.open(a.src)
+        load = lambda i: render(doc, i)
+    total = len(files) if os.path.isdir(a.src) else len(doc)
+    resume = a.pages == "all" or a.pages.startswith("every")
+    if a.pages == "all":
+        pages = range(total)
+    elif a.pages.startswith("every"):  # every<n>:<k>, pages p with p % n == k, for parallel workers
+        n, k = (int(v) for v in a.pages[5:].split(":"))
+        pages = range(k, total, n)
+    else:
+        pages = [int(v) for v in a.pages.split(",")]
+    os.makedirs(a.out, exist_ok=True)
+    for p in pages:
+        if resume and os.path.exists(os.path.join(a.out, f"items_{p}.json")):
+            continue  # done on an earlier run
+        try:
+            run_page(a, load, p)
+        except Exception as e:  # one bad page must not stop a book
+            print(p, "failed:", repr(e), flush=True)
+
+
+if __name__ == "__main__":
+    main()

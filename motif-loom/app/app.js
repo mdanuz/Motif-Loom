@@ -329,7 +329,9 @@ function libMatch(c, kind, needle) {
   return kind === "mine" ? !!c.user : !c.user && c.kind === kind;
 }
 function libCard(c, active) {
-  const title = c.user ? `${name(c)} · your artwork` : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
+  const title = c.user ? `${name(c)} · your artwork`
+    : c.book ? `${name(c)} · ${c.book}, page ${c.page}`
+    : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
   const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
     el("img", { src: `/data/svg/${c.id}.svg`, alt: name(c), loading: "lazy" }));
   if (c.user) {
@@ -490,14 +492,25 @@ async function removeArtwork(c) {
 async function setLayerMotif(id) {
   const m = await loadMotif(id);
   mutate(() => {
+    // Swapping the motif keeps the layer: its place on the rug (field, centre, ring and its
+    // edges), colours, set, line weight, finish and scroll. Settings that only mean something
+    // for one kind (a stamp's scale, a band's rows) carry over when the kind is the same.
     const prev = project.layers[state.activeLayer];
-    const base = { id, ...DEFAULTS[m.kind] };
-    if (m.kind === "stamp") {
-      const L = LAYOUTS[project.layout];
-      base.x = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.x : L.pos[0];
-      base.y = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.y : L.pos[1];
-      base.scale = prev && state.motifs.get(prev.id)?.kind === "stamp" ? prev.scale : L.scale;
+    const prevKind = prev && state.motifs.get(prev.id)?.kind;
+    let base;
+    if (prev && prevKind === m.kind) {
+      base = { ...prev, id };
+    } else {
+      const own = new Set(["x", "y", "scale", "rot", "n", "rows", "yscale", "clean"]);
+      const keep = prev ? Object.fromEntries(Object.entries(prev).filter(([k]) => !own.has(k))) : {};
+      base = { ...DEFAULTS[m.kind], ...keep, id };
+      if (m.kind === "stamp") {
+        const L = LAYOUTS[project.layout];
+        base.x = L.pos[0]; base.y = L.pos[1]; base.scale = L.scale;
+      }
     }
+    if (!m.clean) delete base.clean;
+    if (m.kind === "cell") delete base.flip;
     project.layers[state.activeLayer] = base;
   }, true);
 }
@@ -1034,6 +1047,19 @@ function renderLayerControls() {
   toggle(toggles, "Swap fills", l.swap, (v) => { l.swap = v; });
   if (m.clean) toggle(toggles, `Symmetry cleanup (${m.sym}-fold)`, l.clean, (v) => { l.clean = v; });
   host.append(toggles);
+  if (m.colours) {
+    // Book patterns carry the colours of the plate they were traced from.
+    const use = el("button", { className: "ghost small wide", type: "button", textContent: "Use the plate's colours",
+      title: "Set the ground and this layer's Ink, Fill A and Fill B to the colours printed in the book" });
+    use.onclick = () => mutate(() => {
+      const c = m.colours, base = 1 + 3 * (l.set || 0);
+      project.palette[0] = c.ground;
+      project.palette[base] = c.ink || project.palette[base];
+      project.palette[base + 1] = c.f1 || c.ink || project.palette[base + 1];
+      project.palette[base + 2] = c.f2 || c.f1 || project.palette[base + 2];
+    }, true);
+    host.append(use);
+  }
   if (m.kind === "stamp" && !(onRug && ["ring", "centre", "corner"].includes(l.role))) scrollControls(host, l);
   const extra = [l.set && "colour set", l.grad?.type && "gradient", l.effect && "finish"].filter(Boolean);
   const moreBox = el("details", { className: "fold", open: !!state.layerMore });
@@ -2326,7 +2352,7 @@ const PAGE = 96;
 function reviewItems() {
   const s = $("rStatus").value, k = $("rKind").value, f = $("rFamily").value, sens = $("rSensitive").checked;
   return state.catalog.filter((c) => {
-    if (c.kind === "cell" || c.flags?.includes("generated")) return false;
+    if ((c.kind === "cell" && !c.book) || c.flags?.includes("generated")) return false;
     if (c.flags.includes("sensitive") && !sens) return false;
     const st = state.review[c.id]?.status || "pending";
     return (!s || st === s) && (!k || c.kind === k) && (!f || c.family === f);
