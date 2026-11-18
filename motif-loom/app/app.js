@@ -202,7 +202,9 @@ function draw() {
 const bake = { worker: null, busy: false, again: false, seq: 0, key: "", last: null };
 
 function bakeKey() {
-  return JSON.stringify([project.layout, project.density, project.layers, project.palette, project.normalStrength, materialOf(project)]);
+  // What is being made (tile, patch, trim or rug, and their settings) changes the picture too.
+  return JSON.stringify([project.layout, project.density, project.layers, project.palette, project.normalStrength, materialOf(project),
+    project.rug?.on && project.rug, project.patch?.on && project.patch, project.trim?.on && project.trim]);
 }
 
 function runBake(worker, n, full = false, proj = project) {
@@ -231,9 +233,10 @@ function previewBake(quick = false) {
   if (bake.busy) { bake.again = true; return; }
   bake.busy = true;
   const n = quick ? 512 : 1024, t0 = performance.now();
+  const kind = project.rug?.on ? (isRect() ? "rect" : "round") : "tile"; // what this bake shows
   const flag = setTimeout(() => { $("bakeBusy").hidden = false; }, 120);
   runBake(bake.worker, n)
-    .then((out) => { bake.last = out; bake.lastMs = Math.round(performance.now() - t0); state.viewer.setMaps(out); if (glMode()) paintView(); })
+    .then((out) => { bake.last = out; bake.lastMs = Math.round(performance.now() - t0); state.mapsKind = kind; state.viewer.setMaps(out); if (glMode()) paintView(); })
     .catch((e) => { $("bakeBusy").textContent = "Material failed: " + e.message.split("\n")[0]; $("bakeBusy").hidden = false; console.error(e); })
     .finally(() => {
       clearTimeout(flag);
@@ -255,7 +258,8 @@ function setMode(m) {
   $("mapsMenu").querySelector("summary").classList.toggle("on", !!map);
   $("mapsList").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === map));
   const gl = glMode();
-  $("shape3d").hidden = m !== "3d";
+  // A rug previews as the rug being made; only tiles, patches and trims pick a model.
+  $("shape3d").hidden = m !== "3d" || !!project.rug?.on;
   $("backdrop").hidden = !gl;
   $("seamsLabel").hidden = gl;
   $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom"
@@ -276,7 +280,13 @@ function paintView() {
   const px = Math.round(side * dpr);
   if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
   if (gl) {
-    Object.assign(state.viewer.view, { mode: state.mode, repeat: state.repeat, decal: !!project.rug?.on, rugSize: { ...RUG_DEFAULTS, ...project.rug }.size, rugRatio: isRect() ? { ...RUG_DEFAULTS, ...project.rug }.ratio : 0, rugFringe: isRect() && project.rug.edge === "fringe" ? project.rug.fringe ?? RUG_DEFAULTS.fringe : 0 });
+    // The model follows what is being made (a rug is always shown as the rug), and changes
+    // only once the material for it is baked, so a new model never wears the old picture.
+    const kind = state.mapsKind || (project.rug?.on ? (isRect() ? "rect" : "round") : "tile");
+    const rug = kind !== "tile", rect = kind === "rect", R = { ...RUG_DEFAULTS, ...project.rug };
+    const shape = rug ? "rug" : !state.shape || state.shape === "rug" ? "cloth" : state.shape;
+    if (state.viewer.view.shape !== shape) state.viewer.setShape(shape);
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: rect && R.edge === "fringe" ? R.fringe ?? RUG_DEFAULTS.fringe : 0 });
     state.viewer.render();
     drawBrush();
     return;
@@ -586,8 +596,8 @@ function setMake(k) {
       if (med) med.centre = { ...CENTRE_DEFAULTS, ...med.centre, stretch: med.centre?.stretch > 1 ? med.centre.stretch : 1 };
     }
   }, true);
-  if (k === "rug" || k === "rect") setShape("rug");
-  else if (state.shape === "rug") setShape("cloth");
+  if (state.shape === "rug") setShape("cloth"); // the rug model now follows the Making choice
+  setMode(state.mode); // shows or hides the model choice
 }
 function setShape(s) {
   state.shape = s;
@@ -913,7 +923,7 @@ function commands() {
     add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
   for (const [m, t, i] of [["color", "Flat view", "flat"], ["lit", "Lit view", "lit"], ["3d", "3D view", "cube"], ["mask", "ID mask map"], ["height", "Height map"], ["normal", "Normal map"]])
     add(t, "View", () => setMode(m), { icon: i });
-  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["rug", "Round rug"]])
+  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"]])
     add(`3D model: ${t}`, "View", () => { setMode("3d"); setShape(k); }, { icon: "cube" });
   for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.label}`, "Layout", () => setLayout(k));
   for (const [n, ...cols] of PALETTES) add(`Palette: ${n}`, "Colour", () => usePalette(n, cols), { swatch: cols });

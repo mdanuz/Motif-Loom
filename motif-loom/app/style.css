@@ -372,3 +372,7 @@ button.primary { display: inline-flex; align-items: center; gap: 6px; border-rad
 .badge.role-corner { background: var(--b-corner); color: var(--b-corner-t); }
 :root { --b-corner: #3d2546; --b-corner-t: #e0a9f0; }
 :root[data-theme="light"] { --b-corner: #f0def5; --b-corner-t: #6a2c80; }
+
+/* A quiet name in front of a button group: what the choice is about. */
+.seglabel { align-self: center; font-size: 11px; color: var(--muted); padding: 0 6px 0 4px; white-space: nowrap; }
+.seg > .seglabel { padding: 0 6px; }

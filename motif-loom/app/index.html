@@ -13,6 +13,7 @@
     <button class="tab on" data-view="studio" role="tab">Studio</button>
     <button class="tab" data-view="review" role="tab">Review <span id="pendingCount" class="count"></span></button>
   </nav>
+  <span class="seglabel">Making</span>
   <div class="seg make" id="makeKind" role="group" aria-label="What you are making">
     <button data-make="tile" title="A seamless tile that repeats both ways">Tile</button><button data-make="patch" title="One patch or badge, does not tile">Patch</button><button data-make="trim" title="A lace or trim edge that repeats sideways">Trim</button><button data-make="rug" title="A round rug: centre, field and rings">Round rug</button><button data-make="rect" title="A rectangular rug: field, medallion, corners and borders">Rectangle rug</button>
   </div>
@@ -100,8 +101,8 @@
         <div id="seam" class="pill" title="Compares colour change across the tile edge with the change just inside it">Seam —</div>
       </div>
       <div class="float br">
-        <div class="seg" id="shape3d" title="Preview model" hidden>
-          <button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="rug" title="A rug: round, or rectangular when you are designing one">Rug</button>
+        <div class="seg" id="shape3d" title="What the 3D preview shows the tile on. A rug shows as itself." hidden>
+          <span class="seglabel">Preview on</span><button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button>
         </div>
         <div class="seg" id="backdrop" title="Backdrop behind see-through materials such as lace" hidden>
           <button data-bg="dark" class="on">Dark</button><button data-bg="light">Light</button>
