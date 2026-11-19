@@ -9130,12 +9130,12 @@
   "name": "Flower Medallion"
  },
  "gj_022_00": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Motif 1",
   "auto": "pending"
  },
  "gj_022_01": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Savage Tribes Motif 2",
   "auto": "pending"
  },
@@ -9150,22 +9150,22 @@
   "auto": "pending"
  },
  "gj_022_04": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Border 2",
   "auto": "pending"
  },
  "gj_022_05": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Border 3",
   "auto": "pending"
  },
  "gj_022_06": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Motif 3",
   "auto": "pending"
  },
  "gj_022_07": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Motif 4",
   "auto": "pending"
  },
@@ -9180,7 +9180,7 @@
   "auto": "pending"
  },
  "gj_022_10": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Motif 6",
   "auto": "pending"
  },
@@ -9195,7 +9195,7 @@
   "auto": "pending"
  },
  "gj_022_13": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Motif 9",
   "auto": "pending"
  },
@@ -9205,7 +9205,7 @@
   "auto": "pending"
  },
  "gj_022_15": {
-  "status": "pending",
+  "status": "approved",
   "name": "Savage Tribes Border 5",
   "auto": "pending"
  },
@@ -9225,17 +9225,17 @@
   "auto": "pending"
  },
  "gj_022_19": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Savage Tribes Border 6",
   "auto": "pending"
  },
  "ld_005_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Nature in Ornament Motif 1",
   "auto": "pending"
  },
  "ld_040_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Nature in Ornament Motif 2",
   "auto": "pending"
  },
@@ -9250,7 +9250,7 @@
   "auto": "pending"
  },
  "ld_053_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Nature in Ornament Motif 4",
   "auto": "pending"
  },
@@ -9260,7 +9260,7 @@
   "auto": "pending"
  },
  "ld_054_01": {
-  "status": "approved",
+  "status": "rejected",
   "name": "Nature in Ornament Motif 6",
   "auto": "approved"
  },
@@ -9270,27 +9270,27 @@
   "auto": "pending"
  },
  "cj_000_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Chinese Motif 24",
   "auto": "pending"
  },
  "cj_002_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Chinese Border 43",
   "auto": "pending"
  },
  "cj_003_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Chinese Motif 25",
   "auto": "pending"
  },
  "cj_004_00": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Chinese Border 44",
   "auto": "pending"
  },
  "cj_004_01": {
-  "status": "pending",
+  "status": "rejected",
   "name": "Chinese Pattern 26",
   "auto": "pending"
  },
@@ -9300,7 +9300,7 @@
   "auto": "approved"
  },
  "cj_005_00": {
-  "status": "pending",
+  "status": "approved",
   "name": "Chinese Motif 26",
   "auto": "pending"
  },
@@ -9310,17 +9310,17 @@
   "auto": "pending"
  },
  "cj_007_00": {
-  "status": "pending",
+  "status": "approved",
   "name": "Chinese Motif 28",
   "auto": "pending"
  },
  "cj_008_00": {
-  "status": "pending",
+  "status": "approved",
   "name": "Chinese Motif 29",
   "auto": "pending"
  },
  "cj_009_00": {
-  "status": "pending",
+  "status": "approved",
   "name": "Chinese Motif 30",
   "auto": "pending"
  },
@@ -19453,5 +19453,193 @@
   "status": "pending",
   "name": "Chinese Motif 162",
   "auto": "pending"
+ },
+ "cj_009_01": {
+  "status": "rejected"
+ },
+ "cs_006_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 1",
+  "auto": "approved"
+ },
+ "cs_018_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 2",
+  "auto": "approved"
+ },
+ "cs_019_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 3",
+  "auto": "approved"
+ },
+ "cs_021_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 4",
+  "auto": "approved"
+ },
+ "cs_026_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 5",
+  "auto": "approved"
+ },
+ "cs_028_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 6",
+  "auto": "approved"
+ },
+ "cs_059_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 7",
+  "auto": "approved"
+ },
+ "cs_061_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 8",
+  "auto": "approved"
+ },
+ "cs_066_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 9",
+  "auto": "approved"
+ },
+ "cs_071_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 10",
+  "auto": "approved"
+ },
+ "cs_085_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 11",
+  "auto": "approved"
+ },
+ "cs_087_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 12",
+  "auto": "approved"
+ },
+ "cs_090_00": {
+  "status": "approved",
+  "name": "Chinese Rug Medallion 13",
+  "auto": "approved"
+ },
+ "cs_059_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 12",
+  "auto": "approved"
+ },
+ "cs_002_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 1",
+  "auto": "approved"
+ },
+ "cs_020_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 2",
+  "auto": "approved"
+ },
+ "cs_026_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 6",
+  "auto": "approved"
+ },
+ "cs_026_02": {
+  "status": "approved",
+  "name": "Chinese Rug Border 7",
+  "auto": "approved"
+ },
+ "cs_065_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 15",
+  "auto": "approved"
+ },
+ "cs_071_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 19",
+  "auto": "approved"
+ },
+ "cs_073_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 20",
+  "auto": "approved"
+ },
+ "cs_096_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 22",
+  "auto": "approved"
+ },
+ "cs_098_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 24",
+  "auto": "approved"
+ },
+ "cs_020_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 3",
+  "auto": "approved"
+ },
+ "cs_020_02": {
+  "status": "approved",
+  "name": "Chinese Rug Border 4",
+  "auto": "approved"
+ },
+ "cs_020_03": {
+  "status": "approved",
+  "name": "Chinese Rug Border 5",
+  "auto": "approved"
+ },
+ "cs_042_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 8",
+  "auto": "approved"
+ },
+ "cs_042_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 9",
+  "auto": "approved"
+ },
+ "cs_057_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 10",
+  "auto": "approved"
+ },
+ "cs_057_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 11",
+  "auto": "approved"
+ },
+ "cs_063_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 13",
+  "auto": "approved"
+ },
+ "cs_063_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 14",
+  "auto": "approved"
+ },
+ "cs_067_00": {
+  "status": "approved",
+  "name": "Chinese Rug Border 16",
+  "auto": "approved"
+ },
+ "cs_067_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 17",
+  "auto": "approved"
+ },
+ "cs_067_02": {
+  "status": "approved",
+  "name": "Chinese Rug Border 18",
+  "auto": "approved"
+ },
+ "cs_073_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 21",
+  "auto": "approved"
+ },
+ "cs_096_01": {
+  "status": "approved",
+  "name": "Chinese Rug Border 23",
+  "auto": "approved"
  }
 }

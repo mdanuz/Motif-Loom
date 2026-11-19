@@ -90,7 +90,7 @@ environment variables:
 | `app/material.js` | Material bake: stitches, cloth, lace, wear, recolour maps (runs in a worker) |
 | `app/viewer3d.js` | Lit and 3D preview |
 | `import_art.py` | Traces imported artwork |
-| `ingest_books.py`, `publish_books.py` | Pattern books to library (see Pattern books) |
+| `ingest_books.py`, `publish_books.py`, `publish_rug_pieces.py` | Pattern books and Chinese rug pieces to library (see Pattern books) |
 | `tools/` | Importers for Blender, Unreal, Substance Painter and Unity |
 
 ## Export set
@@ -203,6 +203,20 @@ book's own spread: the cleaner patterns go straight into the library and the res
 shading, photographs, weak repeats) wait in Review, where the style filter finds them.
 Decisions made in Review are kept when it is run again. A book pattern keeps its plate's
 colours: **Use the plate's colours** in the Layer panel puts them on the palette.
+
+### Chinese rug pieces
+
+`publish_rug_pieces.py --src "<folder of plate-01.svg ... plate-99.svg>"` cuts rug parts out of
+the vector tracings of *Examples of Chinese Ornament* by their shape, and files them under
+**Chinese Rug Pieces**: round medallions (cut to a clean disc), the eight-point star, the lobed
+cartouche and the whole-rug plates as **Medallions** (Motifs tab), and the border strips, with a
+repeat found in each so they close seamlessly, as **Borders** (Borders tab). The pieces to cut
+are listed at the top of the script.
+
+On a round or rectangular rug, clicking one of these pieces puts it in its place whatever layer
+is selected: a medallion goes to the Centre (Medallion) layer and a border into a Ring (Border),
+added inside the others if there is none. The layer is then selected, so the next piece of the
+same kind just replaces it.
 
 ## Lace trims
 

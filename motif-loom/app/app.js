@@ -340,6 +340,7 @@ function libMatch(c, kind, needle) {
 }
 function libCard(c, active) {
   const title = c.user ? `${name(c)} · your artwork`
+    : c.rug ? `${name(c)} · ${c.book}, plate ${c.page} · on a rug it goes to the ${{ centre: "centre", corner: "corners", ring: "border" }[c.rug]}`
     : c.book ? `${name(c)} · ${c.book}, page ${c.page}`
     : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
   const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
@@ -501,6 +502,8 @@ async function removeArtwork(c) {
 
 async function setLayerMotif(id) {
   const m = await loadMotif(id);
+  const piece = project.rug?.on && state.byId.get(id)?.rug;
+  if (piece && placeRugPiece(id, m, piece)) return;
   mutate(() => {
     // Swapping the motif keeps the layer: its place on the rug (field, centre, ring and its
     // edges), colours, set, line weight, finish and scroll. Settings that only mean something
@@ -703,11 +706,7 @@ function renderRug(host) {
   if (rg.edge === "fringe") slider(host, "Fringe length", rect ? rg.fringe : Math.min(rg.fringe, 0.25), 0.03, rect ? 0.4 : 0.25, 0.01, set("fringe"), pct);
   const add = el("button", { className: "ghost wide", textContent: rect ? "Add a border" : "Add a ring" });
   add.onclick = () => mutate(() => {
-    const rings = project.layers.filter((l) => l.role === "ring");
-    const inner = rings.length ? Math.min(...rings.map((l) => ({ ...RING_DEFAULTS, ...l.ring }).inner)) : 0.9;
-    const outer = Math.max(0.1, inner), w = Math.min(0.12, outer);
-    project.layers.push({ id: RUG_BANDS[rings.length % RUG_BANDS.length], ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, outer, inner: Math.max(0, outer - w) } });
-    state.activeLayer = project.layers.length - 1;
+    addRugRing(RUG_BANDS[project.layers.filter((l) => l.role === "ring").length % RUG_BANDS.length], DEFAULTS.band);
   }, true);
   host.append(add, el("p", { className: "hint", textContent: rect
     ? "Each layer is the Field, the Medallion, the Corners or a Border (Layer panel > On the rug). Borders repeat a whole number of times along each side and turn the corners on a mitre or round a corner block. Fringe runs along the short ends. The rug lies across the square texture, transparent round it."
@@ -720,6 +719,37 @@ function renderRug(host) {
 // Band motifs for new rings, and a starter rug: the current layers stay as the field, with a
 // medallion in the middle and a main border between two guard stripes.
 const RUG_BANDS = ["p0095_008", "p0087_029", "p0061_022", "p0094_021", "p0051_006"];
+// A new ring (or border) just inside the innermost one, made the layer being edited.
+function addRugRing(id, defaults) {
+  const rings = project.layers.filter((l) => l.role === "ring");
+  const inner = rings.length ? Math.min(...rings.map((l) => ({ ...RING_DEFAULTS, ...l.ring }).inner)) : 0.9;
+  const outer = Math.max(0.1, inner), w = Math.min(0.12, outer);
+  project.layers.push({ id, ...defaults, role: "ring", ring: { ...RING_DEFAULTS, outer, inner: Math.max(0, outer - w) } });
+  state.activeLayer = project.layers.length - 1;
+}
+// On a rug, a rug piece from the library goes to its own place, whatever layer is selected: a
+// medallion to the Centre (Medallion) layer, a corner piece to the Corners, a border strip to a
+// Ring (Border). If the selected layer already has that place, the piece just replaces its motif.
+// Without such a layer one is added, and selected, so the next piece of the kind swaps into it.
+// Returns true when it has placed the piece itself.
+function placeRugPiece(id, m, role) {
+  if (role === "corner" && !isRect()) role = "centre";
+  if (project.layers[state.activeLayer]?.role === role) return false;
+  const at = project.layers.findIndex((l) => l.role === role);
+  if (at >= 0) { state.activeLayer = at; return false; }
+  mutate(() => {
+    if (role === "ring") { addRugRing(id, DEFAULTS[m.kind]); return; }
+    const set = project.layers[state.activeLayer]?.set || 0;
+    const layer = role === "centre"
+      ? { id, ...DEFAULTS.stamp, role, centre: { ...CENTRE_DEFAULTS, size: 0.36 }, set }
+      : { id, ...DEFAULTS.stamp, role, corner: { ...CORNER_DEFAULTS }, set };
+    const ring = project.layers.findIndex((l) => l.role === "ring");
+    const i = ring < 0 ? project.layers.length : ring;
+    project.layers.splice(i, 0, layer);
+    state.activeLayer = i;
+  }, true);
+  return true;
+}
 function starterRug() {
   for (const l of project.layers) { l.role = "field"; if (state.motifs.get(l.id)?.kind === "cell") l.n = Math.max(l.n || 1, 5); }
   const centre = state.byId.has("gen_flower_medallion") ? "gen_flower_medallion" : "gen_star12";

@@ -158,7 +158,8 @@ def main():
     for b in BOOKS:
         ap.add_argument("--" + b, help=f"source of {b} (PDF or folder), for the Review crops")
     a = ap.parse_args()
-    cands = [c for c in json.load(open(os.path.join(DATA, "candidates.json"))) if not c.get("book")]
+    # Keep everything but this script's own items (the rug pieces have their own script).
+    cands = [c for c in json.load(open(os.path.join(DATA, "candidates.json"))) if not re.match(r"^(gj|ld|cj)_", c["id"])]
     review_path = os.path.join(DATA, "review.json")
     review = json.load(open(review_path))
     old = {k for k in review if re.match(r"^(gj|ld|cj)_", k)}
