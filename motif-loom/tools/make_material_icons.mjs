@@ -42,10 +42,15 @@ const PAL = {
   inlay: ["#3a3d42", "#d4af37", "#c0c0c0", "#b87333"], leather: ["#7a4a2a", "#5a3218", "#8c5a35", "#6b3e22"],
   wood: ["#a0703f", "#7a5230", "#a87a48", "#946634"], glazetile: ["#f1ead8", "#1f3b6e", "#2f7fbf", "#e3a33b"],
   printed: ["#e8dcc2", "#1f4f7a", "#c8553d", "#7fb0c2"], stone: ["#8a8478", "#b9b2a3", "#6e695f", "#9c9281"],
+  sculpted: ["#1f3b4d", "#e8d9b0", "#2a2422", "#b5892f"], fur: ["#d9c7a8", "#3b2a1e", "#8a5a34", "#f2e8d6"],
+  plush: ["#c98b5a", "#5a3218", "#f0dcc0", "#8c5a35"], shag: ["#e9e1d0", "#7a1f1d", "#b5892f", "#2a2422"],
+  velvet: ["#4a0f24", "#d9a441", "#7b2f7b", "#2b1033"],
 };
 
 const index = {};
-for (const key of Object.keys(M.MATERIAL_PRESETS)) {
+// Pass preset keys to bake only those (node tools/make_material_icons.mjs fur shag); default all.
+const only = process.argv.slice(2);
+for (const key of Object.keys(M.MATERIAL_PRESETS).filter((k) => !only.length || only.includes(k))) {
   const mat = { ...M.presetMaterial(key), scale: 2.2 }; // bigger stitches so they read at icon size
   const pal = PAL[key] || PAL.flat;
   const o = M.bake(mask, n, pal, mat, { strength: 1.4 });

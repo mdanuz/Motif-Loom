@@ -482,8 +482,8 @@ small number badge in the layer list.
 
 The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
 (Embroidery, Cross-stitch, Goldwork, Appliqué, Brocade, Knitwear, Crewel wool, Net lace, Guipure lace,
-Crochet lace, Rug pile, Mosaic, Cloisonné, Metal inlay, Tooled leather, Carved wood, Glazed tile, Printed cloth,
-Carved stone, Flat), then
+Crochet lace, Rug pile, Sculpted pile, Faux fur, Plush, Shag, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
+leather, Carved wood, Glazed tile, Printed cloth, Carved stone, Flat), then
 change any zone under Ground, Ink, Fill A and Fill B: stitch type, angle, density, padding and
 sheen. Stitch size scales every stitch together. Tile size only sets the real-world readout
 (stitches per cm, Aida count) and is saved to the project file.
@@ -499,6 +499,29 @@ cloth and nothing is stretched; picking a model also moves the camera to suit it
 Stitch counts are whole repeats per tile and every blur wraps, so material maps tile exactly and
 look the same at 1024 and 4096. A 1K preview bake takes 0.2 to 0.8 s. While a slider moves, the
 preview bakes at half size, then once more at full size when you stop. A 2K export bake takes about 3 s.
+
+### Fur and plush
+
+**Faux fur**, **Plush** and **Shag** are drawn strand by strand: tens of thousands of hairs (or a
+few thousand thick plied strands for shag), each laid into the maps over the ones beneath it, so
+the colour, normal, height and roughness maps all show real strands. Each strand takes the colour
+of the pattern under its root, so a leopard or zebra print reads as printed fur. Fur hairs gather
+into locks that lean their own way and draw together at the tips; shag strands lie every which way.
+On the Ground tab, **Comb** sets the way the fur lies (90° is straight down the tile), **Length**,
+**Curl** and **Hairs** (or **Strands**) set the rest. Each zone has its own **Length** too, so a
+motif can be sheared shorter or left longer than the ground. A Printed zone on a fur ground dyes
+the hairs. The strands are the same at every map size, so a preview matches its export; a 4K fur
+bake takes about 8 to 12 s.
+
+In the 3D view the fur is drawn as 16 stacked shells, each keeping only the strands that reach its
+height, so the coat has depth and a soft edge against the background. The exported maps are
+ordinary texture maps: they read well in an engine or Substance from the front or at a slant, but
+they are not 3D hair. For close-up renders, grow real hair in Blender from the same pattern.
+
+**Velvet** is a pile too short to see, so it is all in the light: a soft directional sheen, with
+**Crush** for the pressed swirls of crushed velvet. **Sculpted pile** is a carved carpet: each
+zone's **Pile height** cuts its tufts shorter or leaves them longer (the Ink lines sink in, Fill A
+stands up), and cut-down pile shows its darker base. Rug pile zones have the same slider.
 
 **Wear** starts with **Fuzz**: soft patches of tone and loose fibres lying on the cloth, which break up the
 too-even look of a baked texture. It is on (50%) for fabrics and off for hard surfaces. Wear also adds dirt in the grooves, sun fade, fraying edges and broken stitches, pilling, tarnish on

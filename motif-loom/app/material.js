@@ -9,16 +9,17 @@ export const GROUND_TYPES = {
   tulle: "Tulle net (lace)", bars: "Lace bars (guipure, crochet)", open: "Open (cut out)",
   pile: "Rug pile", mosaic: "Mosaic tiles", glaze: "Glazed ceramic", enamel: "Enamel", metal: "Brushed metal",
   leather: "Leather", wood: "Wood", felt: "Felt", stone: "Stone", smooth: "Smooth",
+  fur: "Faux fur", shag: "Shag pile", velvet: "Velvet",
 };
 export const ZONE_TYPES = {
   satin: "Satin stitch", wool: "Crewel wool", tatami: "Tatami fill", cross: "Cross-stitch", knit: "Knit colourwork",
   couched: "Couched gold", lacecloth: "Lace cloth stitch", pile: "Rug pile", mosaic: "Mosaic tiles",
   wire: "Metal wire or inlay", enamel: "Enamel", glaze: "Glaze", embossed: "Embossed", incised: "Incised (carved in)",
-  felt: "Felt appliqué", raised: "Raised relief", print: "Printed", none: "Leave bare",
+  felt: "Felt appliqué", raised: "Raised relief", print: "Printed", fur: "Fur", shag: "Shag", none: "Leave bare",
 };
 // Which controls make sense for each zone type.
 export const ZONE_CONTROLS = {
-  pile: [], mosaic: [], wire: ["puff", "sheen"], enamel: ["puff"], glaze: ["puff"], embossed: ["puff"], incised: ["puff"],
+  pile: ["puff"], fur: ["puff"], shag: ["puff"], mosaic: [], wire: ["puff", "sheen"], enamel: ["puff"], glaze: ["puff"], embossed: ["puff"], incised: ["puff"],
   satin: ["density", "puff", "sheen"], wool: ["density", "puff", "sheen"], knit: ["puff"], lacecloth: ["density", "puff", "sheen"], tatami: ["angle", "density", "puff", "sheen"], cross: ["puff", "sheen"],
   couched: ["density", "puff", "sheen"], felt: ["puff"], raised: ["puff"], print: [], none: [],
 };
@@ -56,6 +57,16 @@ export const MATERIAL_PRESETS = {
     f1: Z("lacecloth", { density: 0.45, puff: 0.7, sheen: 0.05 }), f2: Z("none") },
   rug: { label: "Rug pile", hint: "Cut-pile carpet: every tuft takes one colour of the pattern.",
     ground: G("pile", { puff: 0.6 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  sculpted: { label: "Sculpted pile", hint: "Carved carpet: each zone's tufts are cut to their own height, so the motif stands up from the ground and the lines sink in.",
+    ground: G("pile", { puff: 0.6 }), ink: Z("pile", { puff: 0.1 }), f1: Z("pile", { puff: 1 }), f2: Z("pile", { puff: 0.8 }) },
+  fur: { label: "Faux fur", hint: "Long hairs in locks, combed one way. Each hair takes the colour under its root, so prints read as printed fur. Set the comb direction, length and curl on the Ground tab.",
+    ground: G("fur", { puff: 0.6, angle: 90, curl: 0.3, sheen: 0.35 }), ink: Z("fur", { puff: 0.6 }), f1: Z("fur", { puff: 0.6 }), f2: Z("fur", { puff: 0.6 }) },
+  plush: { label: "Plush", hint: "Short, dense fur like a teddy bear or a soft toy.",
+    ground: G("fur", { puff: 0.18, angle: 90, curl: 0.5, sheen: 0.2, density: 1.3 }), ink: Z("fur", { puff: 0.6 }), f1: Z("fur", { puff: 0.6 }), f2: Z("fur", { puff: 0.6 }) },
+  shag: { label: "Shag", hint: "Long, loose twisted strands lying every which way, as in a shag rug.",
+    ground: G("shag", { puff: 0.6, angle: 90, curl: 0.75, sheen: 0.15 }), ink: Z("shag", { puff: 0.6 }), f1: Z("shag", { puff: 0.6 }), f2: Z("shag", { puff: 0.6 }) },
+  velvet: { label: "Velvet", hint: "Dense, short pile with a soft sheen. Crush adds the swirls of crushed velvet.",
+    ground: G("velvet", { puff: 0.4, curl: 0.3, sheen: 0.6 }), ink: Z("print"), f1: Z("print"), f2: Z("print") },
   mosaic: { label: "Mosaic", hint: "Glass tesserae set in grout; each tile takes one colour of the pattern.",
     ground: G("mosaic", { puff: 0.6 }), ink: Z("mosaic"), f1: Z("mosaic"), f2: Z("mosaic") },
   cloisonne: { label: "Cloisonné", hint: "Gold wire cells filled with glossy enamel.",
@@ -393,12 +404,88 @@ function honeycomb(u, v, Cx, Cy, w, jitter = 0) {
 export const GROUT = [0.64, 0.62, 0.58];
 
 // Grounds whose cells (tufts, tesserae) take one colour each, from the pattern at the cell centre.
-const CELLULAR = new Set(["pile", "mosaic"]);
+const CELLULAR = new Set(["pile", "mosaic", "fur", "shag"]);
+// Strand grounds. On these a Printed zone dyes the strands instead of lying flat on top.
+const HAIRY = new Set(["fur", "shag"]);
+
+// Fur and shag: strands drawn one by one into a height buffer, so a strand on top hides the
+// ones below. Sizes are fractions of the tile and the strands are the same at every map size,
+// so the preview and the export match. Each strand takes the colour of the zone under its root.
+function strands(g, n, s, labelAt, zones, h, shade, c2, s2, lab) {
+  const shag = g.type === "shag", N = n * n;
+  const puff = g.puff ?? 0.6, curl = g.curl ?? (shag ? 0.75 : 0.3), dens = g.density ?? 1;
+  const comb = ((g.angle ?? 90) * Math.PI) / 180;
+  const Lt = (shag ? 0.035 + 0.11 * puff : 0.012 + 0.09 * puff) * s;     // strand length
+  const Rt = ((shag ? 0.0055 : 0.0008) * s) / Math.sqrt(dens);           // strand radius
+  const count = Math.min(250000, Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt)));
+  const LC = Math.max(4, Math.min(160, Math.round(dens / (0.45 * Lt)))); // locks across the tile
+  const flow = fbm(n, 3, 2, 401);
+  const at = (u, v) => Math.min(n - 1, Math.floor(((u % 1) + 1) % 1 * n)) + Math.min(n - 1, Math.floor(((v % 1) + 1) % 1 * n)) * n;
+  const Z = new Float32Array(N);
+  // Undercoat: what shows between the strands, dark and low.
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x;
+    lab[i] = labelAt((x + 0.5) / n, (y + 0.5) / n);
+    shade[i] = shag ? 0.32 : 0.3;
+    c2[i] = Math.cos(2 * comb); s2[i] = Math.sin(2 * comb);
+  }
+  const rnd = (a, b) => (hash(a, b, 461) + 1) / 2;
+  const rpx = Rt * n, R = Math.ceil(rpx + 0.5), stepPx = 0.6;
+  const depthK = shag ? 0.5 : 0.36, crossK = shag ? 0.12 : 0.04;
+  for (let f = 0; f < count; f++) {
+    const ru = rnd(f, 1), rv = rnd(f, 2), L0 = labelAt(ru, rv);
+    const zl = L0 > 0 ? 0.4 + (zones[L0 - 1].puff ?? 0.6) : 1;
+    const L = Lt * (0.75 + 0.5 * rnd(f, 3)) * zl;
+    let a, lat = 0, tone;
+    if (shag) {
+      a = comb + curl * Math.PI * hash(f, 4, 463) + curl * 0.8 * flow[at(ru, rv)];
+      tone = 1 + 0.12 * hash(f, 11, 467);
+    } else {
+      // Hairs gather into locks: each lock leans its own way, and its hairs draw together at the tips.
+      const [, , ci, cj, cx, cy] = voronoi(ru, rv, LC, 0.45, 433);
+      a = comb + 0.25 * hash(ci, cj, 435) + curl * 1.2 * flow[at(cx, cy)] + 0.12 * hash(f, 7, 469);
+      lat = (ru - cx) * -Math.sin(a) + (rv - cy) * Math.cos(a);
+      tone = 1 + 0.08 * hash(f, 11, 467) + 0.06 * hash(ci, cj, 437);
+    }
+    const dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx;
+    const amp = curl * L * (shag ? 0.07 : 0.06), waves = shag ? 0.5 + 0.9 * rnd(f, 5) : 1 + 1.5 * rnd(f, 5), ph = rnd(f, 6) * 2 * Math.PI;
+    const layer = rnd(f, 9), steps = Math.max(2, Math.ceil((L * n) / stepPx));
+    let ox = ru * n, oy = rv * n;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const side = (shag ? 0 : -lat * 0.75 * t ** 1.5) + amp * Math.sin(2 * Math.PI * waves * t + ph);
+      const X = (ru + dx * L * t + px * side) * n, Y = (rv + dy * L * t + py * side) * n;
+      const ang = k ? Math.atan2(Y - oy, X - ox) : a;
+      ox = X; oy = Y;
+      const zc = shag ? 0.3 + 0.5 * layer + 0.2 * Math.sin(Math.PI * t) : 0.2 + 0.3 * layer + 0.5 * Math.sin(Math.PI * 0.5 * t);
+      let sh = shag ? (0.55 + 0.45 * Math.min(1, t * 4)) * tone : (0.42 + 0.58 * t ** 0.6) * tone + 0.12 * t ** 6;
+      const r = shag ? rpx : rpx * (1 - 0.6 * t ** 3) + 0.15; // fur hairs taper to the tip
+      const nx = -Math.sin(ang), ny = Math.cos(ang), cc = Math.cos(2 * ang), ss = Math.sin(2 * ang);
+      for (let d = -R; d <= R; d++) {
+        const ad = Math.abs(d);
+        if (ad > r + 0.5) continue;
+        const q = 1 - (ad / (r + 0.5)) ** 2, sq = Math.sqrt(q);
+        const xi = Math.round(X + nx * d), yi = Math.round(Y + ny * d);
+        const i = (((yi % n) + n) % n) * n + (((xi % n) + n) % n);
+        const z = depthK * zc + crossK * sq;
+        if (z <= Z[i]) continue;
+        let sv = sh * (0.75 + 0.25 * sq);
+        // Shag yarn is plied: twisted strands show as slanted stripes along it.
+        if (shag) sv *= 0.82 + 0.18 * Math.sin(2 * Math.PI * ((k * stepPx) / (2.4 * rpx) + (d / Math.max(1, rpx)) * 0.8));
+        Z[i] = z; shade[i] = sv; lab[i] = L0; c2[i] = cc; s2[i] = ss;
+      }
+    }
+  }
+  h.set(Z);
+  return (shag ? 0.3 : 0.45) * Lt; // how far the strands stand off the surface, as a fraction of the tile
+}
 
 function ground(mat, n, cnt, m, zones, cols) {
   const g = mat.ground, N = n * n;
   const h = new Float32Array(N), shade = new Float32Array(N), c2 = new Float32Array(N), s2 = new Float32Array(N);
   let rough = 0.88, sheen = g.sheen ?? 0.1, op = null, col = null, roughA = null, metal = 0, grout = null, labA = null, groutA = null;
+  let loft = 0, keepSheen = false;
+  const hairy = HAIRY.has(g.type);
   const centreLabel = (cu, cv) => {
     // Which colour the cell takes: the zone covering its centre, if that zone joins the cells.
     const x = Math.min(n - 1, Math.max(0, Math.floor((((cu % 1) + 1) % 1) * n))), y = Math.min(n - 1, Math.max(0, Math.floor((((cv % 1) + 1) % 1) * n)));
@@ -408,7 +495,7 @@ function ground(mat, n, cnt, m, zones, cols) {
     let best = 0, bv = Math.max(0, 1 - sum);
     for (let k = 0; k < m.length; k++) {
       const v = m[k][i] * (k % 3 === 0 ? 1.4 : 1); // ink lines are thin, so favour them
-      if (CELLULAR.has(zones[k].type) && v > bv) { bv = v; best = k + 1; }
+      if ((CELLULAR.has(zones[k].type) || (hairy && zones[k].type === "print")) && v > bv) { bv = v; best = k + 1; }
     }
     return best;
   };
@@ -460,6 +547,28 @@ function ground(mat, n, cnt, m, zones, cols) {
       }
     }
     rough = sheen < 0.15 ? 0.92 : 0.6;
+  } else if (g.type === "fur" || g.type === "shag") {
+    const sc = (mat.scale ?? 1) * (BASE_TILE_CM / Math.max(1, mat.tileCm ?? BASE_TILE_CM));
+    labA = new Uint8Array(N);
+    loft = strands(g, n, sc, centreLabel, zones, h, shade, c2, s2, labA);
+    col = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const c = cols[labA[i]]; col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2]; }
+    rough = g.type === "shag" ? 0.85 : 0.62;
+  } else if (g.type === "velvet") {
+    // Velvet: pile too short and dense to see, so it is all in the light: a soft sheen, and with
+    // Crush, broad swirls where the pile was pressed flat one way or another.
+    const crush = g.curl ?? 0.3;
+    const big = fbm(n, Math.max(2, Math.round(5 * (g.density ?? 1))), 4, 451), mid = fbm(n, 24, 2, 455);
+    const grain = fbm(n, Math.min(512, n >> 1), 1, 453), ang = gradAngle([big], n);
+    for (let i = 0; i < N; i++) {
+      const v = big[i] * 0.75 + mid[i] * 0.25;
+      shade[i] = 0.8 + 0.2 * Math.tanh(1.4 * crush * v) + 0.025 * grain[i];
+      h[i] = depth * (0.6 + 0.04 * grain[i] + 0.12 * crush * v);
+      c2[i] = Math.cos(2 * ang[i]); s2[i] = Math.sin(2 * ang[i]);
+    }
+    rough = 0.8;
+    sheen = g.sheen ?? 0.6;
+    keepSheen = true;
   } else if (g.type === "pile" || g.type === "mosaic") {
     const pile = g.type === "pile";
     const C = cnt.c(pile ? BASE.pile : BASE.mosaic, g.density), jit = pile ? 0.38 : 0.22;
@@ -482,8 +591,11 @@ function ground(mat, n, cnt, m, zones, cols) {
           // A tuft seen from above: a round cut end with a twist of fibres.
           const t = Math.pow(clamp01(1 - d1 / 0.62), 0.6);
           const twist = 0.85 + 0.15 * Math.sin(Math.atan2(v * C - cy * C, u * C - cx * C) * 3 + d1 * 9);
-          h[i] = 0.18 + 0.3 * (g.puff ?? 0.6) * t;
-          shade[i] = (0.55 + 0.45 * t * twist) * tone;
+          // A zone's Pile height cuts its tufts shorter or leaves them longer (sculpted carpet).
+          const carve = lab > 0 ? 0.5 * ((zones[lab - 1].puff ?? 0.6) - 0.6) : 0;
+          h[i] = Math.max(0.04, 0.18 + 0.3 * (g.puff ?? 0.6) * t + carve * (0.7 + 0.3 * t));
+          // Cut-down pile shows its darker, denser base; long pile catches more light.
+          shade[i] = (0.55 + 0.45 * t * twist) * tone * (1 + 0.9 * carve);
         } else {
           // A tessera: bevelled edges, a slight random tilt, grout between.
           const e = (d2 - d1), gw = 0.07 + 0.08 * (g.puff ?? 0.6) * 0.5;
@@ -617,7 +729,7 @@ function ground(mat, n, cnt, m, zones, cols) {
     if (g.type === "twill") rough = 0.55;
     if (g.type === "tweed") { rough = 0.93; sheen = 0; }
   }
-  return { h, shade, c2, s2, rough, sheen, op, col, roughA, metal, grout, lab: labA, groutMask: groutA || grout };
+  return { h, shade, c2, s2, rough, sheen, op, col, roughA, metal, grout, lab: labA, groutMask: groutA || grout, loft, keepSheen };
 }
 
 // ---- Bake ------------------------------------------------------------------------
@@ -781,7 +893,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
     // Thread is never glossy like paint: even full sheen keeps it fairly rough.
     const silkRough = 0.78 - 0.3 * sheen;
     if (z.type === "none") continue;
-    if (CELLULAR.has(z.type)) continue; // coloured by the ground's tufts or tiles
+    if (CELLULAR.has(z.type) || (z.type === "print" && HAIRY.has(mat.ground.type))) continue; // coloured by the ground's tufts or tiles
     if (z.type === "satin" || z.type === "wool" || z.type === "couched" || z.type === "wire") {
       let theta = smoothAngle(gradAngle([blur(mk, n, 4 / 2048), blur(mk, n, 14 / 2048)], n), n, 2.5 / 2048, mk);
       // Satin and wool threads run along theta; couched gold runs across it.
@@ -943,7 +1055,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
     } else if (z.type === "print") {
       for (let i = 0; i < N; i++) {
         if (mk[i] < 0.002) continue;
-        add(i, mk[i], gr.h[i], col, gr.shade[i] * 0.96, Math.min(0.95, gr.rough + 0.04), 0, gr.sheen * 0.5, null, gr.op ? gr.op[i] : 1);
+        add(i, mk[i], gr.h[i], col, gr.shade[i] * 0.96, Math.min(0.95, gr.rough + 0.04), 0, gr.sheen * (gr.keepSheen ? 1 : 0.5), null, gr.op ? gr.op[i] : 1);
         D2c[i] += mk[i] * gr.c2[i];
       }
     }
@@ -1091,6 +1203,13 @@ export function bake(masks, n, palette, mat, opt = {}) {
   }
   const out = { n, alb, nrm, dir, orm, cut, hasMetal: zones.some((z) => z.type === "couched" || z.type === "wire") || mat.ground.type === "metal", counts: { cross: C, satin: cnt.satin, linen: cnt.linen } };
   out.seam = Math.max(seamRatio(alb, n), seamRatio(nrm, n));
+  if (gr.loft > 0) {
+    // Fur: strand height for the 3D preview, which stacks shells to give the fur real depth.
+    const lf = new Uint8ClampedArray(N * 4);
+    for (let i = 0; i < N; i++) { lf[i * 4] = clamp01(H[i] / hmax) * 255 + 0.5; lf[i * 4 + 3] = 255; }
+    out.loft = lf;
+    out.furLen = gr.loft;
+  }
   if (opt.full) {
     const gray = (f) => {
       const g = new Uint8ClampedArray(N * 4);

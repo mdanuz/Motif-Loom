@@ -1762,26 +1762,39 @@ function renderZoneControls() {
     pickList(host, "Cloth", GROUND_TYPES, z.type, (v) => restructure((m) => { m.ground.type = v; }));
     if (z.type === "glaze")
       slider(host, "Tiles", z.tiles ?? 2, 1, 6, 1, (v) => editMaterial((m) => { m.ground.tiles = v; }), (v) => `${v} × ${v}`);
-    const densityLabel = { pile: "Tufts", mosaic: "Tesserae", leather: "Grain", wood: "Rings", tulle: "Mesh", bars: "Mesh" }[z.type];
+    const hairy = z.type === "fur" || z.type === "shag";
+    if (hairy) {
+      // Comb: the way the strands lie, as an angle on the tile (90° is straight down).
+      slider(host, "Comb", z.angle ?? 90, -180, 180, 5, (v) => editMaterial((m) => { m.ground.angle = v; }), (v) => v + "°");
+      slider(host, "Curl", z.curl ?? (z.type === "shag" ? 0.75 : 0.3), 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
+    }
+    if (z.type === "velvet")
+      slider(host, "Crush", z.curl ?? 0.3, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
+    const densityLabel = { pile: "Tufts", mosaic: "Tesserae", leather: "Grain", wood: "Rings", tulle: "Mesh", bars: "Mesh", fur: "Hairs", shag: "Strands", velvet: "Swirls" }[z.type];
     if (densityLabel)
       slider(host, densityLabel, z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
     if (["linen", "twill", "tweed"].includes(z.type))
       slider(host, "Threads", z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
     if (!["smooth", "enamel", "glaze", "metal"].includes(z.type))
-      slider(host, z.type === "mosaic" ? "Grout" : "Depth", z.puff ?? 0.5, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.puff = v; }), (v) => Math.round(v * 100) + "%");
-    if (["linen", "twill", "aida", "wood", "metal", "tulle", "bars"].includes(z.type))
+      slider(host, z.type === "mosaic" ? "Grout" : hairy ? "Length" : "Depth", z.puff ?? 0.5, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.puff = v; }), (v) => Math.round(v * 100) + "%");
+    if (["linen", "twill", "aida", "wood", "metal", "tulle", "bars", "fur", "shag", "velvet"].includes(z.type))
       slider(host, z.type === "wood" ? "Varnish" : z.type === "metal" ? "Polish" : "Sheen", z.sheen ?? 0.1, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.sheen = v; }), (v) => Math.round(v * 100) + "%");
     return;
   }
   pickList(host, "Stitch", ZONE_TYPES, z.type, (v) => restructure((m) => { m[key].type = v; }));
   const pct = (v) => Math.round(v * 100) + "%";
-  const puffLabel = z.type === "raised" ? "Depth" : z.type === "felt" ? "Thickness" : "Padding";
+  const puffLabel = z.type === "raised" ? "Depth" : z.type === "felt" ? "Thickness" : z.type === "pile" ? "Pile height"
+    : z.type === "fur" || z.type === "shag" ? "Length" : "Padding";
   for (const c of ZONE_CONTROLS[z.type] || []) {
     if (c === "angle") slider(host, "Angle", z.angle ?? 45, -90, 90, 5, (v) => editMaterial((m) => { m[key].angle = v; }), (v) => v + "°");
     if (c === "density") slider(host, "Density", z.density ?? 1, 0.6, 1.6, 0.05, (v) => editMaterial((m) => { m[key].density = v; }), (v) => v.toFixed(2) + "×");
     if (c === "puff") slider(host, puffLabel, z.puff ?? 0.6, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].puff = v; }), pct);
     if (c === "sheen") slider(host, "Sheen", z.sheen ?? 0.7, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].sheen = v; }), pct);
   }
+  if (["pile", "fur", "shag"].includes(z.type))
+    host.append(el("p", { className: "hint", textContent: z.type === "pile"
+      ? "Tufts here take this zone's colour. Lower the pile height to carve it in, raise it to stand it up."
+      : "Strands rooted here take this zone's colour, and grow longer or shorter by Length. Needs a Faux fur or Shag ground." }));
   if (z.type === "print" || z.type === "none")
     host.append(el("p", { className: "hint", textContent: z.type === "print" ? "Dyed into the ground cloth, so it takes the ground's weave." : "This zone shows the ground cloth instead." }));
 }

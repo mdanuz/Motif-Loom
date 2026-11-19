@@ -6,9 +6,11 @@
 const VS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep; uniform vec2 uOff;
+uniform float uShell; uniform float uFurLen;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
 void main() {
-  vec4 w = uModel * vec4(aP, 1.0);
+  // Fur shells: copies of the surface pushed out along the normal, one per strand height.
+  vec4 w = uModel * vec4(aP + aN * uShell * uFurLen, 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
   vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff;
   gl_Position = uProj * uView * w;
@@ -18,6 +20,7 @@ const FS = `
 precision highp float;
 uniform sampler2D tAlb; uniform sampler2D tNrm; uniform sampler2D tDir; uniform sampler2D tOrm;
 uniform vec3 uL; uniform vec3 uCam; uniform float uOrtho; uniform float uExposure;
+uniform sampler2D tLoft; uniform float uShell; uniform float uFurLen;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
 const float PI = 3.14159265;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -26,6 +29,8 @@ void main() {
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
+  // A shell keeps only the strands that reach its height.
+  if (uShell > 0.0 && texture2D(tLoft, vUV).r < uShell) discard;
   vec3 alb = pow(base.rgb, vec3(2.2));
   vec3 nt = texture2D(tNrm, vUV).xyz * 2.0 - 1.0;
   vec4 dr = texture2D(tDir, vUV);
@@ -86,6 +91,8 @@ void main() {
   vec3 refl = env * F0 * (1.0 - rough * 0.6) * (0.35 + 0.95 * metal);
   vec3 col = (direct + (amb + refl) * ao) * uExposure;
   col = mix(col, col * ao, 0.5);
+  // Fur shades itself: deep in the coat is darker than the tips.
+  if (uFurLen > 0.0) col *= mix(0.55, 1.0, uShell);
   gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), clamp(base.a * 1.6, 0.0, 1.0));
 }`;
 
@@ -349,9 +356,9 @@ export function createViewer(canvas) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   const U = (n) => gl.getUniformLocation(prog, n);
-  ["tAlb", "tNrm", "tDir", "tOrm"].forEach((n, i) => gl.uniform1i(U(n), i));
+  ["tAlb", "tNrm", "tDir", "tOrm", "tLoft"].forEach((n, i) => gl.uniform1i(U(n), i));
 
-  const textures = [0, 1, 2, 3].map(() => gl.createTexture());
+  const textures = [0, 1, 2, 3, 4].map(() => gl.createTexture());
   const meshes = {};
   const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
 
@@ -364,7 +371,8 @@ export function createViewer(canvas) {
   }
 
   function setMaps(maps) {
-    [maps.alb, maps.nrm, maps.dir, maps.orm].forEach((data, i) => {
+    view.furLen = maps.loft ? maps.furLen || 0 : 0;
+    [maps.alb, maps.nrm, maps.dir, maps.orm, maps.loft || maps.orm].forEach((data, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, textures[i]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, maps.n, maps.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer));
@@ -431,7 +439,19 @@ export function createViewer(canvas) {
     };
     attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
+    // Fur: the strand length on the model is the length on the tile times the tile's size there
+    // (the models are about 2.2 across).
+    const fur = flat ? 0 : Math.min(0.14, (view.furLen || 0) * 2.2 / Math.max(0.25, rep * (m.aspect[0] + m.aspect[1]) / 2));
+    gl.uniform1f(U("uFurLen"), fur);
+    gl.uniform1f(U("uShell"), 0);
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+    if (fur > 0) {
+      const SHELLS = 16;
+      for (let k = 1; k <= SHELLS; k++) {
+        gl.uniform1f(U("uShell"), k / SHELLS);
+        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+      }
+    }
   }
 
   // Drag turns the model; Shift-drag (or any drag in the flat view) moves the light.
