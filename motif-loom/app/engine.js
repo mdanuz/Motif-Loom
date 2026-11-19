@@ -189,6 +189,7 @@ export function drawLayers(ctx, W, Ht, project, motifs, pal, shift = 0) {
     const motif = motifs.get(layer.id);
     if (!motif || layer.hidden) continue;
     if (rug && layer.role === "ring") { drawRing(ctx, layer, motif, info, W, Ht, pal, rug); continue; }
+    if (rug && layer.role === "whole") { drawWhole(ctx, motif, W, Ht, pal, rug); continue; }
     if (rug && layer.role === "centre") { drawCentre(ctx, layer, motif, info, W, Ht, pal, rug); continue; }
     if (rug && layer.role === "corner") { if (rug.shape === "rect") drawCorners(ctx, layer, motif, info, W, Ht, pal, rug, project); continue; }
     const fx = EFFECTS[layer.effect];
@@ -307,6 +308,16 @@ function drawField(ctx, layer, motif, info, W, Ht, pal, shift) {
 }
 
 function drawLayer(ctx, layer, motif, info, W, Ht, pal, shift, placed = null) {
+  if (motif.pic) {
+    // A plate picture keeps its own colours; masks and relief see it as solid line colour.
+    const base = 3 * (layer.set || 0);
+    const img = picFor(motif, pal, pal[ZONE_KEYS[base]] ?? pal.ink);
+    for (const m of placed || matricesFor(layer, motif, info, W, Ht, shift)) {
+      ctx.setTransform(m[0], m[2], m[1], m[3], m[4], m[5]);
+      ctx.drawImage(img, -motif.w / 2, -motif.h / 2, motif.w, motif.h);
+    }
+    return;
+  }
   {
     const shape = shapeOf(motif, layer.clean);
     const mats = placed || matricesFor(layer, motif, info, W, Ht, shift);
@@ -391,6 +402,25 @@ function drawLayer(ctx, layer, motif, info, W, Ht, pal, shift, placed = null) {
       if (wgt > 0) ctx.stroke(shape.ink);
     }
   }
+}
+
+// A plate picture as drawn in this render: itself in colour, else its silhouette (white in the
+// plate mask, the layer's line colour in masks and relief).
+const PIC_TINTS = new WeakMap();
+function picFor(motif, pal, ink) {
+  if (pal.colour) return motif.pic;
+  const col = pal.picmask ? "#ffffff" : ink;
+  let t = PIC_TINTS.get(motif.pic);
+  if (!t) PIC_TINTS.set(motif.pic, (t = new Map()));
+  if (!t.has(col)) {
+    const c = newCanvas(motif.pic.width, motif.pic.height), g = c.getContext("2d");
+    g.drawImage(motif.pic, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = col;
+    g.fillRect(0, 0, c.width, c.height);
+    t.set(col, c);
+  }
+  return t.get(col);
 }
 
 // ---- Button icons -----------------------------------------------------------------
@@ -683,6 +713,26 @@ function drawBorder(ctx, layer, motif, info, W, Ht, pal, rug) {
   ctx.putImageData(img, x0, y0);
 }
 
+// A whole plate as the rug: on a rectangle it fills the body (turned to lie the long way, as the
+// rug does); on a round rug it is cut to the circle, centred (a round plate's disc fills it).
+function drawWhole(ctx, motif, W, Ht, pal, rug) {
+  if (!motif.pic) return;
+  const G = rugGeom(W, Ht, rug), img = picFor(motif, pal, pal.ink);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.save();
+  ctx.translate(G.cx, G.cy);
+  if (G.rect) {
+    const turn = (motif.w < motif.h) !== (G.bx < G.by);
+    if (turn) ctx.rotate(Math.PI / 2);
+    const [w, h] = turn ? [2 * G.by, 2 * G.bx] : [2 * G.bx, 2 * G.by];
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  } else {
+    const k = (2 * G.rs) / Math.min(motif.w, motif.h);
+    ctx.drawImage(img, (-motif.w * k) / 2, (-motif.h * k) / 2, motif.w * k, motif.h * k);
+  }
+  ctx.restore();
+}
+
 // The edge round a backed medallion or corner piece: a firm line with a fine one just inside,
 // in ink (or ground, when the backing is ink). shape(r) traces the outline at radius r.
 const MEDAL_FILL = 0.86;
@@ -972,6 +1022,13 @@ export function paletteFor(mode, project, set = 0) {
   if (mode === "mask") {
     out.ground = "#000000";
     ZONE_KEYS.forEach((k, i) => { out[k] = Math.floor(i / 3) === set ? ["#ff0000", "#00ff00", "#0000ff"][i % 3] : "#000000"; });
+    return out;
+  }
+  if (mode === "picmask") {
+    // Where plate pictures show (white) and where anything else covers them (black).
+    out.ground = "#000000";
+    ZONE_KEYS.forEach((k) => { out[k] = "#000000"; });
+    out.picmask = true;
     return out;
   }
   if (mode === "height") {

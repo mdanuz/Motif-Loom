@@ -218,6 +218,21 @@ is selected: a medallion goes to the Centre (Medallion) layer and a border into 
 added inside the others if there is none. The layer is then selected, so the next piece of the
 same kind just replaces it.
 
+Some plates are also kept exactly as they are, in their own colours, not traced:
+
+- **Chinese Whole Rug** (Motifs tab): plates that are a whole rug, or a field with ends that makes
+  one (plates 6, 18, 19, 56, 58, 66, 76, 81, 82, 85). The SVG itself is copied to `data/plates/`.
+  Clicking one on a rug makes it the **Whole rug** layer, which takes the field's place. The
+  other layers are hidden, not removed. A rectangle takes the plate's proportions and the plate
+  is turned to lie the long way. A round rug cuts the plate to the circle. Where the plate's paper
+  was removed, the rug's ground colour shows through.
+- **Chinese Plate Medallion** (Motifs tab): roundels, the star and the cartouche cut from their
+  plates as pictures (`data/plates/cs_m*.webp`). They go to the Centre like other medallions.
+
+These are drawn as pictures: colour sets and line weight do not change them. In masks and relief
+they count as solid line colour. The 3D view and material exports carry their own colours over
+the material's light and shade.
+
 ## Lace trims
 
 Pick a lace preset in Material: **Net lace** (Chantilly or Leavers style), **Guipure lace** or

@@ -19641,5 +19641,90 @@
   "status": "approved",
   "name": "Chinese Rug Border 23",
   "auto": "approved"
+ },
+ "cs_w06": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 1",
+  "auto": "approved"
+ },
+ "cs_w18": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 2",
+  "auto": "approved"
+ },
+ "cs_w19": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 3",
+  "auto": "approved"
+ },
+ "cs_w58": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 4",
+  "auto": "approved"
+ },
+ "cs_w66": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 5",
+  "auto": "approved"
+ },
+ "cs_w85": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 6",
+  "auto": "approved"
+ },
+ "cs_w56": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 7",
+  "auto": "approved"
+ },
+ "cs_w76": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 8",
+  "auto": "approved"
+ },
+ "cs_w81": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 9",
+  "auto": "approved"
+ },
+ "cs_w82": {
+  "status": "approved",
+  "name": "Chinese Whole Rug 10",
+  "auto": "approved"
+ },
+ "cs_m21": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 1",
+  "auto": "approved"
+ },
+ "cs_m28": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 2",
+  "auto": "approved"
+ },
+ "cs_m59": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 3",
+  "auto": "approved"
+ },
+ "cs_m61": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 4",
+  "auto": "approved"
+ },
+ "cs_m71": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 5",
+  "auto": "approved"
+ },
+ "cs_m87": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 6",
+  "auto": "approved"
+ },
+ "cs_m90": {
+  "status": "approved",
+  "name": "Chinese Plate Medallion 7",
+  "auto": "approved"
  }
 }

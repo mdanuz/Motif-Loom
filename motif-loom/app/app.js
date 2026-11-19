@@ -150,8 +150,22 @@ async function loadMotif(id) {
   } else {
     m = await (await fetch(`/data/motifs/${id}.json`)).json();
   }
+  if (typeof m.pic === "string") m.pic = await loadPicture(m.pic);
   state.motifs.set(id, m);
   return m;
+}
+
+// A plate kept as it is (its SVG or picture), drawn once to a canvas so every render after
+// that is a plain image copy.
+async function loadPicture(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const w0 = img.naturalWidth || 1000, h0 = img.naturalHeight || 1000, k = 2048 / Math.max(w0, h0);
+  const c = document.createElement("canvas");
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c;
 }
 
 function pushHistory() {
@@ -211,6 +225,14 @@ function runBake(worker, n, full = false, proj = project) {
   // One colour mask per colour set in use.
   const masks = [];
   for (let s = 0; s < setsUsed(proj); s++) masks.push(renderTile(n, "mask", proj, state.motifs, s).getContext("2d").getImageData(0, 0, n, n).data.buffer);
+  // Plate pictures keep their own colours: their colour, and where they show, go along too.
+  let pic = null;
+  if (proj.layers.some((l) => !l.hidden && state.motifs.get(l.id)?.pic)) {
+    const col = renderTile(n, "color", proj, state.motifs).getContext("2d").getImageData(0, 0, n, n).data;
+    const cov = renderTile(n, "picmask", proj, state.motifs).getContext("2d").getImageData(0, 0, n, n).data;
+    for (let i = 3; i < col.length; i += 4) col[i] = Math.min(col[i], cov[i - 3]);
+    pic = col.buffer;
+  }
   const id = ++bake.seq;
   return new Promise((resolve, reject) => {
     const on = (e) => {
@@ -222,8 +244,8 @@ function runBake(worker, n, full = false, proj = project) {
     const fail = (e) => { worker.removeEventListener("message", on); reject(new Error(e.message || "The material worker stopped.")); };
     worker.addEventListener("message", on);
     worker.addEventListener("error", fail);
-    worker.postMessage({ id, n, masks, palette: proj.palette, material: materialOf(proj),
-      strength: proj.normalStrength ?? 1, full }, masks);
+    worker.postMessage({ id, n, masks, pic, palette: proj.palette, material: materialOf(proj),
+      strength: proj.normalStrength ?? 1, full }, pic ? [...masks, pic] : masks);
   });
 }
 
@@ -340,7 +362,7 @@ function libMatch(c, kind, needle) {
 }
 function libCard(c, active) {
   const title = c.user ? `${name(c)} · your artwork`
-    : c.rug ? `${name(c)} · ${c.book}, plate ${c.page} · on a rug it goes to the ${{ centre: "centre", corner: "corners", ring: "border" }[c.rug]}`
+    : c.rug ? `${name(c)} · ${c.book}, plate ${c.page} · on a rug it goes to the ${{ centre: "centre", corner: "corners", ring: "border", whole: "whole rug, in the plate's own colours" }[c.rug]}`
     : c.book ? `${name(c)} · ${c.book}, page ${c.page}`
     : `${name(c)} · ${c.family}${c.page ? ` · page ${c.page}` : " · generated"}`;
   const b = el("div", { className: "card" + (c.id === active ? " on" : ""), title, tabIndex: 0, role: "button" },
@@ -734,9 +756,11 @@ function addRugRing(id, defaults) {
 // Returns true when it has placed the piece itself.
 function placeRugPiece(id, m, role) {
   if (role === "corner" && !isRect()) role = "centre";
-  if (project.layers[state.activeLayer]?.role === role) return false;
+  if (role === "whole") { placeWholePlate(id, m); return true; }
+  // A layer hidden under a whole plate comes back into view when a piece is put in it.
+  if (project.layers[state.activeLayer]?.role === role) { project.layers[state.activeLayer].hidden = false; return false; }
   const at = project.layers.findIndex((l) => l.role === role);
-  if (at >= 0) { state.activeLayer = at; return false; }
+  if (at >= 0) { state.activeLayer = at; project.layers[at].hidden = false; return false; }
   mutate(() => {
     if (role === "ring") { addRugRing(id, DEFAULTS[m.kind]); return; }
     const set = project.layers[state.activeLayer]?.set || 0;
@@ -749,6 +773,21 @@ function placeRugPiece(id, m, role) {
     state.activeLayer = i;
   }, true);
   return true;
+}
+// A whole plate is the rug: it takes the place of the field, and the rings, medallion and
+// corners are hidden (not removed, so the eye brings any of them back). A rectangle takes the
+// plate's proportions.
+function placeWholePlate(id, m) {
+  mutate(() => {
+    let i = project.layers.findIndex((l) => l.role === "whole");
+    if (i < 0) i = project.layers.findIndex((l) => (l.role || "field") === "field");
+    if (i < 0) { project.layers.unshift({ id, ...DEFAULTS.stamp }); i = 0; }
+    const l = project.layers[i];
+    l.id = id; l.role = "whole"; l.hidden = false;
+    for (const o of project.layers) if (o !== l) o.hidden = true;
+    if (isRect()) project.rug.ratio = +(Math.min(m.w, m.h) / Math.max(m.w, m.h)).toFixed(3);
+    state.activeLayer = i;
+  }, true);
 }
 function starterRug() {
   for (const l of project.layers) { l.role = "field"; if (state.motifs.get(l.id)?.kind === "cell") l.n = Math.max(l.n || 1, 5); }
@@ -771,8 +810,8 @@ function colourSelect(id, label, value, onChange, allowNone = true) {
 
 // What each role is called on a round and on a rectangular rug.
 const ROLE_NAMES = {
-  round: { field: "Field", centre: "Centre", ring: "Ring", corner: "Corners" },
-  rect: { field: "Field", centre: "Medallion", corner: "Corners", ring: "Border" },
+  round: { field: "Field", centre: "Centre", ring: "Ring", corner: "Corners", whole: "Whole rug" },
+  rect: { field: "Field", centre: "Medallion", corner: "Corners", ring: "Border", whole: "Whole rug" },
 };
 
 // Layer controls on a rug: the layer's role, and the centre's or ring's own settings.
@@ -780,6 +819,7 @@ function rugLayerControls(host, l, m) {
   const seg = el("div", { className: "seg" });
   const rect = isRect();
   const roles = rect || l.role === "corner" ? ["field", "centre", "corner", "ring"] : ["field", "centre", "ring"];
+  if (m?.pic) roles.push("whole");
   const role = roles.includes(l.role) ? l.role : "field";
   for (const k of roles) {
     const b = el("button", { textContent: ROLE_NAMES[rect ? "rect" : "round"][k], className: k === role ? "on" : "" });
@@ -793,6 +833,12 @@ function rugLayerControls(host, l, m) {
   }
   host.append(el("div", { className: "field" }, el("label", { textContent: "On the rug" }), seg));
   const pct = (v) => Math.round(v * 100) + "%";
+  if (role === "whole") {
+    host.append(el("p", { className: "hint", textContent: rect
+      ? "The plate as it is, in its own colours, filling the rug. Ratio sets its proportions; the plate stretches to fit."
+      : "The plate as it is, in its own colours, cut to the circle. Show other layers with the eye to put borders or a medallion over it." }));
+    return true;
+  }
   if (role === "centre") {
     const c = { ...CENTRE_DEFAULTS, ...l.centre };
     const setC = (key) => (v) => { l.centre = { ...CENTRE_DEFAULTS, ...l.centre, [key]: v }; };

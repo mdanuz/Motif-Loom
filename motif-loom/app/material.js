@@ -1022,6 +1022,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
   const k = ((opt.strength ?? 1) * n) / 64;
   const nrm = new Uint8ClampedArray(N * 4), alb = new Uint8ClampedArray(N * 4);
   const dir = new Uint8ClampedArray(N * 4), orm = new Uint8ClampedArray(N * 4);
+  const pic = opt.pic || null;
   const ao1 = blur(H, n, 5 / 2048), ao2 = blur(H, n, 18 / 2048);
   const ao = new Float32Array(N);
   let hmax = 1e-6;
@@ -1039,6 +1040,12 @@ export function bake(masks, n, palette, mat, opt = {}) {
       nrm[p + 3] = 255;
       const j = 1 + amp1 * jitter[i] + amp2 * jitter2[i];
       let r = A[i * 3] * j, g = A[i * 3 + 1] * j, b = A[i * 3 + 2] * j;
+      if (pic && pic[p + 3]) {
+        // A plate picture keeps its own colours: the material's light and shade, laid on them.
+        const q = pic[p + 3] / 255, lp = 0.3 * P[i * 3] + 0.59 * P[i * 3 + 1] + 0.11 * P[i * 3 + 2];
+        const sh = Math.min(1.6, (0.3 * r + 0.59 * g + 0.11 * b) / Math.max(lp, 0.04));
+        r += (pic[p] / 255 * sh - r) * q; g += (pic[p + 1] / 255 * sh - g) * q; b += (pic[p + 2] / 255 * sh - b) * q;
+      }
       if (hair) {
         const mo = 1 + fz * (0.11 * mot1[i] + 0.06 * mot2[i]), q = 0.55 * hair[i];
         r *= mo; g *= mo; b *= mo;
