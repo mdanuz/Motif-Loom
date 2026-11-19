@@ -29,8 +29,14 @@ void main() {
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
-  // A shell keeps only the strands that reach its height.
-  if (uShell > 0.0 && texture2D(tLoft, vUV).r < uShell) discard;
+  // A shell keeps only the strands that reach its height, and fades them out near their tips,
+  // so the coat ends softly instead of in a hard cut.
+  float furA = 1.0;
+  if (uShell > 0.0) {
+    float lf = texture2D(tLoft, vUV).r;
+    if (lf < uShell) discard;
+    furA = clamp((lf - uShell) * 9.0, 0.0, 1.0);
+  }
   vec3 alb = pow(base.rgb, vec3(2.2));
   vec3 nt = texture2D(tNrm, vUV).xyz * 2.0 - 1.0;
   vec4 dr = texture2D(tDir, vUV);
@@ -91,9 +97,15 @@ void main() {
   vec3 refl = env * F0 * (1.0 - rough * 0.6) * (0.35 + 0.95 * metal);
   vec3 col = (direct + (amb + refl) * ao) * uExposure;
   col = mix(col, col * ao, 0.5);
-  // Fur shades itself: deep in the coat is darker than the tips.
-  if (uFurLen > 0.0) col *= mix(0.55, 1.0, uShell);
-  gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), clamp(base.a * 1.6, 0.0, 1.0));
+  if (uFurLen > 0.0) {
+    // Fur shades itself: deep in the coat is darker than the tips. Lit from behind, light passes
+    // through the outer hairs, so the coat glows at its edges.
+    col *= mix(0.55, 1.0, uShell);
+    float edge = pow(1.0 - max(dot(Ng, V), 0.0), 2.5);
+    float back = 0.35 + 0.65 * max(dot(-L, V), 0.0);
+    col += alb * edge * back * uShell * 1.4 * uExposure;
+  }
+  gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), clamp(base.a * 1.6, 0.0, 1.0) * furA);
 }`;
 
 // ---- Meshes ----------------------------------------------------------------------

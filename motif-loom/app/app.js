@@ -1657,7 +1657,7 @@ function renderBrush() {
   const n = project.material.strokes?.length || 0;
   const clear = el("button", { className: "ghost small", textContent: "Clear strokes", disabled: !n });
   clear.onclick = () => mutate(() => { project.material.strokes = []; }, true);
-  const box = foldBox("brushFold", "Stitch direction", n ? `${n} stroke${n > 1 ? "s" : ""}` : (state.brush ? "painting" : ""));
+  const box = foldBox("brushFold", "Stitch and fur direction", n ? `${n} stroke${n > 1 ? "s" : ""}` : (state.brush ? "painting" : ""));
   host.append(box);
   host = box;
   const t = el("div", { className: "toggles" });
@@ -1667,8 +1667,8 @@ function renderBrush() {
   host.append(t);
   slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
   host.append(el("p", { className: "hint", textContent: n
-    ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold.`
-    : "Drag along the way the threads should run. Works on satin, crewel wool and couched gold." }));
+    ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them.`
+    : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls." }));
   host.append(el("div", { className: "btnrow" }, clear));
 }
 
@@ -1731,7 +1731,7 @@ function wireBrush() {
   };
 }
 
-const WEAR = [["fuzz", "Fuzz"], ["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
+const WEAR = [["fuzz", "Fuzz"], ["matted", "Matting"], ["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
 function renderWear() {
   let host = $("wearControls");
   host.replaceChildren();
@@ -1745,6 +1745,8 @@ function renderWear() {
   const hasMetal = ZONE_KEYS.slice(0, 3 * setsUsed()).some((k, i) => ["couched", "wire"].includes(zoneOf(project.material, i).type)) || project.material.ground.type === "metal";
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
+    // Matting presses fur flat in patches and clumps it, as where it has been sat on or slept on.
+    if (key === "matted" && !["fur", "shag"].includes(project.material.ground.type)) continue;
     slider(host, label, key === "fuzz" ? fuzzOf(project.material) : w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
       (v) => Math.round(v * 100) + "%");
   }
@@ -1767,6 +1769,14 @@ function renderZoneControls() {
       // Comb: the way the strands lie, as an angle on the tile (90° is straight down).
       slider(host, "Comb", z.angle ?? 90, -180, 180, 5, (v) => editMaterial((m) => { m.ground.angle = v; }), (v) => v + "°");
       slider(host, "Curl", z.curl ?? (z.type === "shag" ? 0.75 : 0.3), 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
+      if (z.type === "fur")
+        slider(host, "Guard hairs", z.guard ?? 0.4, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.guard = v; }), (v) => Math.round(v * 100) + "%");
+      // Tips: the ends of the strands frost toward one colour, as in silver fox or tipped plush.
+      slider(host, "Tips", z.tip ?? 0, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.tip = v; }), (v) => Math.round(v * 100) + "%");
+      const tid = "tc" + Math.random().toString(36).slice(2, 7);
+      const tc = el("input", { type: "color", id: tid, value: z.tipColour || "#f2eee4", title: "Tip colour" });
+      tc.oninput = () => { pushHistory(); editMaterial((m) => { m.ground.tipColour = tc.value; }); schedule(); persist(); };
+      host.append(el("div", { className: "field" }, el("label", { htmlFor: tid, textContent: "Tip colour" }), tc));
     }
     if (z.type === "velvet")
       slider(host, "Crush", z.curl ?? 0.3, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
@@ -2269,6 +2279,9 @@ async function exportMaterial(folder, size, status, A = 1) {
   maps.push(["ColorMask", out.colormask || null]);
   for (const s of [2, 3]) if (out["colormask" + s]) maps.push(["ColorMask" + s, out["colormask" + s]]);
   if (out.shade) maps.push(["Shade", out.shade]);
+  // Fur: strand height and the way the hair lies, for engine fur (shell or fin) shaders.
+  if (out.loft) maps.push(["FurLength", out.loft]);
+  if (out.flow) maps.push(["FurFlow", out.flow]);
   for (const [suffix, px] of maps) {
     status.textContent = `Writing ${suffix}…`;
     const c = stripOf(px ? canvasOf(px, size) : renderTile(size, "mask", project, state.motifs), A);
@@ -2284,7 +2297,19 @@ async function exportMaterial(folder, size, status, A = 1) {
     recolour: RECOLOUR, zones: zoneNames(),
     grout: [0.64, 0.62, 0.58], cut: !!out.cut, palette: project.palette,
     variation: "Tile at a different scale from the texture (for example 0.23x) and multiply into colour or roughness", normal: project.normalFormat } };
+  if (out.loft) Object.assign(meta.export, {
+    fur: { length: "FurLength: how high the strands stand (white = the full fur length)", flow: "FurFlow: R = x (right), G = y (down the texture), 0.5 = no lean",
+      lengthTiles: +(out.furLen || 0).toFixed(5), lengthCm: +((out.furLen || 0) * (project.material.tileCm ?? 30)).toFixed(2) } });
   await fetch(`/api/export?folder=${folder}&file=${folder}_project.json`, { method: "POST", body: JSON.stringify(meta, null, 1) });
+  if (out.strands) {
+    // Every strand of one tile, for growing real hair (tools/blender_motifloom.py grow_fur).
+    status.textContent = "Writing strands…";
+    const info = out.strandInfo, d = out.strands, r4 = (v) => Math.round(v * 1e5) / 1e5;
+    const rows = [];
+    for (let k = 0; k < info.count; k++) rows.push(Array.from(d.subarray(k * info.stride, (k + 1) * info.stride), r4));
+    const body = JSON.stringify({ ...info, tileCm: project.material.tileCm ?? 30, layout: "8 x (u, v, height) in tiles, then r, g, b (display 0..1), tip mix, radius (tiles), guard 0/1", strands: rows });
+    await fetch(`/api/export?folder=${folder}&file=${folder}_strands.json`, { method: "POST", body });
+  }
   return { count: maps.length, problems, ms: out.ms };
 }
 

@@ -44,7 +44,7 @@ const PAL = {
   printed: ["#e8dcc2", "#1f4f7a", "#c8553d", "#7fb0c2"], stone: ["#8a8478", "#b9b2a3", "#6e695f", "#9c9281"],
   sculpted: ["#1f3b4d", "#e8d9b0", "#2a2422", "#b5892f"], fur: ["#d9c7a8", "#3b2a1e", "#8a5a34", "#f2e8d6"],
   plush: ["#c98b5a", "#5a3218", "#f0dcc0", "#8c5a35"], shag: ["#e9e1d0", "#7a1f1d", "#b5892f", "#2a2422"],
-  velvet: ["#4a0f24", "#d9a441", "#7b2f7b", "#2b1033"],
+  velvet: ["#4a0f24", "#d9a441", "#7b2f7b", "#2b1033"], tipped: ["#3a3532", "#1c1a19", "#6b6560", "#2a2624"],
 };
 
 const index = {};

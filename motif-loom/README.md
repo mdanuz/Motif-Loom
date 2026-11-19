@@ -482,7 +482,7 @@ small number badge in the layer list.
 
 The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
 (Embroidery, Cross-stitch, Goldwork, Appliqué, Brocade, Knitwear, Crewel wool, Net lace, Guipure lace,
-Crochet lace, Rug pile, Sculpted pile, Faux fur, Plush, Shag, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
+Crochet lace, Rug pile, Sculpted pile, Faux fur, Tipped fur, Plush, Shag, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
 leather, Carved wood, Glazed tile, Printed cloth, Carved stone, Flat), then
 change any zone under Ground, Ink, Fill A and Fill B: stitch type, angle, density, padding and
 sheen. Stitch size scales every stitch together. Tile size only sets the real-world readout
@@ -502,21 +502,42 @@ preview bakes at half size, then once more at full size when you stop. A 2K expo
 
 ### Fur and plush
 
-**Faux fur**, **Plush** and **Shag** are drawn strand by strand: tens of thousands of hairs (or a
+**Faux fur**, **Tipped fur**, **Plush** and **Shag** are drawn strand by strand: tens of thousands of hairs (or a
 few thousand thick plied strands for shag), each laid into the maps over the ones beneath it, so
 the colour, normal, height and roughness maps all show real strands. Each strand takes the colour
 of the pattern under its root, so a leopard or zebra print reads as printed fur. Fur hairs gather
 into locks that lean their own way and draw together at the tips; shag strands lie every which way.
 On the Ground tab, **Comb** sets the way the fur lies (90° is straight down the tile), **Length**,
-**Curl** and **Hairs** (or **Strands**) set the rest. Each zone has its own **Length** too, so a
+**Curl** and **Hairs** (or **Strands**) set the rest. Fur has two coats: a dense, soft underfur and
+sparse, longer, glossier **Guard hairs** over it. **Tips** frosts the hair ends toward a **Tip
+colour**, as in silver fox (the Tipped fur preset). To comb by hand, open **Stitch and fur
+direction** and paint in the Lit view: the fur lies the way you drag, so strokes make partings,
+swirls and coats that flow around a motif. **Matting**, under Wear, presses patches flat along one
+sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
 motif can be sheared shorter or left longer than the ground. A Printed zone on a fur ground dyes
 the hairs. The strands are the same at every map size, so a preview matches its export; a 4K fur
 bake takes about 8 to 12 s.
 
 In the 3D view the fur is drawn as 16 stacked shells, each keeping only the strands that reach its
-height, so the coat has depth and a soft edge against the background. The exported maps are
-ordinary texture maps: they read well in an engine or Substance from the front or at a slant, but
-they are not 3D hair. For close-up renders, grow real hair in Blender from the same pattern.
+height and fading them out near the tips, so the coat has depth, a soft edge, and glows where it
+is lit from behind.
+
+A fur export adds two maps and a strand file:
+
+| File | What it holds |
+|---|---|
+| `T_<name>_FurLength.png` | How high the strands stand at each pixel (white = the full fur length, given in cm in the project file). For shell or fin fur shaders in Unreal and Unity. |
+| `T_<name>_FurFlow.png` | The way the hair lies: R = x (right), G = y (down the texture), 0.5 = no lean. Feeds the shader's comb or flow input. |
+| `<name>_strands.json` | Every strand of one tile: 8 points (u, v, height), its colour, tip mix, radius and whether it is a guard hair. |
+
+`tools/blender_motifloom.py` grows real hair from the strand file: a hair-curves object with every
+strand coloured and frosted, on a plane of the tile's real size wearing the exported material
+(Principled Hair BSDF, so it renders in Cycles and EEVEE):
+
+    blender --python tools/blender_motifloom.py -- exports/<name> --fur 2x2
+
+or `ml.grow_fur(folder, tiles=(3, 2), keep=0.5)` from Blender's Python (keep grows a share of
+the strands, for a lighter viewport). Tested in Blender 5.1.
 
 **Velvet** is a pile too short to see, so it is all in the light: a soft directional sheen, with
 **Crush** for the pressed swirls of crushed velvet. **Sculpted pile** is a carved carpet: each
