@@ -42,7 +42,7 @@ icon(ico)
 cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--console",
        "--name", "MotifLoom", "--icon", ico,
        "--paths", root, "--hidden-import", "import_art", "--hidden-import", "vectrace",
-       "--hidden-import", "cells", "--hidden-import", "gen_patterns", "--hidden-import", "gen_world",
+       "--hidden-import", "cells", "--hidden-import", "gen_patterns", "--hidden-import", "gen_world", "--hidden-import", "gen_seasons",
        "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
        "--distpath", top, "--workpath", os.path.join(work, "work"), "--specpath", work,
        os.path.join(root, "serve.py")]

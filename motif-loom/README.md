@@ -84,6 +84,7 @@ environment variables:
 | `vectrace.py` | Field-to-vector contour tracing |
 | `cells.py` | Hand-rebuilt geometric repeats, tracing of the generated patterns, and the seed approval list |
 | `gen_patterns.py` | Code-generated tilings, procedural repeats, Voronoi cells and medallions |
+| `gen_seasons.py` | American holidays, seasons and regions: motifs, tossed and set patterns, borders, quilt blocks, knit charts |
 | `serve.py` | Local server, review storage, export writer |
 | `app/engine.js` | Layouts, periodic drawing, relief maps, seam test |
 | `app/app.js` | Studio and Review interface |
@@ -232,6 +233,56 @@ Some plates are also kept exactly as they are, in their own colours, not traced:
 These are drawn as pictures: colour sets and line weight do not change them. In masks and relief
 they count as solid line colour. The 3D view and material exports carry their own colours over
 the material's light and shade.
+
+## American holidays, seasons and regions
+
+`gen_seasons.py` draws a set of patterns for the American year in code, built into the library by
+`cells.py` like the other generated patterns. Every family name starts with **US**, so typing "US"
+in the Library search shows them all, and "US Holiday", "US Region" or a holiday's name narrows it.
+
+| Family | What is in it |
+|---|---|
+| US Holiday: Christmas | Snowflakes (endless, by seed), trees, baubles, candy canes, holly, poinsettias, gingerbread, stockings, bells, wreaths, gifts; snowfall and ornament tosses, candy stripe, buffalo check; garland, ornament-string and candy-cane borders |
+| US Season: Winter | Snowmen, mittens, pines, hot cocoa; pine and snowflake borders |
+| US Holiday: Halloween | Jack-o'-lanterns, bats, webs, spiders, ghosts, skulls, witch's hats, black cats, moons, candy corn, haunted houses, tombstones, owls; pumpkin vine, bat garland and haunted-row borders |
+| US Holiday: Thanksgiving & Autumn | Maple and oak leaves, acorns, wheat, turkeys, cornucopias, pumpkins; falling leaves, harvest toss; leaf garland and wheat borders |
+| US Holiday: Patriotic Days | Stars, star badges, a stars-and-stripes shield, pleated bunting fans, the Liberty Bell, a waving flag, firework bursts; stars and stripes, star field; bunting swag and star borders |
+| US Holiday: Valentine's Day | Hearts, heart and arrow, roses, XO, love letters, lovebirds; heart tosses; XOXO and hearts-on-a-string borders |
+| US Holiday: New Year's | Champagne toast, midnight clock, party hats, mirror ball, confetti |
+| US Holiday: Mardi Gras | Fleur-de-lis, carnival masks, crowns, harlequin diamonds, bead strands |
+| US Holiday: St Patrick's Day | Shamrocks and four-leaf clovers, horseshoes, gold coins, rainbows |
+| US Holiday: Easter & Spring | Painted eggs (by seed), bunnies, chicks, tulips, daisies, lilies, butterflies, carrots |
+| US Holiday: Cinco de Mayo & Dia de Muertos | Papel picado flags and banner, marigolds, a decorated skull, Talavera tiles, chiles and a ristra |
+| US Holiday: Hanukkah | Menorahs, dreidels, the Star of David, olive branches, candles |
+| US Holiday: Kwanzaa & Juneteenth | Kinara, unity cup, ear of corn, a bursting star |
+| US Holiday: Lunar New Year | Lanterns, lucky coins, plum blossoms (and the Chinese families already in the library) |
+| US Season: Summer & Beach, Back to School | Watermelon, sun, ice pops, sailboats, shells, palms, citrus; apples, pencils, books, notebook paper, a ruler border |
+| US Quilt Blocks | Log Cabin (four settings: furrows, barn raising, light and dark, streak of lightning), Ohio Star, Sawtooth Star, Nine Patch, Churn Dash, Bear's Paw, Pinwheels, Broken Dishes, Hourglass, Flying Geese, Rail Fence, Drunkard's Path, Double Wedding Ring, Grandmother's Flower Garden, Sunshine and Shadow, Amish Bars; Dresden Plate, Lone Star, Center Diamond and a barn quilt as motifs |
+| US Region: … | Pennsylvania Dutch (hex signs, distelfink, tulips), New England (anchors, ship's wheels, whales, lighthouses, rope, signal flags, Breton stripe), Western & Texas (paisley bandana, Lone Star, boots, cowhide, barbed wire), Southwest (saguaro, prickly pear, Mission tiles), Pacific Northwest (evergreens, lumberjack check, mountains), Gulf & Florida (flamingos, palms, citrus), The South (magnolias, peaches, seersucker, an iron balcony border), Hawaii (Hawaiian quilts by seed, hibiscus, monstera, plumeria, pineapples), Midwest & Plains (sunflowers, corn, barn stars) |
+| US Knits: Fair Isle & Nordic | Reindeer, OXO, peerie, tree and heart bands, Nordic stars; at their best with the Knitwear material |
+
+Everything is drawn here, not copied: there are no characters, brands or logos. Designs that
+belong to particular Native peoples (the Zia sun, Navajo weaving, Pueblo pottery, Northwest Coast
+formline) are left out; the Southwest and Pacific Northwest sets use plants, tiles, landscape and
+cloth instead. The Day of the Dead pieces are drawn in the general manner of the celebration.
+
+Each motif is a function drawing in its own units, so it serves as a motif (stamp), in a toss or
+half-drop across a seamless tile (cell) and in a row along a border (band). Most have sliders:
+seeds for snowflakes, eggs, papel picado, fireworks, Hawaiian quilts and monstera leaves; how many
+and how big for tosses; repeats for borders; settings and block counts for quilts.
+
+**Randomize** has a style for each season (Christmas, Winter, Halloween, Thanksgiving & Autumn,
+Fourth of July, Valentine's Day, New Year's, Mardi Gras, St Patrick's Day, Easter & Spring, Cinco
+de Mayo & Dia de Muertos, Hanukkah, Kwanzaa & Juneteenth, Lunar New Year, Summer & Beach, Back to
+School, Quilt, American Regional), under "US holidays and seasons" in the style menu. Each picks
+from its own families and its own palettes, which are listed under **American holidays and
+regions** in the Colour panel.
+
+**Starters** (Ctrl+K, type "Start"): ready designs to begin from: a Christmas round rug, a
+Christmas sweater knit, Hanukkah and Thanksgiving table runners, a Halloween trim and tile, a
+Fourth of July bunting trim, a stars-and-stripes quilt, Valentine, Easter and St Patrick's tiles,
+a Day of the Dead patch, a Pennsylvania Dutch hex rug, a Log Cabin quilt, a Hawaiian quilt patch
+and a nautical rectangle rug.
 
 ## Lace trims
 

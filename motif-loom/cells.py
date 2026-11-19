@@ -264,8 +264,27 @@ def stamp_paths(mask, sigma_eps):
     return tr.build_paths(f, 0.5, sigma=0, eps=sigma_eps, min_area=12, to_units=units)
 
 
+def band_paths(mask, sigma_eps):
+    """Trace a 0/1 band mask: one period across (wrapped, so copies meet exactly), open top and
+    bottom."""
+    h, w = mask.shape
+    m = 24
+    ext = np.take(mask.astype(float), np.arange(-m * 2, w + m * 2), axis=1, mode="wrap")
+    ext = np.pad(ext, ((8, 8), (0, 0)))
+    blurred = np.asarray(Image.fromarray((ext * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0)), float) / 255
+    f = 1 - blurred[:, m:-m]
+    f = np.pad(f, 2, constant_values=1.0)
+    offx, offy = m + 2, 8 + 2
+    k = 1000 / w
+
+    def units(p):
+        return np.column_stack(((p[:, 0] - offx - w / 2) * k, (p[:, 1] - offy - h / 2) * k))
+
+    return tr.build_paths(f, 0.5, sigma=0, eps=sigma_eps, min_area=12, to_units=units)
+
+
 def build(idx, kind, eps=0.45):
-    trace = periodic_paths if kind == "cell" else stamp_paths
+    trace = {"cell": periodic_paths, "band": band_paths}.get(kind, stamp_paths)
     ink = trace(idx == 1, eps)
     fx = []
     for zone, value in ((1, 2), (2, 3)):
@@ -296,6 +315,8 @@ def generate(key, values=None):
     m = {"kind": sp["kind"], "w": 1000, "h": H, "geom": sp["geom"], "ink": ink["ink"], "z": [0] * len(ink["ink"]), "fx": fx}
     if sp["kind"] == "cell":
         m.update(period=1000, periodY=H)
+    elif sp["kind"] == "band":
+        m.update(period=1000)
     m["points"] = sum(len(c) // 2 for c in ink["ink"]) + sum(len(c) // 2 for _, cs in fx for c in cs)
     return m, svg_zones(ink, fx, (-500, -H / 2, 1000, H))
 
@@ -332,17 +353,19 @@ def main():
                         "flags": [], "sym": 0, "points": sum(len(c) // 2 for c in ink["ink"]), "name": name,
                         "note": f"Redrawn from the pattern type on page {page:04d}"})
         print(mid, len(ink["ink"]), "contours", catalog[-1]["points"], "points")
-    for kind, entries in (("cell", gen.CELLS), ("stamp", gen.STAMPS)):
+    for kind, entries in (("cell", gen.CELLS), ("stamp", gen.STAMPS), ("band", gen.BANDS)):
         for key, fn, name, family, geom in entries:
             idx = fn()
             h, w = idx.shape
             ink, fx = build(idx, kind)
             H = round(1000 * h / w, 3)
-            mid = ("cell_" if kind == "cell" else "gen_") + key
+            mid = {"cell": "cell_", "band": "band_"}.get(kind, "gen_") + key
             m = {"id": mid, "kind": kind, "w": 1000, "h": H, "geom": geom,
                  "ink": ink["ink"], "z": [0] * len(ink["ink"]), "fx": fx}
             if kind == "cell":
                 m.update(period=1000, periodY=H)
+            elif kind == "band":
+                m.update(period=1000)
             with open(os.path.join(DATA, "motifs", mid + ".json"), "w") as f:
                 json.dump(m, f, separators=(",", ":"))
             with open(os.path.join(DATA, "svg", mid + ".svg"), "w") as f:
@@ -364,7 +387,7 @@ def main():
     for c in catalog:
         review.setdefault(c["id"], {"status": "approved", "name": c["name"]})
     with open(path, "w") as f:
-        json.dump(review, f, indent=0)
+        json.dump(review, f, indent=1)
     print("approved seeds", len(review))
 
 

@@ -19726,5 +19726,1065 @@
   "status": "approved",
   "name": "Chinese Plate Medallion 7",
   "auto": "approved"
+ },
+ "cell_us_snowfall": {
+  "status": "approved",
+  "name": "Snowfall"
+ },
+ "cell_us_ornaments": {
+  "status": "approved",
+  "name": "Ornaments"
+ },
+ "cell_us_xmas_toss": {
+  "status": "approved",
+  "name": "Christmas Toss"
+ },
+ "cell_us_holly_berries": {
+  "status": "approved",
+  "name": "Holly Sprigs"
+ },
+ "cell_us_tree_rows": {
+  "status": "approved",
+  "name": "Tree Rows"
+ },
+ "cell_us_poinsettia_grid": {
+  "status": "approved",
+  "name": "Poinsettia Half-Drop"
+ },
+ "cell_us_candy_stripe": {
+  "status": "approved",
+  "name": "Candy Stripe"
+ },
+ "cell_us_buffalo_check": {
+  "status": "approved",
+  "name": "Buffalo Check"
+ },
+ "cell_us_mittens_snow": {
+  "status": "approved",
+  "name": "Mittens and Snow"
+ },
+ "cell_us_snowmen": {
+  "status": "approved",
+  "name": "Snowmen"
+ },
+ "cell_us_pumpkin_patch": {
+  "status": "approved",
+  "name": "Pumpkin Patch"
+ },
+ "cell_us_bats": {
+  "status": "approved",
+  "name": "Flying Bats"
+ },
+ "cell_us_halloween_toss": {
+  "status": "approved",
+  "name": "Halloween Toss"
+ },
+ "cell_us_ghosts": {
+  "status": "approved",
+  "name": "Ghosts"
+ },
+ "cell_us_candy_corn_rows": {
+  "status": "approved",
+  "name": "Candy Corn Rows"
+ },
+ "cell_us_webs": {
+  "status": "approved",
+  "name": "Webs"
+ },
+ "cell_us_witch_stripes": {
+  "status": "approved",
+  "name": "Witch Stripes"
+ },
+ "cell_us_falling_leaves": {
+  "status": "approved",
+  "name": "Falling Leaves"
+ },
+ "cell_us_acorns": {
+  "status": "approved",
+  "name": "Acorns"
+ },
+ "cell_us_wheat_field": {
+  "status": "approved",
+  "name": "Wheat Field"
+ },
+ "cell_us_harvest": {
+  "status": "approved",
+  "name": "Harvest Toss"
+ },
+ "cell_us_plaid_check": {
+  "status": "approved",
+  "name": "Autumn Buffalo Check"
+ },
+ "cell_us_stars_stripes": {
+  "status": "approved",
+  "name": "Stars and Stripes"
+ },
+ "cell_us_fireworks": {
+  "status": "approved",
+  "name": "Fireworks"
+ },
+ "cell_us_star_field": {
+  "status": "approved",
+  "name": "Star Field"
+ },
+ "cell_us_bunting_fans": {
+  "status": "approved",
+  "name": "Bunting Fans"
+ },
+ "cell_us_hearts": {
+  "status": "approved",
+  "name": "Tossed Hearts"
+ },
+ "cell_us_valentine_toss": {
+  "status": "approved",
+  "name": "Valentine Toss"
+ },
+ "cell_us_heart_grid": {
+  "status": "approved",
+  "name": "Heart Half-Drop"
+ },
+ "cell_us_roses": {
+  "status": "approved",
+  "name": "Rose Half-Drop"
+ },
+ "cell_us_confetti": {
+  "status": "approved",
+  "name": "Confetti"
+ },
+ "cell_us_new_year_toss": {
+  "status": "approved",
+  "name": "New Year Toss"
+ },
+ "cell_us_harlequin": {
+  "status": "approved",
+  "name": "Harlequin Diamonds"
+ },
+ "cell_us_fleur_grid": {
+  "status": "approved",
+  "name": "Fleur-de-Lis Half-Drop"
+ },
+ "cell_us_mardi_gras_toss": {
+  "status": "approved",
+  "name": "Mardi Gras Toss"
+ },
+ "cell_us_shamrocks": {
+  "status": "approved",
+  "name": "Tossed Shamrocks"
+ },
+ "cell_us_clover_grid": {
+  "status": "approved",
+  "name": "Clover Half-Drop"
+ },
+ "cell_us_eggs": {
+  "status": "approved",
+  "name": "Painted Eggs"
+ },
+ "cell_us_spring_toss": {
+  "status": "approved",
+  "name": "Spring Toss"
+ },
+ "cell_us_daisies": {
+  "status": "approved",
+  "name": "Daisy Field"
+ },
+ "cell_us_tulip_rows": {
+  "status": "approved",
+  "name": "Tulip Rows"
+ },
+ "cell_us_talavera": {
+  "status": "approved",
+  "name": "Talavera Tiles"
+ },
+ "cell_us_marigolds": {
+  "status": "approved",
+  "name": "Marigolds"
+ },
+ "cell_us_fiesta_toss": {
+  "status": "approved",
+  "name": "Fiesta Toss"
+ },
+ "cell_us_dreidels": {
+  "status": "approved",
+  "name": "Dreidels"
+ },
+ "cell_us_stars_of_david": {
+  "status": "approved",
+  "name": "Star of David Half-Drop"
+ },
+ "cell_us_bursting_stars": {
+  "status": "approved",
+  "name": "Bursting Stars"
+ },
+ "cell_us_plum_blossoms": {
+  "status": "approved",
+  "name": "Plum Blossoms"
+ },
+ "cell_us_watermelons": {
+  "status": "approved",
+  "name": "Watermelon Slices"
+ },
+ "cell_us_beach_toss": {
+  "status": "approved",
+  "name": "Beach Toss"
+ },
+ "cell_us_citrus_grid": {
+  "status": "approved",
+  "name": "Citrus Slices"
+ },
+ "cell_us_school_toss": {
+  "status": "approved",
+  "name": "School Toss"
+ },
+ "cell_us_notebook": {
+  "status": "approved",
+  "name": "Notebook Paper"
+ },
+ "cell_us_log_cabin": {
+  "status": "approved",
+  "name": "Log Cabin"
+ },
+ "cell_us_ohio_star": {
+  "status": "approved",
+  "name": "Ohio Star"
+ },
+ "cell_us_sawtooth_star": {
+  "status": "approved",
+  "name": "Sawtooth Star"
+ },
+ "cell_us_nine_patch": {
+  "status": "approved",
+  "name": "Nine Patch"
+ },
+ "cell_us_churn_dash": {
+  "status": "approved",
+  "name": "Churn Dash"
+ },
+ "cell_us_bear_paw": {
+  "status": "approved",
+  "name": "Bear's Paw"
+ },
+ "cell_us_pinwheel_quilt": {
+  "status": "approved",
+  "name": "Pinwheels"
+ },
+ "cell_us_broken_dishes": {
+  "status": "approved",
+  "name": "Broken Dishes"
+ },
+ "cell_us_hourglass": {
+  "status": "approved",
+  "name": "Hourglass"
+ },
+ "cell_us_flying_geese": {
+  "status": "approved",
+  "name": "Flying Geese"
+ },
+ "cell_us_rail_fence": {
+  "status": "approved",
+  "name": "Rail Fence"
+ },
+ "cell_us_drunkards_path": {
+  "status": "approved",
+  "name": "Drunkard's Path"
+ },
+ "cell_us_wedding_ring": {
+  "status": "approved",
+  "name": "Double Wedding Ring"
+ },
+ "cell_us_flower_garden": {
+  "status": "approved",
+  "name": "Grandmother's Flower Garden"
+ },
+ "cell_us_sunshine_shadow": {
+  "status": "approved",
+  "name": "Sunshine and Shadow"
+ },
+ "cell_us_amish_bars": {
+  "status": "approved",
+  "name": "Amish Bars"
+ },
+ "cell_us_hex_signs": {
+  "status": "approved",
+  "name": "Hex Signs"
+ },
+ "cell_us_fraktur": {
+  "status": "approved",
+  "name": "Fraktur Toss"
+ },
+ "cell_us_nautical": {
+  "status": "approved",
+  "name": "Nautical Toss"
+ },
+ "cell_us_breton_stripe": {
+  "status": "approved",
+  "name": "Breton Stripe"
+ },
+ "cell_us_bandana": {
+  "status": "approved",
+  "name": "Bandana Paisley"
+ },
+ "cell_us_cowhide": {
+  "status": "approved",
+  "name": "Cowhide"
+ },
+ "cell_us_desert": {
+  "status": "approved",
+  "name": "Desert Toss"
+ },
+ "cell_us_mission_tiles": {
+  "status": "approved",
+  "name": "Mission Tiles"
+ },
+ "cell_us_lumberjack_check": {
+  "status": "approved",
+  "name": "Lumberjack Check"
+ },
+ "cell_us_forest": {
+  "status": "approved",
+  "name": "Evergreen Forest"
+ },
+ "cell_us_tropical": {
+  "status": "approved",
+  "name": "Tropical Toss"
+ },
+ "cell_us_seersucker": {
+  "status": "approved",
+  "name": "Seersucker"
+ },
+ "cell_us_magnolias": {
+  "status": "approved",
+  "name": "Magnolias"
+ },
+ "cell_us_aloha": {
+  "status": "approved",
+  "name": "Aloha Print"
+ },
+ "cell_us_hawaiian_quilts": {
+  "status": "approved",
+  "name": "Hawaiian Quilt Blocks"
+ },
+ "cell_us_sunflowers": {
+  "status": "approved",
+  "name": "Sunflower Field"
+ },
+ "cell_us_barn_stars": {
+  "status": "approved",
+  "name": "Barn Stars"
+ },
+ "cell_us_knit_stars": {
+  "status": "approved",
+  "name": "Nordic Stars"
+ },
+ "cell_us_knit_hearts_all": {
+  "status": "approved",
+  "name": "Knitted Heart Allover"
+ },
+ "gen_us_snowflake": {
+  "status": "approved",
+  "name": "Snowflake"
+ },
+ "gen_us_xmas_tree": {
+  "status": "approved",
+  "name": "Christmas Tree"
+ },
+ "gen_us_bauble": {
+  "status": "approved",
+  "name": "Bauble"
+ },
+ "gen_us_candy_cane": {
+  "status": "approved",
+  "name": "Candy Cane"
+ },
+ "gen_us_holly": {
+  "status": "approved",
+  "name": "Holly and Berries"
+ },
+ "gen_us_poinsettia": {
+  "status": "approved",
+  "name": "Poinsettia"
+ },
+ "gen_us_gingerbread": {
+  "status": "approved",
+  "name": "Gingerbread Man"
+ },
+ "gen_us_stocking": {
+  "status": "approved",
+  "name": "Stocking"
+ },
+ "gen_us_bell": {
+  "status": "approved",
+  "name": "Christmas Bell"
+ },
+ "gen_us_wreath": {
+  "status": "approved",
+  "name": "Wreath"
+ },
+ "gen_us_gift": {
+  "status": "approved",
+  "name": "Gift Box"
+ },
+ "gen_us_xmas_star": {
+  "status": "approved",
+  "name": "Christmas Star"
+ },
+ "gen_us_snowman": {
+  "status": "approved",
+  "name": "Snowman"
+ },
+ "gen_us_mitten": {
+  "status": "approved",
+  "name": "Mitten"
+ },
+ "gen_us_pine": {
+  "status": "approved",
+  "name": "Pine Tree"
+ },
+ "gen_us_cocoa": {
+  "status": "approved",
+  "name": "Hot Cocoa"
+ },
+ "gen_us_jack_o_lantern": {
+  "status": "approved",
+  "name": "Jack-o'-Lantern"
+ },
+ "gen_us_bat": {
+  "status": "approved",
+  "name": "Bat"
+ },
+ "gen_us_spider": {
+  "status": "approved",
+  "name": "Spider"
+ },
+ "gen_us_ghost": {
+  "status": "approved",
+  "name": "Ghost"
+ },
+ "gen_us_skull": {
+  "status": "approved",
+  "name": "Skull"
+ },
+ "gen_us_witch_hat": {
+  "status": "approved",
+  "name": "Witch's Hat"
+ },
+ "gen_us_black_cat": {
+  "status": "approved",
+  "name": "Black Cat"
+ },
+ "gen_us_moon_bats": {
+  "status": "approved",
+  "name": "Moon and Bats"
+ },
+ "gen_us_candy_corn": {
+  "status": "approved",
+  "name": "Candy Corn"
+ },
+ "gen_us_haunted_house": {
+  "status": "approved",
+  "name": "Haunted House"
+ },
+ "gen_us_tombstone": {
+  "status": "approved",
+  "name": "Tombstone"
+ },
+ "gen_us_owl": {
+  "status": "approved",
+  "name": "Owl"
+ },
+ "gen_us_web": {
+  "status": "approved",
+  "name": "Spider Web"
+ },
+ "gen_us_maple_leaf": {
+  "status": "approved",
+  "name": "Maple Leaf"
+ },
+ "gen_us_oak_leaf": {
+  "status": "approved",
+  "name": "Oak Leaf"
+ },
+ "gen_us_acorn": {
+  "status": "approved",
+  "name": "Acorn"
+ },
+ "gen_us_wheat": {
+  "status": "approved",
+  "name": "Wheat Ear"
+ },
+ "gen_us_turkey": {
+  "status": "approved",
+  "name": "Turkey"
+ },
+ "gen_us_cornucopia": {
+  "status": "approved",
+  "name": "Cornucopia"
+ },
+ "gen_us_pumpkin": {
+  "status": "approved",
+  "name": "Pumpkin"
+ },
+ "gen_us_star_badge": {
+  "status": "approved",
+  "name": "Star Badge"
+ },
+ "gen_us_us_shield": {
+  "status": "approved",
+  "name": "Stars and Stripes Shield"
+ },
+ "gen_us_bunting_fan": {
+  "status": "approved",
+  "name": "Pleated Bunting Fan"
+ },
+ "gen_us_liberty_bell": {
+  "status": "approved",
+  "name": "Liberty Bell"
+ },
+ "gen_us_waving_flag": {
+  "status": "approved",
+  "name": "Waving Flag"
+ },
+ "gen_us_striped_top_hat": {
+  "status": "approved",
+  "name": "Striped Top Hat"
+ },
+ "gen_us_firework": {
+  "status": "approved",
+  "name": "Firework Burst"
+ },
+ "gen_us_patriot_star": {
+  "status": "approved",
+  "name": "Patriotic Star"
+ },
+ "gen_us_heart": {
+  "status": "approved",
+  "name": "Heart"
+ },
+ "gen_us_heart_arrow": {
+  "status": "approved",
+  "name": "Heart and Arrow"
+ },
+ "gen_us_rose": {
+  "status": "approved",
+  "name": "Rose"
+ },
+ "gen_us_xo": {
+  "status": "approved",
+  "name": "XO"
+ },
+ "gen_us_love_letter": {
+  "status": "approved",
+  "name": "Love Letter"
+ },
+ "gen_us_lovebirds": {
+  "status": "approved",
+  "name": "Lovebirds"
+ },
+ "gen_us_champagne": {
+  "status": "approved",
+  "name": "Champagne Toast"
+ },
+ "gen_us_clock": {
+  "status": "approved",
+  "name": "Midnight Clock"
+ },
+ "gen_us_party_hat": {
+  "status": "approved",
+  "name": "Party Hat"
+ },
+ "gen_us_disco_ball": {
+  "status": "approved",
+  "name": "Mirror Ball"
+ },
+ "gen_us_fleur_de_lis": {
+  "status": "approved",
+  "name": "Fleur-de-Lis"
+ },
+ "gen_us_carnival_mask": {
+  "status": "approved",
+  "name": "Carnival Mask"
+ },
+ "gen_us_king_crown": {
+  "status": "approved",
+  "name": "King's Crown"
+ },
+ "gen_us_shamrock": {
+  "status": "approved",
+  "name": "Shamrock"
+ },
+ "gen_us_horseshoe": {
+  "status": "approved",
+  "name": "Lucky Horseshoe"
+ },
+ "gen_us_gold_coin": {
+  "status": "approved",
+  "name": "Gold Coin"
+ },
+ "gen_us_rainbow": {
+  "status": "approved",
+  "name": "Rainbow"
+ },
+ "gen_us_easter_egg": {
+  "status": "approved",
+  "name": "Easter Egg"
+ },
+ "gen_us_bunny": {
+  "status": "approved",
+  "name": "Bunny"
+ },
+ "gen_us_chick": {
+  "status": "approved",
+  "name": "Chick"
+ },
+ "gen_us_tulip": {
+  "status": "approved",
+  "name": "Tulip"
+ },
+ "gen_us_daisy": {
+  "status": "approved",
+  "name": "Daisy"
+ },
+ "gen_us_easter_lily": {
+  "status": "approved",
+  "name": "Easter Lily"
+ },
+ "gen_us_butterfly": {
+  "status": "approved",
+  "name": "Butterfly"
+ },
+ "gen_us_carrot": {
+  "status": "approved",
+  "name": "Carrot"
+ },
+ "gen_us_papel_picado": {
+  "status": "approved",
+  "name": "Papel Picado Flag"
+ },
+ "gen_us_marigold": {
+  "status": "approved",
+  "name": "Marigold"
+ },
+ "gen_us_calavera": {
+  "status": "approved",
+  "name": "Decorated Skull"
+ },
+ "gen_us_talavera_tile": {
+  "status": "approved",
+  "name": "Talavera Tile"
+ },
+ "gen_us_chile": {
+  "status": "approved",
+  "name": "Chile Pepper"
+ },
+ "gen_us_menorah": {
+  "status": "approved",
+  "name": "Menorah"
+ },
+ "gen_us_dreidel": {
+  "status": "approved",
+  "name": "Dreidel"
+ },
+ "gen_us_star_of_david_motif": {
+  "status": "approved",
+  "name": "Star of David"
+ },
+ "gen_us_olive_branch": {
+  "status": "approved",
+  "name": "Olive Branch"
+ },
+ "gen_us_candle": {
+  "status": "approved",
+  "name": "Candle"
+ },
+ "gen_us_kinara": {
+  "status": "approved",
+  "name": "Kinara"
+ },
+ "gen_us_unity_cup": {
+  "status": "approved",
+  "name": "Unity Cup"
+ },
+ "gen_us_ear_of_corn": {
+  "status": "approved",
+  "name": "Ear of Corn"
+ },
+ "gen_us_nova_star": {
+  "status": "approved",
+  "name": "Bursting Star"
+ },
+ "gen_us_lantern": {
+  "status": "approved",
+  "name": "Red Lantern"
+ },
+ "gen_us_lucky_coin": {
+  "status": "approved",
+  "name": "Lucky Coin"
+ },
+ "gen_us_plum_blossom": {
+  "status": "approved",
+  "name": "Plum Blossom"
+ },
+ "gen_us_watermelon": {
+  "status": "approved",
+  "name": "Watermelon Slice"
+ },
+ "gen_us_summer_sun": {
+  "status": "approved",
+  "name": "Summer Sun"
+ },
+ "gen_us_ice_pop": {
+  "status": "approved",
+  "name": "Ice Pop"
+ },
+ "gen_us_sailboat": {
+  "status": "approved",
+  "name": "Sailboat"
+ },
+ "gen_us_scallop_shell": {
+  "status": "approved",
+  "name": "Scallop Shell"
+ },
+ "gen_us_palm": {
+  "status": "approved",
+  "name": "Palm Tree"
+ },
+ "gen_us_citrus": {
+  "status": "approved",
+  "name": "Citrus Slice"
+ },
+ "gen_us_apple": {
+  "status": "approved",
+  "name": "Apple"
+ },
+ "gen_us_pencil": {
+  "status": "approved",
+  "name": "Pencil"
+ },
+ "gen_us_book": {
+  "status": "approved",
+  "name": "Open Book"
+ },
+ "gen_us_dresden_plate": {
+  "status": "approved",
+  "name": "Dresden Plate"
+ },
+ "gen_us_lone_star_quilt": {
+  "status": "approved",
+  "name": "Lone Star Quilt"
+ },
+ "gen_us_center_diamond": {
+  "status": "approved",
+  "name": "Center Diamond"
+ },
+ "gen_us_barn_quilt": {
+  "status": "approved",
+  "name": "Barn Quilt Star"
+ },
+ "gen_us_hex_sign": {
+  "status": "approved",
+  "name": "Hex Sign"
+ },
+ "gen_us_distelfink": {
+  "status": "approved",
+  "name": "Distelfink"
+ },
+ "gen_us_pa_tulip": {
+  "status": "approved",
+  "name": "Dutch Tulip"
+ },
+ "gen_us_anchor": {
+  "status": "approved",
+  "name": "Anchor"
+ },
+ "gen_us_ship_wheel": {
+  "status": "approved",
+  "name": "Ship's Wheel"
+ },
+ "gen_us_whale": {
+  "status": "approved",
+  "name": "Whale"
+ },
+ "gen_us_lighthouse": {
+  "status": "approved",
+  "name": "Lighthouse"
+ },
+ "gen_us_paisley": {
+  "status": "approved",
+  "name": "Paisley"
+ },
+ "gen_us_lone_star": {
+  "status": "approved",
+  "name": "Lone Star"
+ },
+ "gen_us_cowboy_boot": {
+  "status": "approved",
+  "name": "Cowboy Boot"
+ },
+ "gen_us_west_horseshoe": {
+  "status": "approved",
+  "name": "Horseshoe"
+ },
+ "gen_us_saguaro": {
+  "status": "approved",
+  "name": "Saguaro"
+ },
+ "gen_us_prickly_pear": {
+  "status": "approved",
+  "name": "Prickly Pear"
+ },
+ "gen_us_evergreen": {
+  "status": "approved",
+  "name": "Evergreen"
+ },
+ "gen_us_flamingo": {
+  "status": "approved",
+  "name": "Flamingo"
+ },
+ "gen_us_citrus_slice": {
+  "status": "approved",
+  "name": "Orange Slice"
+ },
+ "gen_us_gulf_palm": {
+  "status": "approved",
+  "name": "Palm"
+ },
+ "gen_us_magnolia": {
+  "status": "approved",
+  "name": "Magnolia"
+ },
+ "gen_us_peach": {
+  "status": "approved",
+  "name": "Peach"
+ },
+ "gen_us_hawaiian_quilt": {
+  "status": "approved",
+  "name": "Hawaiian Quilt"
+ },
+ "gen_us_hibiscus": {
+  "status": "approved",
+  "name": "Hibiscus"
+ },
+ "gen_us_plumeria": {
+  "status": "approved",
+  "name": "Plumeria"
+ },
+ "gen_us_pineapple": {
+  "status": "approved",
+  "name": "Pineapple"
+ },
+ "gen_us_monstera": {
+  "status": "approved",
+  "name": "Monstera Leaf"
+ },
+ "gen_us_sunflower": {
+  "status": "approved",
+  "name": "Sunflower"
+ },
+ "gen_us_corn": {
+  "status": "approved",
+  "name": "Corn"
+ },
+ "band_us_holly_garland": {
+  "status": "approved",
+  "name": "Holly Garland"
+ },
+ "band_us_ornament_string": {
+  "status": "approved",
+  "name": "Ornament String"
+ },
+ "band_us_candy_cane_border": {
+  "status": "approved",
+  "name": "Candy Cane Border"
+ },
+ "band_us_tree_border": {
+  "status": "approved",
+  "name": "Tree Border"
+ },
+ "band_us_pine_border": {
+  "status": "approved",
+  "name": "Pine Border"
+ },
+ "band_us_snowflake_border": {
+  "status": "approved",
+  "name": "Snowflake Border"
+ },
+ "band_us_pumpkin_vine": {
+  "status": "approved",
+  "name": "Pumpkin Vine"
+ },
+ "band_us_bat_garland": {
+  "status": "approved",
+  "name": "Bat Garland"
+ },
+ "band_us_haunted_row": {
+  "status": "approved",
+  "name": "Haunted Row"
+ },
+ "band_us_candy_corn_border": {
+  "status": "approved",
+  "name": "Candy Corn Border"
+ },
+ "band_us_leaf_garland": {
+  "status": "approved",
+  "name": "Leaf Garland"
+ },
+ "band_us_turkey_feathers": {
+  "status": "approved",
+  "name": "Feather Fan Border"
+ },
+ "band_us_wheat_border": {
+  "status": "approved",
+  "name": "Wheat Border"
+ },
+ "band_us_bunting_swags": {
+  "status": "approved",
+  "name": "Bunting Swags"
+ },
+ "band_us_star_border": {
+  "status": "approved",
+  "name": "Star Border"
+ },
+ "band_us_firecracker_border": {
+  "status": "approved",
+  "name": "Firework Border"
+ },
+ "band_us_xoxo": {
+  "status": "approved",
+  "name": "XOXO Border"
+ },
+ "band_us_heart_string": {
+  "status": "approved",
+  "name": "Hearts on a String"
+ },
+ "band_us_champagne_border": {
+  "status": "approved",
+  "name": "Toast Border"
+ },
+ "band_us_bead_strand": {
+  "status": "approved",
+  "name": "Bead Strand"
+ },
+ "band_us_fleur_border": {
+  "status": "approved",
+  "name": "Fleur-de-Lis Border"
+ },
+ "band_us_shamrock_border": {
+  "status": "approved",
+  "name": "Shamrock Border"
+ },
+ "band_us_tulip_border": {
+  "status": "approved",
+  "name": "Tulip Border"
+ },
+ "band_us_egg_border": {
+  "status": "approved",
+  "name": "Egg Row"
+ },
+ "band_us_bunny_border": {
+  "status": "approved",
+  "name": "Bunny Border"
+ },
+ "band_us_papel_picado_banner": {
+  "status": "approved",
+  "name": "Papel Picado Banner"
+ },
+ "band_us_chile_ristra": {
+  "status": "approved",
+  "name": "Chile Ristra"
+ },
+ "band_us_menorah_border": {
+  "status": "approved",
+  "name": "Menorah Border"
+ },
+ "band_us_candle_border": {
+  "status": "approved",
+  "name": "Candle Border"
+ },
+ "band_us_kinara_border": {
+  "status": "approved",
+  "name": "Kinara Border"
+ },
+ "band_us_lantern_string": {
+  "status": "approved",
+  "name": "Lantern String"
+ },
+ "band_us_wave_border": {
+  "status": "approved",
+  "name": "Wave Border"
+ },
+ "band_us_ruler": {
+  "status": "approved",
+  "name": "Ruler Border"
+ },
+ "band_us_geese_border": {
+  "status": "approved",
+  "name": "Flying Geese Border"
+ },
+ "band_us_tulip_birds": {
+  "status": "approved",
+  "name": "Tulips and Birds"
+ },
+ "band_us_rope": {
+  "status": "approved",
+  "name": "Rope Border"
+ },
+ "band_us_signal_flags": {
+  "status": "approved",
+  "name": "Signal Flags"
+ },
+ "band_us_whale_border": {
+  "status": "approved",
+  "name": "Whale Border"
+ },
+ "band_us_barbed_wire": {
+  "status": "approved",
+  "name": "Barbed Wire"
+ },
+ "band_us_boot_border": {
+  "status": "approved",
+  "name": "Boots and Stars"
+ },
+ "band_us_cactus_border": {
+  "status": "approved",
+  "name": "Cactus Border"
+ },
+ "band_us_mountain_range": {
+  "status": "approved",
+  "name": "Mountain Range"
+ },
+ "band_us_flamingo_border": {
+  "status": "approved",
+  "name": "Flamingo Border"
+ },
+ "band_us_ironwork": {
+  "status": "approved",
+  "name": "Iron Balcony"
+ },
+ "band_us_hibiscus_border": {
+  "status": "approved",
+  "name": "Hibiscus Border"
+ },
+ "band_us_corn_rows": {
+  "status": "approved",
+  "name": "Corn Rows"
+ },
+ "band_us_knit_reindeer": {
+  "status": "approved",
+  "name": "Reindeer Band"
+ },
+ "band_us_knit_oxo": {
+  "status": "approved",
+  "name": "OXO Band"
+ },
+ "band_us_knit_peerie": {
+  "status": "approved",
+  "name": "Peerie Band"
+ },
+ "band_us_knit_trees": {
+  "status": "approved",
+  "name": "Knitted Trees"
+ },
+ "band_us_knit_hearts": {
+  "status": "approved",
+  "name": "Knitted Hearts"
  }
 }

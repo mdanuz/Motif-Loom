@@ -933,14 +933,19 @@ STAMP_SPECS = [
 import gen_world as _world  # noqa: E402
 CELL_SPECS += _world.CELL_SPECS
 STAMP_SPECS += _world.STAMP_SPECS
-SPECS = {sp["key"]: dict(sp, kind=kind) for kind, specs in (("cell", CELL_SPECS), ("stamp", STAMP_SPECS)) for sp in specs}
+# American holidays, seasons and regions (with borders of their own) live in gen_seasons.
+import gen_seasons as _seasons  # noqa: E402
+CELL_SPECS += _seasons.CELL_SPECS
+STAMP_SPECS += _seasons.STAMP_SPECS
+BAND_SPECS = list(_seasons.BAND_SPECS)
+SPECS = {sp["key"]: dict(sp, kind=kind) for kind, specs in (("cell", CELL_SPECS), ("stamp", STAMP_SPECS), ("band", BAND_SPECS)) for sp in specs}
 
 
 def param_defaults(sp):
     """Every parameter's library value: the spec's override, else the painter's keyword default."""
     import inspect
     sig = inspect.signature(sp["fn"]).parameters
-    return {name: sp["defaults"].get(name, sig[name].default) for name, *_ in sp["params"]}
+    return {name: sp["defaults"][name] if name in sp["defaults"] else sig[name].default for name, *_ in sp["params"]}
 
 
 def paint(key, values=None):
@@ -958,3 +963,4 @@ def paint(key, values=None):
 # The library list cells.py builds from: (key, painter, name, family, geom).
 CELLS = [(sp["key"], (lambda k=sp["key"]: paint(k)), sp["name"], sp["family"], sp["geom"]) for sp in CELL_SPECS]
 STAMPS = [(sp["key"], (lambda k=sp["key"]: paint(k)), sp["name"], sp["family"], sp["geom"]) for sp in STAMP_SPECS]
+BANDS = [(sp["key"], (lambda k=sp["key"]: paint(k)), sp["name"], sp["family"], sp["geom"]) for sp in BAND_SPECS]

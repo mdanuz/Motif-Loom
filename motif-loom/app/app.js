@@ -44,6 +44,52 @@ const PALETTES = [
   ["Sakura", "#f7ecec", "#3b2a2e", "#e6a1b2", "#7c9a6c"],
   ["Morris Garden", "#e6dec6", "#2b2a22", "#8c3b2a", "#4f6b3a"],
 ];
+// American holidays, seasons and regions: ground, ink, fill A, fill B.
+const US_PALETTES = [
+  ["Christmas Classic", "#f4efe4", "#1d2a22", "#b3202a", "#2f6b3f"],
+  ["Nordic Christmas", "#b81f2d", "#f4efe4", "#f3ece0", "#24543a"],
+  ["Candy Cane", "#fbf7f2", "#7a1b22", "#d42a34", "#e9b8bd"],
+  ["Evergreen & Gold", "#1f3a2c", "#e7c56a", "#2f5a40", "#b8862b"],
+  ["Winter Frost", "#e9f1f6", "#1d3550", "#8fb3d1", "#c8d9e6"],
+  ["Halloween Night", "#241a2e", "#0e0b10", "#f07a1a", "#a3d13a"],
+  ["Pumpkin Patch", "#f3e6cc", "#2b1d14", "#e0731c", "#5d7a2e"],
+  ["Candy Corn", "#fff6e3", "#3a2412", "#f08a24", "#f6c12a"],
+  ["Harvest Table", "#efe1c6", "#3b2414", "#b5532a", "#c99a2e"],
+  ["Autumn Leaves", "#f4ead8", "#3a2a1d", "#c4441f", "#d99a29"],
+  ["Old Glory", "#f6f1e7", "#1f2a44", "#b22234", "#3c3b6e"],
+  ["Fourth of July", "#0f1f4a", "#f5f3ee", "#c8102e", "#5a7bc7"],
+  ["Faded Americana", "#e9dfcb", "#2b2b33", "#9c3b33", "#3f557a"],
+  ["Valentine", "#fbeef0", "#5a1424", "#d72a4a", "#f29bb0"],
+  ["Conversation Hearts", "#fff7f0", "#6b3a4a", "#f4a6b8", "#b7e0c9"],
+  ["New Year's Eve", "#121212", "#d8b65a", "#c9c9c9", "#8a6d2e"],
+  ["Mardi Gras", "#4b1f6f", "#f2d36b", "#2e8b3a", "#e8b923"],
+  ["Shamrock", "#f3f2e6", "#1c3b25", "#2e8b46", "#c9a227"],
+  ["Easter Pastels", "#fbf8f1", "#5b5470", "#f4b6c2", "#b5d8e8"],
+  ["Spring Garden", "#f6f4e8", "#33402c", "#e88aa0", "#8fbf6a"],
+  ["Fiesta", "#fff3d6", "#2a1a3a", "#e8336d", "#1fa3a3"],
+  ["Dia de Muertos", "#1c1424", "#f6efe2", "#f28c1e", "#d83a8f"],
+  ["Talavera", "#f6f1e4", "#1d3f8f", "#2f5fbf", "#e5a82a"],
+  ["Hanukkah", "#f2f5fa", "#1a3a7a", "#3e6fc4", "#b9c4d4"],
+  ["Kwanzaa", "#f1e6cf", "#161616", "#b5262b", "#1f6b35"],
+  ["Juneteenth", "#f5f1ea", "#1f2f6b", "#c1272d", "#3b55a5"],
+  ["Lunar New Year", "#b3171f", "#f4c542", "#e5482f", "#8a0f15"],
+  ["Summer Picnic", "#fff8ec", "#2f3a3f", "#ef4b4b", "#57a95c"],
+  ["Beach House", "#f4efe3", "#1f3a5a", "#6fa8c7", "#e9c98f"],
+  ["Back to School", "#f6f1e3", "#232a3a", "#c8322b", "#e8b23a"],
+  ["Quilt Calico", "#f3ead6", "#2e2a26", "#a83a32", "#3c5f86"],
+  ["Amish Plain", "#23202e", "#0f0f15", "#6b2d5c", "#2f6e6a"],
+  ["Pennsylvania Dutch", "#efe1b8", "#1e1b16", "#b7262a", "#2d6a3e"],
+  ["New England Nautical", "#f5f2ea", "#14284b", "#b52a2a", "#2c4d80"],
+  ["Western Bandana", "#9e1b1e", "#f3ece0", "#f3ece0", "#1b1b1b"],
+  ["Southwest Desert", "#efd9b8", "#3b2a20", "#c8562e", "#4f8a7a"],
+  ["Pacific Northwest", "#e8e4da", "#1b1d1a", "#8a2a22", "#2f4f3a"],
+  ["Gulf Coast", "#fff6ea", "#24485a", "#f08a8f", "#3aa58f"],
+  ["Southern Magnolia", "#c9d6c3", "#2e3a2a", "#fbf8f0", "#3d5d3a"],
+  ["Aloha", "#f7efe0", "#173c34", "#e2483b", "#2f7a52"],
+  ["Prairie", "#f3e9cf", "#3a2f1c", "#e0a923", "#7b8b3a"],
+];
+const US_PALETTE_START = PALETTES.length;
+PALETTES.push(...US_PALETTES);
 
 const DEFAULTS = {
   stamp: { x: 0.5, y: 0.5, scale: 0.8, rot: 0, flip: false, swap: false, clean: false, inkSlot: "ink" },
@@ -789,6 +835,64 @@ function placeWholePlate(id, m) {
     state.activeLayer = i;
   }, true);
 }
+// Seasonal starters: a whole design to begin from (what is being made, its layers and colours).
+// Rings and borders are listed outermost first.
+const starterRing = (id, outer, inner, extra = {}) => ({ id, role: "ring", ring: { ...RING_DEFAULTS, outer, inner, count: 0, back: "ground", ...extra } });
+const STARTERS = [
+  { label: "Christmas round rug", make: "rug", palette: "Christmas Classic", layers: [
+    { id: "cell_us_snowfall", role: "field", n: 4 }, { id: "gen_us_poinsettia", role: "centre", centre: { size: 0.34, back: "ground" } },
+    starterRing("band_us_holly_garland", 1, 0.84, { back: "ground" }), starterRing("band_us_candy_cane_border", 0.84, 0.74, { back: "ground" })] },
+  { label: "Christmas sweater knit", make: "tile", palette: "Nordic Christmas", material: "knit", layers: [
+    { id: "cell_us_knit_stars", n: 2 }] },
+  { label: "Hanukkah table runner", make: "rect", ratio: 0.333, palette: "Hanukkah", layers: [
+    { id: "cell_us_stars_of_david", role: "field", n: 4 }, { id: "gen_us_menorah", role: "centre", centre: { size: 0.7, back: "ground" } },
+    starterRing("band_us_candle_border", 1, 0.8)] },
+  { label: "Thanksgiving table runner", make: "rect", ratio: 0.333, palette: "Harvest Table", layers: [
+    { id: "cell_us_falling_leaves", role: "field", n: 3 }, { id: "gen_us_cornucopia", role: "centre", centre: { size: 0.72, back: "ground" } },
+    starterRing("band_us_leaf_garland", 1, 0.8), starterRing("band_us_wheat_border", 0.8, 0.7, { back: "f2" })] },
+  { label: "Halloween trim", make: "trim", palette: "Halloween Night", layers: [{ id: "band_us_pumpkin_vine", n: 2, rows: 1, y: 0.42 }] },
+  { label: "Halloween tile", make: "tile", palette: "Pumpkin Patch", layers: [{ id: "cell_us_halloween_toss", n: 2 }] },
+  { label: "Fourth of July bunting trim", make: "trim", palette: "Old Glory", layers: [{ id: "band_us_bunting_swags", n: 1, rows: 1, y: 0.3 }] },
+  { label: "Stars and stripes quilt", make: "tile", palette: "Faded Americana", layers: [{ id: "cell_us_sawtooth_star", n: 1 }] },
+  { label: "Valentine tile", make: "tile", palette: "Valentine", layers: [{ id: "cell_us_hearts", n: 2 }] },
+  { label: "Easter tile", make: "tile", palette: "Easter Pastels", layers: [{ id: "cell_us_eggs", n: 2 }] },
+  { label: "St Patrick's tile", make: "tile", palette: "Shamrock", layers: [{ id: "cell_us_shamrocks", n: 2 }] },
+  { label: "Day of the Dead patch", make: "patch", palette: "Dia de Muertos", layout: "grid", density: 1, layers: [{ id: "gen_us_calavera", scale: 0.56 }] },
+  { label: "Pennsylvania Dutch hex rug", make: "rug", palette: "Pennsylvania Dutch", layers: [
+    { id: "cell_us_fraktur", role: "field", n: 3 }, { id: "gen_us_hex_sign", role: "centre", centre: { size: 0.5, back: "ground" } },
+    starterRing("band_us_tulip_birds", 1, 0.8)] },
+  { label: "Log Cabin quilt", make: "tile", palette: "Quilt Calico", layers: [{ id: "cell_us_log_cabin", n: 1 }] },
+  { label: "Hawaiian quilt patch", make: "patch", palette: "Aloha", layout: "grid", density: 1, layers: [{ id: "gen_us_hawaiian_quilt", scale: 0.6 }] },
+  { label: "Nautical rectangle rug", make: "rect", palette: "New England Nautical", layers: [
+    { id: "cell_us_breton_stripe", role: "field", n: 2 }, { id: "gen_us_ship_wheel", role: "centre", centre: { size: 0.5, back: "ground" } },
+    starterRing("band_us_rope", 1, 0.93), starterRing("band_us_signal_flags", 0.93, 0.78)] },
+];
+function startFrom(st) {
+  const kindOf = (id) => state.byId.get(id)?.kind || (id.startsWith("cell_") ? "cell" : id.startsWith("band_") ? "band" : "stamp");
+  const pal = PALETTES.find((p) => p[0] === st.palette);
+  mutate(() => {
+    const rug = st.make === "rug" || st.make === "rect";
+    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: st.make === "rect" ? "rect" : "round", braid: false, ...(st.ratio ? { ratio: st.ratio } : {}) };
+    project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: st.make === "patch" };
+    project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: st.make === "trim" };
+    project.layers = st.layers.map((l) => {
+      const { role, ...rest } = l;
+      const layer = { ...DEFAULTS[kindOf(l.id)], ...rest, set: 0 };
+      if (rug) layer.role = role || "field";
+      if (layer.centre) layer.centre = { ...CENTRE_DEFAULTS, ...layer.centre };
+      return layer;
+    });
+    if (pal) project.palette = withExtras(pal.slice(1));
+    if (st.material) project.material = applyPreset(project.material || presetMaterial("flat"), st.material);
+    if (st.layout) { project.layout = st.layout; project.density = st.density ?? project.density; }
+    project.name = st.label.replace(/[^A-Za-z0-9]+/g, "_");
+  }, true);
+  if (pal) state.paletteName = st.palette;
+  state.activeLayer = 0;
+  Promise.all(project.layers.map((l) => loadMotif(l.id))).then(() => { renderPanels(); schedule(); });
+  if (state.shape === "rug") setShape("cloth");
+  setMode(state.mode);
+}
 function starterRug() {
   for (const l of project.layers) { l.role = "field"; if (state.motifs.get(l.id)?.kind === "cell") l.n = Math.max(l.n || 1, 5); }
   const centre = state.byId.has("gen_flower_medallion") ? "gen_flower_medallion" : "gen_star12";
@@ -995,6 +1099,7 @@ function commands() {
   add("Show the shortcuts", "Action", () => $("keysDialog").showModal(), { keys: "?" });
   add("Show the welcome card", "Action", () => { $("welcome").hidden = false; });
   for (const [k, t] of Object.entries(MAKES)) add(`Make a ${t.toLowerCase()}`, "Make", () => setMake(k), { icon: k });
+  for (const st of STARTERS) add(`Start: ${st.label}`, "Starter", () => startFrom(st), { icon: st.make === "tile" ? "tile" : st.make === "rect" ? "rect" : st.make });
   for (const [k, t] of [["design", "Design"], ["colour", "Colour"], ["material", "Material"]])
     add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
   for (const [m, t, i] of [["color", "Flat view", "flat"], ["lit", "Lit view", "lit"], ["3d", "3D view", "cube"], ["mask", "ID mask map"], ["height", "Height map"], ["normal", "Normal map"]])
@@ -1027,7 +1132,7 @@ function wireCommands() {
   const filter = () => {
     const q = input.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
     const hit = (t) => words.every((w) => t.includes(w));
-    let res = q ? all.filter((c) => hit((c.label + " " + c.kind).toLowerCase())) : all.filter((c) => ["Action", "Make", "Panel", "View"].includes(c.kind)).slice(0, 18);
+    let res = q ? all.filter((c) => hit((c.label + " " + c.kind).toLowerCase())) : all.filter((c) => ["Action", "Make", "Panel", "View"].includes(c.kind)).slice(0, 18).concat(all.filter((c) => c.kind === "Starter"));
     if (q.length > 1) {
       const lib = approved().filter((c) => hit((name(c) + " " + c.family).toLowerCase())).slice(0, 30)
         .map((c) => ({ label: name(c), kind: c.user ? "Your artwork" : c.family, img: `/data/svg/${c.id}.svg`, run: () => setLayerMotif(c.id) }));
@@ -1335,7 +1440,8 @@ function renderColour() {
 }
 
 // Palette groups (start and end index into PALETTES), and the last few palettes picked.
-const PALETTE_GROUPS = [["Ancient world", 0, 12], ["World traditions", 12, 25], ["Textiles and florals", 25, 99]];
+const PALETTE_GROUPS = [["Ancient world", 0, 12], ["World traditions", 12, 25], ["Textiles and florals", 25, US_PALETTE_START],
+  ["American holidays and regions", US_PALETTE_START, PALETTES.length]];
 const RECENT_KEY = "motifloom.recentPalettes";
 function recentPalettes() {
   try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
@@ -1789,8 +1895,44 @@ const STYLES = {
     recipes: [["kaleido", 30], ["tiling", 25], ["layered", 20], ["cellover", 15], ["duet", 10]], colours: "any", grad: 0.3 },
 };
 
+// Seasonal styles: one per holiday or region, drawing on its own families (and a few traditional
+// ones that suit it) and on its own palettes.
+const US = (k) => "US " + k;
+const SEASON_RECIPES = [["scatter", 26], ["tiling", 24], ["solo", 18], ["duet", 14], ["frieze", 10], ["cellover", 8]];
+const season = (label, families, palettes, extra = {}) => ({ label, season: true, families, colours: "pal:" + palettes.join("|"), recipes: SEASON_RECIPES,
+  layouts: STRAIGHT.concat(["pmm", "cmm", "p4m"]), density: [2, 2, 3, 3, 4], cov: [0.2, 0.75], grad: 0.08, ...extra });
+Object.assign(STYLES, {
+  christmas: season("Christmas", [US("Holiday: Christmas"), US("Season: Winter"), US("Knits: Fair Isle & Nordic")], ["Christmas Classic", "Nordic Christmas", "Candy Cane", "Evergreen & Gold"]),
+  winter: season("Winter", [US("Season: Winter"), US("Knits: Fair Isle & Nordic"), US("Region: Pacific Northwest")], ["Winter Frost", "Nordic Christmas", "Pacific Northwest"]),
+  halloween: season("Halloween", [US("Holiday: Halloween")], ["Halloween Night", "Pumpkin Patch", "Candy Corn"]),
+  thanksgiving: season("Thanksgiving & Autumn", [US("Holiday: Thanksgiving & Autumn"), US("Region: Midwest & Plains")], ["Harvest Table", "Autumn Leaves", "Prairie"]),
+  patriotic: season("Fourth of July", [US("Holiday: Patriotic Days"), US("Quilt Blocks")], ["Old Glory", "Fourth of July", "Faded Americana"]),
+  valentine: season("Valentine's Day", [US("Holiday: Valentine's Day")], ["Valentine", "Conversation Hearts"]),
+  newyear: season("New Year's", [US("Holiday: New Year's")], ["New Year's Eve"]),
+  mardigras: season("Mardi Gras", [US("Holiday: Mardi Gras"), US("Region: The South")], ["Mardi Gras"]),
+  stpatrick: season("St Patrick's Day", [US("Holiday: St Patrick's Day"), "Knots & Line Drawings"], ["Shamrock"]),
+  easter: season("Easter & Spring", [US("Holiday: Easter & Spring")], ["Easter Pastels", "Spring Garden"]),
+  fiesta: season("Cinco de Mayo & Dia de Muertos", [US("Holiday: Cinco de Mayo & Dia de Muertos"), US("Region: Southwest")], ["Fiesta", "Dia de Muertos", "Talavera"]),
+  hanukkah: season("Hanukkah", [US("Holiday: Hanukkah")], ["Hanukkah"]),
+  kwanzaa: season("Kwanzaa & Juneteenth", [US("Holiday: Kwanzaa & Juneteenth"), "Textiles"], ["Kwanzaa", "Juneteenth"]),
+  lunar: season("Lunar New Year", [US("Holiday: Lunar New Year"), "Chinese"], ["Lunar New Year"]),
+  summer: season("Summer & Beach", [US("Season: Summer & Beach"), US("Region: Gulf & Florida"), US("Region: New England")], ["Summer Picnic", "Beach House", "Gulf Coast"]),
+  school: season("Back to School", [US("Season: Back to School")], ["Back to School"]),
+  quilt: season("Quilt", [US("Quilt Blocks")], ["Quilt Calico", "Amish Plain", "Faded Americana", "Pennsylvania Dutch"],
+    { recipes: [["tiling", 60], ["solo", 25], ["cellover", 15]], density: [1, 1, 2] }),
+  regional: season("American Regional",
+    ["Pennsylvania Dutch", "New England", "Western & Texas", "Southwest", "Pacific Northwest", "Gulf & Florida", "The South", "Hawaii", "Midwest & Plains"].map((r) => US("Region: " + r)),
+    ["Pennsylvania Dutch", "New England Nautical", "Western Bandana", "Southwest Desert", "Pacific Northwest", "Gulf Coast", "Southern Magnolia", "Aloha", "Prairie"]),
+});
+
 // Palettes per style. Each returns set 1's four colours; further sets come from companions().
 function stylePalette(kind) {
+  if (kind.startsWith("pal:")) {
+    // A seasonal style: one of its own palettes.
+    const names = kind.slice(4).split("|"), n = names[Math.floor(Math.random() * names.length)];
+    const p = PALETTES.find((q) => q[0] === n);
+    if (p) { state.paletteName = n; return p.slice(1); }
+  }
   const historical = () => { const [n, ...cols] = PALETTES[Math.floor(Math.random() * PALETTES.length)]; state.paletteName = n + " (historical)"; return cols; };
   const theory = (opts) => { const g = generate(opts); state.paletteName = g.name; return g.colours; };
   if (kind === "minimal") {
@@ -2065,7 +2207,9 @@ function wireStyles() {
     host.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.style === state.style));
     $("styleName").textContent = STYLES[state.style].label;
   };
-  host.replaceChildren(...Object.entries(STYLES).map(([k, s]) => {
+  const head = el("p", { className: "menuhead", textContent: "US holidays and seasons" });
+  head.style.flexBasis = "100%";
+  host.replaceChildren(...Object.entries(STYLES).flatMap(([k, s], i, all) => {
     const b = el("button", { className: "chip", textContent: s.label, type: "button" });
     b.dataset.style = k;
     b.onclick = () => {
@@ -2075,7 +2219,7 @@ function wireStyles() {
       $("styleMenu").open = false;
       randomize();
     };
-    return b;
+    return s.season && !all[i - 1][1].season ? [head, b] : [b];
   }));
   paint();
 }
