@@ -100,7 +100,7 @@ const DEFAULTS = {
 const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "cell" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
-  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, presets: [], sheet: [],
+  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, brushEdit: false, selStroke: -1, presets: [], sheet: [],
   genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
@@ -1665,12 +1665,63 @@ function renderBrush() {
   input.onchange = () => { state.brush = input.checked; if (state.brush && state.mode !== "lit") setMode("lit"); else paintView(); };
   t.append(el("label", { className: "check" }, input, " Paint direction in the Lit view"));
   host.append(t);
-  slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
-  slider(host, "Fade", state.brushSoft, 0, 1, 0.05, (v) => { state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
-  host.append(el("p", { className: "hint", textContent: n
-    ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them.`
-    : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls." }));
-  host.append(el("div", { className: "btnrow" }, clear));
+  // Draw adds strokes; Edit picks one to reshape, move, reverse or delete.
+  const strokes = project.material.strokes || [];
+  if (state.selStroke >= strokes.length) state.selStroke = -1;
+  const sel = state.brushEdit ? strokes[state.selStroke] : null;
+  const modes = el("div", { className: "seg" });
+  for (const [k, label] of [[false, "Draw"], [true, "Edit"]]) {
+    const b = el("button", { className: state.brushEdit === k ? "on" : "", textContent: label });
+    b.onclick = () => {
+      state.brushEdit = k; state.selStroke = -1;
+      if (!state.brush) { state.brush = true; if (state.mode !== "lit") setMode("lit"); }
+      renderBrush(); drawBrush();
+    };
+    modes.append(b);
+  }
+  host.append(modes);
+  // With a stroke selected, the sliders change that stroke; otherwise they set the next one.
+  const tweak = (fn) => { pushHistory(); fn(sel); persist(); renderBrush(); drawBrush(); schedule(); };
+  slider(host, "Brush", sel ? sel.r : state.brushSize, 0.01, 0.15, 0.005, (v) => { if (sel) { sel.r = v; drawBrush(); schedule(); persist(); } else state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
+  slider(host, "Fade", sel ? sel.soft ?? 0.6 : state.brushSoft, 0, 1, 0.05, (v) => { if (sel) { sel.soft = v; drawBrush(); schedule(); persist(); } else state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
+  let hint;
+  if (state.brushEdit) hint = sel
+    ? "Drag a handle to bend the curve (nearby points follow smoothly), or drag the line to move the whole stroke. Brush and Fade now change this stroke. Delete removes it."
+    : "Click a stroke to select it.";
+  else hint = n
+    ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them. Switch to Edit to reshape one.`
+    : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls.";
+  host.append(el("p", { className: "hint", textContent: hint }));
+  const row = el("div", { className: "btnrow" });
+  if (sel) {
+    const rev = el("button", { className: "ghost small", textContent: "Reverse direction" });
+    rev.onclick = () => tweak((st) => { const q = []; for (let k = st.p.length - 2; k >= 0; k -= 2) q.push(st.p[k], st.p[k + 1]); st.p = q; });
+    const del = el("button", { className: "ghost small", textContent: "Delete stroke" });
+    del.onclick = () => deleteSelStroke();
+    row.append(rev, del);
+  }
+  row.append(clear);
+  host.append(row);
+}
+
+function deleteSelStroke() {
+  const strokes = project.material.strokes || [];
+  if (!state.brushEdit || !strokes[state.selStroke]) return;
+  pushHistory();
+  strokes.splice(state.selStroke, 1);
+  state.selStroke = -1;
+  persist(); renderBrush(); drawBrush(); schedule();
+}
+
+// Handle positions along a stroke (point indices): evenly spaced by length, about ten at most and
+// never closer than 0.07 tile, always including both ends. step is the average gap in points.
+function strokeHandles(st) {
+  const p = st.p, n = p.length / 2, seg = [0];
+  for (let k = 1; k < n; k++) seg.push(seg[k - 1] + Math.hypot(p[2 * k] - p[2 * k - 2], p[2 * k + 1] - p[2 * k - 1]));
+  const total = seg[n - 1], gap = Math.max(0.07, total / 10), idx = [0];
+  for (let k = 1; k < n - 1; k++) if (seg[k] - seg[idx[idx.length - 1]] >= gap && total - seg[k] >= gap * 0.6) idx.push(k);
+  if (n > 1) idx.push(n - 1);
+  return { idx, step: Math.max(1, (n - 1) / Math.max(1, idx.length - 1)) };
 }
 
 function drawBrush() {
@@ -1686,8 +1737,10 @@ function drawBrush() {
   const x = ov.getContext("2d"), tile = ov.width / rep;
   x.clearRect(0, 0, ov.width, ov.height);
   x.lineCap = x.lineJoin = "round";
-  for (const st of project.material.strokes || []) {
+  (project.material.strokes || []).forEach((st, si) => {
+    const picked = state.brushEdit && si === state.selStroke, dim = state.brushEdit && !picked;
     for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) {
+      x.globalAlpha = dim ? 0.45 : 1;
       x.beginPath();
       for (let k = 0; k < st.p.length; k += 2) {
         const px = (st.p[k] % 1 + i) * tile, py = (st.p[k + 1] % 1 + j) * tile;
@@ -1700,10 +1753,20 @@ function drawBrush() {
         x.strokeStyle = "rgba(70,200,110,0.045)"; x.lineWidth = 2 * R * (core + (1 - core) * (1 - q / 8)); x.stroke();
       }
       x.strokeStyle = "rgba(70,200,110,0.08)"; x.lineWidth = 2 * R * core; core > 0.02 && x.stroke();
-      x.strokeStyle = "rgba(120,240,150,0.95)"; x.lineWidth = Math.max(1.5, tile * 0.004); x.stroke();
+      x.strokeStyle = picked ? "#ffffff" : "rgba(120,240,150,0.95)"; x.lineWidth = Math.max(picked ? 2.5 : 1.5, tile * (picked ? 0.006 : 0.004)); x.stroke();
       strokeArrows(x, st.p, i, j, tile);
+      if (picked) {
+        const hr = Math.max(5, tile * 0.011);
+        for (const k of strokeHandles(st).idx) {
+          x.beginPath();
+          x.arc((st.p[2 * k] % 1 + i) * tile, (st.p[2 * k + 1] % 1 + j) * tile, hr, 0, 2 * Math.PI);
+          x.fillStyle = "#ffffff"; x.fill();
+          x.strokeStyle = "rgb(40,150,70)"; x.lineWidth = 2; x.stroke();
+        }
+      }
     }
-  }
+  });
+  x.globalAlpha = 1;
 }
 
 // Chevrons along a stroke and a head at its end, pointing the way it was drawn.
@@ -1742,27 +1805,76 @@ function strokeArrows(x, p, i, j, tile) {
 
 function wireBrush() {
   const ov = $("brushLayer");
-  let cur = null;
+  let cur = null, drag = null;
+  const rep = () => (isDecal() ? 1 : state.repeat);
   const uv = (e) => {
     const r = $("gl").getBoundingClientRect();
-    const rep = isDecal() ? 1 : state.repeat;
-    return [((e.clientX - r.left) / r.width) * rep, ((e.clientY - r.top) / r.height) * rep];
+    return [((e.clientX - r.left) / r.width) * rep(), ((e.clientY - r.top) / r.height) * rep()];
   };
+  // Distance from (u, v) to stroke point k, over every shown copy of the tile.
+  const dist = (st, k, u, v) => {
+    const one = isDecal(), lo = one ? 0 : -1, hi = one ? 0 : rep(), bu = st.p[2 * k] % 1, bv = st.p[2 * k + 1] % 1;
+    let d = Infinity;
+    for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) d = Math.min(d, Math.hypot(u - bu - i, v - bv - j));
+    return d;
+  };
+  const near = (st, u, v) => { let d = Infinity; for (let k = 0; k < st.p.length / 2; k++) d = Math.min(d, dist(st, k, u, v)); return d; };
   ov.onpointerdown = (e) => {
-    ov.setPointerCapture(e.pointerId);
-    pushHistory();
+    try { ov.setPointerCapture(e.pointerId); } catch {}
     const [u, v] = uv(e);
+    if (state.brushEdit) {
+      const strokes = project.material.strokes || [], sel = strokes[state.selStroke];
+      // Pick distance: a fixed share of the view, so it feels the same at any repeat.
+      const pick = 0.025 * rep();
+      if (sel) {
+        const { idx, step } = strokeHandles(sel);
+        let h = -1, hd = Infinity;
+        for (const k of idx) { const d = dist(sel, k, u, v); if (d < hd) { hd = d; h = k; } }
+        if (hd < pick) { pushHistory(); drag = { st: sel, k: h, span: step * 1.6, last: [u, v] }; return; }
+        if (near(sel, u, v) < pick) { pushHistory(); drag = { st: sel, k: -1, last: [u, v] }; return; }
+      }
+      let si = -1, sd = pick;
+      strokes.forEach((st, k) => { const d = near(st, u, v); if (d < sd) { sd = d; si = k; } });
+      state.selStroke = si;
+      renderBrush(); drawBrush();
+      return;
+    }
+    pushHistory();
     cur = { p: [u, v], r: state.brushSize, soft: state.brushSoft };
     project.material.strokes = [...(project.material.strokes || []), cur];
   };
   ov.onpointermove = (e) => {
+    const [u, v] = uv(e);
+    if (drag) {
+      const du = u - drag.last[0], dv = v - drag.last[1], p = drag.st.p;
+      drag.last = [u, v];
+      for (let k = 0; k < p.length / 2; k++) {
+        let w = 1;
+        if (drag.k >= 0) {
+          // Points near the handle follow it, fading smoothly to none a little past the next handles.
+          const t = Math.abs(k - drag.k) / drag.span;
+          if (t >= 1) continue;
+          w = 1 - t * t * (3 - 2 * t);
+        }
+        p[2 * k] += du * w; p[2 * k + 1] += dv * w;
+      }
+      drawBrush();
+      return;
+    }
     if (!cur) return;
-    const [u, v] = uv(e), p = cur.p;
+    const p = cur.p;
     if (Math.hypot(u - p[p.length - 2], v - p[p.length - 1]) < 0.008) return;
     p.push(u, v);
     drawBrush();
   };
   ov.onpointerup = ov.onpointercancel = () => {
+    if (drag) {
+      const p = drag.st.p;
+      for (let k = 0; k < p.length; k++) p[k] = +p[k].toFixed(4);
+      drag = null;
+      persist(); schedule();
+      return;
+    }
     if (!cur) return;
     // Keep tile coordinates small; the bake wraps them.
     const ox = Math.floor(cur.p[0]), oy = Math.floor(cur.p[1]);
@@ -1773,6 +1885,13 @@ function wireBrush() {
     renderBrush();
     schedule();
   };
+  // Delete or Backspace removes the selected stroke (not while typing in a field).
+  window.addEventListener("keydown", (e) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && state.brushEdit && state.selStroke >= 0 && state.brush
+      && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+      e.preventDefault(); deleteSelStroke();
+    }
+  });
 }
 
 const WEAR = [["fuzz", "Fuzz"], ["matted", "Matting"], ["dirt", "Dirt"], ["fade", "Fade"], ["fray", "Fraying"], ["pilling", "Pilling"], ["tarnish", "Tarnish"], ["variation", "Variation"]];
