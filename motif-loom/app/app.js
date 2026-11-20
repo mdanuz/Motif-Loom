@@ -1680,11 +1680,13 @@ function drawBrush() {
   if (!show) return;
   Object.assign(ov.style, { left: gl.offsetLeft + "px", top: gl.offsetTop + "px", width: gl.style.width, height: gl.style.height });
   if (ov.width !== gl.width) { ov.width = gl.width; ov.height = gl.height; }
-  const x = ov.getContext("2d"), tile = ov.width / state.repeat;
+  // A rug or patch shows the design once and does not tile, so strokes are drawn once too.
+  const one = isDecal(), rep = one ? 1 : state.repeat, lo = one ? 0 : -1, hi = one ? 0 : rep;
+  const x = ov.getContext("2d"), tile = ov.width / rep;
   x.clearRect(0, 0, ov.width, ov.height);
   x.lineCap = x.lineJoin = "round";
   for (const st of project.material.strokes || []) {
-    for (let j = -1; j <= state.repeat; j++) for (let i = -1; i <= state.repeat; i++) {
+    for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) {
       x.beginPath();
       for (let k = 0; k < st.p.length; k += 2) {
         const px = (st.p[k] % 1 + i) * tile, py = (st.p[k + 1] % 1 + j) * tile;
@@ -1702,7 +1704,8 @@ function wireBrush() {
   let cur = null;
   const uv = (e) => {
     const r = $("gl").getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * state.repeat, ((e.clientY - r.top) / r.height) * state.repeat];
+    const rep = isDecal() ? 1 : state.repeat;
+    return [((e.clientX - r.left) / r.width) * rep, ((e.clientY - r.top) / r.height) * rep];
   };
   ov.onpointerdown = (e) => {
     ov.setPointerCapture(e.pointerId);
