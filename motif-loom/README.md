@@ -492,7 +492,7 @@ The **Lit** and **3D** views show the material under a movable light. In 3D, dra
 model, Shift-drag to move the light and scroll to zoom. Silk and metal thread use an
 across-the-thread highlight, so they shine differently from paint. The models are a draped
 **Cloth**, a **Sphere**, a folded **Blanket** (two folds stacked, the print running on round
-each fold and over the rounded ends) a sitting **Teddy** bear (soft parts, each mapped at true size, for plush and fur) and a
+each fold and over the rounded ends), a sitting **Teddy** bear (soft parts, each mapped at true size, for plush and fur) and a
 **Round rug** (seen from above, with a rounded edge).
 On the blanket and rug the print is laid at its true size, so a tile covers as much as on the
 cloth and nothing is stretched; picking a model also moves the camera to suit it.
