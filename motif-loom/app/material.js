@@ -249,12 +249,21 @@ function smoothAngle(theta, n, sigma, weight) {
   return out;
 }
 
+// How strongly a stroke pulls at distance d from its line: full across the core, then a smooth
+// fade to nothing at the brush edge. soft (0..1) is the share of the radius that fades.
+function strokeFalloff(d, rp, soft) {
+  const x = d / rp, core = 1 - Math.max(0.05, Math.min(1, soft));
+  if (x <= core) return 1;
+  const t = Math.min(1, (x - core) / (1 - core));
+  return 1 - t * t * (3 - 2 * t);
+}
+
 // Painted stitch direction. Strokes are polylines in tile units (they may run past the tile
 // edge; pixels wrap). Each segment sets the thread direction within its brush radius.
 function brushField(strokes, n) {
   const N = n * n, c2 = new Float32Array(N), s2 = new Float32Array(N), w = new Float32Array(N);
   for (const st of strokes) {
-    const pts = st.p, r = Math.max(0.004, st.r ?? 0.04), rp = r * n;
+    const pts = st.p, r = Math.max(0.004, st.r ?? 0.04), rp = r * n, soft = st.soft ?? 0.6;
     for (let k = 0; k + 3 < pts.length; k += 2) {
       const ax = pts[k] * n, ay = pts[k + 1] * n, bx = pts[k + 2] * n, by = pts[k + 3] * n;
       const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
@@ -268,8 +277,9 @@ function brushField(strokes, n) {
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
           const d = Math.sqrt((x - ax - t * dx) * (x - ax - t * dx) + (y - ay - t * dy) * (y - ay - t * dy));
           if (d >= rp) continue;
-          const f = (1 - d / rp) ** 2, i = row + (((x % n) + n) % n);
-          if (f > w[i]) { w[i] = f; c2[i] = cc; s2[i] = ss; }
+          // Overlapping strokes blend by weight instead of the nearest one winning outright.
+          const f = strokeFalloff(d, rp, soft), i = row + (((x % n) + n) % n);
+          c2[i] += f * cc; s2[i] += f * ss; if (f > w[i]) w[i] = f;
         }
       }
     }
@@ -415,7 +425,7 @@ const HAIRY = new Set(["fur", "shag"]);
 function combField(strokes, n) {
   const N = n * n, cx = new Float32Array(N), cy = new Float32Array(N), w = new Float32Array(N);
   for (const st of strokes) {
-    const pts = st.p, r = Math.max(0.004, st.r ?? 0.04), rp = r * n;
+    const pts = st.p, r = Math.max(0.004, st.r ?? 0.04), rp = r * n, soft = st.soft ?? 0.6;
     for (let k = 0; k + 3 < pts.length; k += 2) {
       const ax = pts[k] * n, ay = pts[k + 1] * n, bx = pts[k + 2] * n, by = pts[k + 3] * n;
       const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
@@ -429,11 +439,15 @@ function combField(strokes, n) {
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
           const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
           if (d >= rp) continue;
-          const f = (1 - d / rp) ** 2, i = row + (((x % n) + n) % n);
-          if (f > w[i]) { w[i] = f; cx[i] = ux; cy[i] = uy; }
+          const f = strokeFalloff(d, rp, soft), i = row + (((x % n) + n) % n);
+          cx[i] += f * ux; cy[i] += f * uy; if (f > w[i]) w[i] = f;
         }
       }
     }
+  }
+  for (let i = 0; i < N; i++) {
+    const L = Math.hypot(cx[i], cy[i]);
+    if (L > 1e-6) { cx[i] /= L; cy[i] /= L; } else w[i] = 0;
   }
   return { cx, cy, w };
 }
@@ -479,7 +493,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
     if (!brush) return a;
     const i = at(u, v), w = brush.w[i];
     if (w <= 0) return a;
-    const vx = (1 - w) * Math.cos(a) + w * 1.6 * brush.cx[i], vy = (1 - w) * Math.sin(a) + w * 1.6 * brush.cy[i];
+    const vx = (1 - w) * Math.cos(a) + w * brush.cx[i], vy = (1 - w) * Math.sin(a) + w * brush.cy[i];
     return Math.atan2(vy, vx);
   };
   const P = 8, rec = keep ? new Float32Array((under + guards) * (P * 3 + 4)) : null;

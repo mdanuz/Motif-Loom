@@ -100,7 +100,7 @@ const DEFAULTS = {
 const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "cell" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
-  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, presets: [], sheet: [],
+  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, presets: [], sheet: [],
   genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
@@ -1666,6 +1666,7 @@ function renderBrush() {
   t.append(el("label", { className: "check" }, input, " Paint direction in the Lit view"));
   host.append(t);
   slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
+  slider(host, "Fade", state.brushSoft, 0, 1, 0.05, (v) => { state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
   host.append(el("p", { className: "hint", textContent: n
     ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them.`
     : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls." }));
@@ -1693,9 +1694,43 @@ function drawBrush() {
         const jump = k && (Math.abs(st.p[k] % 1 - st.p[k - 2] % 1) > 0.5 || Math.abs(st.p[k + 1] % 1 - st.p[k - 1] % 1) > 0.5);
         k && !jump ? x.lineTo(px, py) : x.moveTo(px, py);
       }
-      x.strokeStyle = "rgba(217,164,65,0.22)"; x.lineWidth = st.r * 2 * tile; x.stroke();
-      x.strokeStyle = "rgba(255,214,120,0.9)"; x.lineWidth = Math.max(1.5, tile * 0.004); x.stroke();
+      // Influence: full across the core, fading out to the brush edge, as the bake applies it.
+      const soft = st.soft ?? 0.6, core = 1 - Math.max(0.05, Math.min(1, soft)), R = st.r * tile;
+      for (let q = 0; q < 8; q++) {
+        x.strokeStyle = "rgba(70,200,110,0.045)"; x.lineWidth = 2 * R * (core + (1 - core) * (1 - q / 8)); x.stroke();
+      }
+      x.strokeStyle = "rgba(70,200,110,0.08)"; x.lineWidth = 2 * R * core; core > 0.02 && x.stroke();
+      x.strokeStyle = "rgba(120,240,150,0.95)"; x.lineWidth = Math.max(1.5, tile * 0.004); x.stroke();
+      strokeArrows(x, st.p, i, j, tile);
     }
+  }
+}
+
+// Chevrons along a stroke and a head at its end, pointing the way it was drawn.
+function strokeArrows(x, p, i, j, tile) {
+  const pts = [];
+  for (let k = 0; k < p.length; k += 2) pts.push([(p[k] % 1 + i) * tile, (p[k + 1] % 1 + j) * tile]);
+  const gap = Math.max(18, tile * 0.07), size = Math.max(5, tile * 0.012);
+  const head = (px, py, a, s) => {
+    x.beginPath();
+    x.moveTo(px - s * Math.cos(a - 0.5), py - s * Math.sin(a - 0.5));
+    x.lineTo(px, py);
+    x.lineTo(px - s * Math.cos(a + 0.5), py - s * Math.sin(a + 0.5));
+    x.stroke();
+  };
+  x.strokeStyle = "rgba(225,255,230,0.95)"; x.lineWidth = Math.max(1.5, tile * 0.004);
+  let run = gap / 2;
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1], [bx, by] = pts[k], L = Math.hypot(bx - ax, by - ay);
+    if (L > tile * 0.5) { run = gap / 2; continue; }   // wrapped across the tile edge
+    const a = Math.atan2(by - ay, bx - ax);
+    while (run <= L) { const t = run / L; head(ax + t * (bx - ax), ay + t * (by - ay), a, size); run += gap; }
+    run -= L;
+  }
+  const n = pts.length;
+  if (n > 1) {
+    const [ax, ay] = pts[Math.max(0, n - 3)], [bx, by] = pts[n - 1];
+    if (Math.hypot(bx - ax, by - ay) < tile * 0.5) head(bx, by, Math.atan2(by - ay, bx - ax), size * 1.8);
   }
 }
 
@@ -1711,7 +1746,7 @@ function wireBrush() {
     ov.setPointerCapture(e.pointerId);
     pushHistory();
     const [u, v] = uv(e);
-    cur = { p: [u, v], r: state.brushSize };
+    cur = { p: [u, v], r: state.brushSize, soft: state.brushSoft };
     project.material.strokes = [...(project.material.strokes || []), cur];
   };
   ov.onpointermove = (e) => {
