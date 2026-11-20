@@ -332,6 +332,7 @@ function setMode(m) {
   $("seamsLabel").hidden = gl;
   $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom"
     : "Drag to move\nScroll to resize\nShift-scroll turns\nAlt-scroll line weight\nDouble-click or S: new seed\nR: Randomize\n[ and ]: pick a layer\nCtrl+Z / Ctrl+Y: undo, redo";
+  if (state.brush) renderBrush(); // the brush hint differs between Lit and 3D
   schedule();
 }
 
@@ -1662,8 +1663,8 @@ function renderBrush() {
   host = box;
   const t = el("div", { className: "toggles" });
   const input = el("input", { type: "checkbox", checked: state.brush });
-  input.onchange = () => { state.brush = input.checked; if (state.brush && state.mode !== "lit") setMode("lit"); else paintView(); };
-  t.append(el("label", { className: "check" }, input, " Paint direction in the Lit view"));
+  input.onchange = () => { state.brush = input.checked; if (state.brush && !brushView()) setMode("lit"); else paintView(); };
+  t.append(el("label", { className: "check" }, input, " Paint direction (Lit or 3D view)"));
   host.append(t);
   // Draw adds strokes; Edit picks one to reshape, move, reverse or delete.
   const strokes = project.material.strokes || [];
@@ -1674,7 +1675,7 @@ function renderBrush() {
     const b = el("button", { className: state.brushEdit === k ? "on" : "", textContent: label });
     b.onclick = () => {
       state.brushEdit = k; state.selStroke = -1;
-      if (!state.brush) { state.brush = true; if (state.mode !== "lit") setMode("lit"); }
+      if (!state.brush) { state.brush = true; if (!brushView()) setMode("lit"); }
       renderBrush(); drawBrush();
     };
     modes.append(b);
@@ -1691,9 +1692,9 @@ function renderBrush() {
   if (state.brushEdit) hint = sel
     ? "Drag a handle to bend the curve (nearby points follow smoothly), or drag the line to move the whole stroke. Brush and Fade now change this stroke. Delete removes it."
     : "Click a stroke to select it.";
-  else hint = n
+  else hint = (state.mode === "3d" ? "In 3D, drag on the model to paint; Alt-drag or right-drag turns it. " : "") + (n
     ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them. Switch to Edit to reshape one.`
-    : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls.";
+    : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls.");
   host.append(el("p", { className: "hint", textContent: hint }));
   const row = el("div", { className: "btnrow" });
   if (sel) {
@@ -1727,18 +1728,41 @@ function strokeHandles(st) {
   return { idx, step: Math.max(1, (n - 1) / Math.max(1, idx.length - 1)) };
 }
 
+// The brush works in the Lit view (strokes on a flat overlay) and in 3D (strokes painted on the model).
+const brushView = () => state.mode === "lit" || state.mode === "3d";
+const frac = (x) => ((x % 1) + 1) % 1;
+let overCanvas = null;
+
 function drawBrush() {
   const ov = $("brushLayer"), gl = $("gl");
-  const show = state.brush && state.mode === "lit" && !gl.hidden;
-  ov.hidden = !show;
-  state.viewer && (state.viewer.view.brush = show);
-  if (!show) return;
+  const on = state.brush && brushView() && !gl.hidden && !!state.viewer;
+  const flatOn = on && state.mode === "lit", modelOn = on && state.mode === "3d";
+  ov.hidden = !flatOn;
+  if (state.viewer) state.viewer.view.brush = on;
+  if (modelOn) {
+    // One tile of strokes on a canvas, laid over the model as a texture.
+    const S = 1024;
+    overCanvas = overCanvas || Object.assign(document.createElement("canvas"), { width: S, height: S });
+    const x = overCanvas.getContext("2d");
+    x.clearRect(0, 0, S, S);
+    paintStrokes(x, S, -1, 1);
+    state.viewer.setOverlay(overCanvas);
+    state.viewer.render();
+    return;
+  }
+  if (state.viewer) state.viewer.setOverlay(null);
+  if (!flatOn) return;
   Object.assign(ov.style, { left: gl.offsetLeft + "px", top: gl.offsetTop + "px", width: gl.style.width, height: gl.style.height });
   if (ov.width !== gl.width) { ov.width = gl.width; ov.height = gl.height; }
   // A rug or patch shows the design once and does not tile, so strokes are drawn once too.
-  const one = isDecal(), rep = one ? 1 : state.repeat, lo = one ? 0 : -1, hi = one ? 0 : rep;
-  const x = ov.getContext("2d"), tile = ov.width / rep;
+  const one = isDecal(), rep = one ? 1 : state.repeat;
+  const x = ov.getContext("2d");
   x.clearRect(0, 0, ov.width, ov.height);
+  paintStrokes(x, ov.width / rep, one ? 0 : -1, one ? 0 : rep);
+}
+
+// Draws every stroke onto x with tiles of `tile` pixels, copies lo..hi in each direction.
+function paintStrokes(x, tile, lo, hi) {
   x.lineCap = x.lineJoin = "round";
   (project.material.strokes || []).forEach((st, si) => {
     if (state.brushHide && si !== state.brushBusy && !(state.brushEdit && si === state.selStroke)) return;
@@ -1747,8 +1771,8 @@ function drawBrush() {
       x.globalAlpha = dim ? 0.45 : 1;
       x.beginPath();
       for (let k = 0; k < st.p.length; k += 2) {
-        const px = (st.p[k] % 1 + i) * tile, py = (st.p[k + 1] % 1 + j) * tile;
-        const jump = k && (Math.abs(st.p[k] % 1 - st.p[k - 2] % 1) > 0.5 || Math.abs(st.p[k + 1] % 1 - st.p[k - 1] % 1) > 0.5);
+        const px = (frac(st.p[k]) + i) * tile, py = (frac(st.p[k + 1]) + j) * tile;
+        const jump = k && (Math.abs(frac(st.p[k]) - frac(st.p[k - 2])) > 0.5 || Math.abs(frac(st.p[k + 1]) - frac(st.p[k - 1])) > 0.5);
         k && !jump ? x.lineTo(px, py) : x.moveTo(px, py);
       }
       // Influence: full across the core, fading out to the brush edge, as the bake applies it.
@@ -1763,7 +1787,7 @@ function drawBrush() {
         const hr = Math.max(5, tile * 0.011);
         for (const k of strokeHandles(st).idx) {
           x.beginPath();
-          x.arc((st.p[2 * k] % 1 + i) * tile, (st.p[2 * k + 1] % 1 + j) * tile, hr, 0, 2 * Math.PI);
+          x.arc((frac(st.p[2 * k]) + i) * tile, (frac(st.p[2 * k + 1]) + j) * tile, hr, 0, 2 * Math.PI);
           x.fillStyle = "#ffffff"; x.fill();
           x.strokeStyle = "rgb(40,150,70)"; x.lineWidth = 2; x.stroke();
         }
@@ -1776,7 +1800,7 @@ function drawBrush() {
 // Chevrons along a stroke and a head at its end, pointing the way it was drawn.
 function strokeArrows(x, p, i, j, tile) {
   const pts = [];
-  for (let k = 0; k < p.length; k += 2) pts.push([(p[k] % 1 + i) * tile, (p[k + 1] % 1 + j) * tile]);
+  for (let k = 0; k < p.length; k += 2) pts.push([(frac(p[k]) + i) * tile, (frac(p[k + 1]) + j) * tile]);
   const gap = Math.max(90, tile * 0.3), size = Math.max(6, tile * 0.014); // sparse: the end head shows the way; one mid chevron per long run
   const head = (px, py, a, s) => {
     x.beginPath();
@@ -1808,28 +1832,39 @@ function strokeArrows(x, p, i, j, tile) {
 }
 
 function wireBrush() {
-  const ov = $("brushLayer");
+  const ov = $("brushLayer"), glc = $("gl");
   let cur = null, drag = null;
-  const rep = () => (isDecal() ? 1 : state.repeat);
-  const uv = (e) => {
-    const r = $("gl").getBoundingClientRect();
+  const model = () => state.mode === "3d";
+  const rep = () => (model() || isDecal() ? 1 : state.repeat);
+  // Tile coordinates under the pointer. In the Lit view, from where it is on the flat view; in 3D,
+  // read off the model, then moved by whole tiles to sit next to ref so a stroke crossing a tile
+  // edge stays continuous. Null off the model.
+  const uv = (e, ref) => {
+    if (model()) {
+      const hit = state.viewer.pick(e.clientX, e.clientY);
+      if (!hit) return null;
+      return ref ? [hit[0] + Math.round(ref[0] - hit[0]), hit[1] + Math.round(ref[1] - hit[1])] : hit;
+    }
+    const r = glc.getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * rep(), ((e.clientY - r.top) / r.height) * rep()];
   };
   // Distance from (u, v) to stroke point k, over every shown copy of the tile.
   const dist = (st, k, u, v) => {
-    const one = isDecal(), lo = one ? 0 : -1, hi = one ? 0 : rep(), bu = st.p[2 * k] % 1, bv = st.p[2 * k + 1] % 1;
+    const one = !model() && isDecal(), lo = one ? 0 : -1, hi = one ? 0 : rep(), bu = frac(st.p[2 * k]), bv = frac(st.p[2 * k + 1]);
     let d = Infinity;
     for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) d = Math.min(d, Math.hypot(u - bu - i, v - bv - j));
     return d;
   };
   const near = (st, u, v) => { let d = Infinity; for (let k = 0; k < st.p.length / 2; k++) d = Math.min(d, dist(st, k, u, v)); return d; };
-  ov.onpointerdown = (e) => {
-    try { ov.setPointerCapture(e.pointerId); } catch {}
-    const [u, v] = uv(e);
+  const down = (e, target) => {
+    const at = uv(e);
+    if (!at) return;
+    try { target.setPointerCapture(e.pointerId); } catch {}
+    const [u, v] = at;
     if (state.brushEdit) {
       const strokes = project.material.strokes || [], sel = strokes[state.selStroke];
       // Pick distance: a fixed share of the view, so it feels the same at any repeat.
-      const pick = 0.025 * rep();
+      const pick = model() ? 0.03 : 0.025 * rep();
       if (sel) {
         const { idx, step } = strokeHandles(sel);
         let h = -1, hd = Infinity;
@@ -1848,10 +1883,11 @@ function wireBrush() {
     project.material.strokes = [...(project.material.strokes || []), cur];
     state.brushBusy = project.material.strokes.length - 1;
   };
-  ov.onpointermove = (e) => {
-    const [u, v] = uv(e);
+  const move = (e) => {
     if (drag) {
-      const du = u - drag.last[0], dv = v - drag.last[1], p = drag.st.p;
+      const at = uv(e, drag.last);
+      if (!at) return;
+      const [u, v] = at, du = u - drag.last[0], dv = v - drag.last[1], p = drag.st.p;
       drag.last = [u, v];
       for (let k = 0; k < p.length / 2; k++) {
         let w = 1;
@@ -1867,12 +1903,14 @@ function wireBrush() {
       return;
     }
     if (!cur) return;
-    const p = cur.p;
+    const p = cur.p, at = uv(e, [p[p.length - 2], p[p.length - 1]]);
+    if (!at) return;
+    const [u, v] = at;
     if (Math.hypot(u - p[p.length - 2], v - p[p.length - 1]) < 0.008) return;
     p.push(u, v);
     drawBrush();
   };
-  ov.onpointerup = ov.onpointercancel = () => {
+  const up = () => {
     if (drag) {
       const p = drag.st.p;
       for (let k = 0; k < p.length; k++) p[k] = +p[k].toFixed(4);
@@ -1890,6 +1928,15 @@ function wireBrush() {
     renderBrush(); drawBrush();
     schedule();
   };
+  // Lit view: the flat overlay takes the pointer.
+  ov.onpointerdown = (e) => down(e, ov);
+  ov.onpointermove = move;
+  ov.onpointerup = ov.onpointercancel = up;
+  // 3D: a plain left drag on the model paints; Alt-drag and right-drag still turn the model.
+  glc.addEventListener("pointerdown", (e) => { if (state.brush && model() && e.button === 0 && !e.altKey) down(e, glc); });
+  glc.addEventListener("pointermove", (e) => { if (model() && (cur || drag)) move(e); });
+  glc.addEventListener("pointerup", () => { if (model()) up(); });
+  glc.addEventListener("pointercancel", () => { if (model()) up(); });
   // H shows or hides the curves while the brush is on.
   window.addEventListener("keydown", (e) => {
     if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey && state.brush

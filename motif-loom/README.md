@@ -513,7 +513,7 @@ sparse, longer, glossier **Guard hairs** over it. **Tips** frosts the hair ends 
 colour**, as in silver fox (the Tipped fur preset). **Root thickness** sets how thick each strand is
 at its base and **Tip thickness** how far it narrows toward the end (100% keeps it the same width,
 as shag yarn does; low values give fine pointed hairs). To comb by hand, open **Stitch and fur
-direction** and paint in the Lit view (strokes show green, with arrows the way you drew them; **Fade** sets how softly their pull falls off toward the brush edge; switch to **Edit** to click a stroke, drag its handles to bend it, drag the line to move it, change its Brush and Fade, reverse it or delete it; **Hide curves**, or H, hides the guides while you judge the fur, showing only the stroke you are drawing or editing): the fur lies the way you drag, so strokes make partings,
+direction** and paint in the Lit view or on the 3D model (in 3D a plain drag paints and Alt-drag or right-drag turns the model; strokes show green, with arrows the way you drew them; **Fade** sets how softly their pull falls off toward the brush edge; switch to **Edit** to click a stroke, drag its handles to bend it, drag the line to move it, change its Brush and Fade, reverse it or delete it; **Hide curves**, or H, hides the guides while you judge the fur, showing only the stroke you are drawing or editing): the fur lies the way you drag, so strokes make partings,
 swirls and coats that flow around a motif. **Matting**, under Wear, presses patches flat along one
 sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
 motif can be sheared shorter or left longer than the ground. A Printed zone on a fur ground dyes

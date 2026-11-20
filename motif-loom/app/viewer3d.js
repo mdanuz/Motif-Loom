@@ -21,6 +21,7 @@ precision highp float;
 uniform sampler2D tAlb; uniform sampler2D tNrm; uniform sampler2D tDir; uniform sampler2D tOrm;
 uniform vec3 uL; uniform vec3 uCam; uniform float uOrtho; uniform float uExposure;
 uniform sampler2D tLoft; uniform float uShell; uniform float uFurLen;
+uniform sampler2D tOver; uniform float uOver;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
 const float PI = 3.14159265;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -105,7 +106,23 @@ void main() {
     float back = 0.35 + 0.65 * max(dot(-L, V), 0.0);
     col += alb * edge * back * uShell * 1.4 * uExposure;
   }
-  gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), clamp(base.a * 1.6, 0.0, 1.0) * furA);
+  vec3 outc = pow(aces(col), vec3(1.0 / 2.2));
+  // Direction strokes painted onto the model (the brush in the 3D view).
+  if (uOver > 0.5) { vec4 o = texture2D(tOver, vUV); outc = mix(outc, o.rgb, o.a); }
+  gl_FragColor = vec4(outc, clamp(base.a * 1.6, 0.0, 1.0) * furA);
+}`;
+
+// Picking: the texture coordinate under the pointer, packed into the colour (u in 16 bits,
+// v in 15 bits, alpha >= 128 marks a hit), so the direction brush can paint on the model.
+const FS_PICK = `
+precision highp float;
+uniform sampler2D tAlb;
+varying vec2 vUV;
+void main() {
+  if (texture2D(tAlb, vUV).a < 0.08) discard;
+  vec2 f = fract(vUV);
+  float u = floor(f.x * 65535.0), v = floor(f.y * 32767.0);
+  gl_FragColor = vec4(floor(u / 256.0) / 255.0, mod(u, 256.0) / 255.0, floor(v / 128.0) / 255.0, (128.0 + mod(v, 128.0)) / 255.0);
 }`;
 
 // ---- Meshes ----------------------------------------------------------------------
@@ -361,16 +378,23 @@ export function createViewer(canvas) {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
-  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  gl.useProgram(prog);
-  const U = (n) => gl.getUniformLocation(prog, n);
-  ["tAlb", "tNrm", "tDir", "tOrm", "tLoft"].forEach((n, i) => gl.uniform1i(U(n), i));
+  const link = (fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  };
+  const prog = link(FS), pickProg = link(FS_PICK);
+  let cur = prog;
+  const U = (n) => gl.getUniformLocation(cur, n);
+  gl.useProgram(pickProg); cur = pickProg; gl.uniform1i(U("tAlb"), 0);
+  gl.useProgram(prog); cur = prog;
+  ["tAlb", "tNrm", "tDir", "tOrm", "tLoft", "tOver"].forEach((n, i) => gl.uniform1i(U(n), i));
 
-  const textures = [0, 1, 2, 3, 4].map(() => gl.createTexture());
+  const textures = [0, 1, 2, 3, 4, 5].map(() => gl.createTexture());
+  let hasOver = false;
   const meshes = {};
   const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
 
@@ -403,16 +427,8 @@ export function createViewer(canvas) {
     return [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)];
   }
 
-  function render() {
-    const w = canvas.width, h = canvas.height;
-    gl.viewport(0, 0, w, h);
-    if (view.backdrop === "light") gl.clearColor(0.86, 0.84, 0.8, 1);
-    else gl.clearColor(0.06, 0.063, 0.071, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!view.ready) return;
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  // Sets the camera, model and mapping uniforms and attributes on the current program.
+  function setup(w, h) {
     const flat = view.mode === "lit";
     const decal = !flat && view.decal && view.shape === "rug";
     const rectKind = decal && view.rugRatio ? `rect:${view.rugRatio.toFixed(3)}:${(view.rugFringe || 0).toFixed(3)}` : null;
@@ -443,7 +459,7 @@ export function createViewer(canvas) {
     gl.uniform1f(U("uOrtho"), flat ? 1 : 0);
     gl.uniform1f(U("uExposure"), 1.0);
     const attr = (name, b, size) => {
-      const loc = gl.getAttribLocation(prog, name);
+      const loc = gl.getAttribLocation(cur, name);
       if (loc < 0) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
       gl.enableVertexAttribArray(loc);
@@ -451,6 +467,23 @@ export function createViewer(canvas) {
     };
     attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
+    return { m, flat, rep };
+  }
+
+  function render() {
+    const w = canvas.width, h = canvas.height;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    if (view.backdrop === "light") gl.clearColor(0.86, 0.84, 0.8, 1);
+    else gl.clearColor(0.06, 0.063, 0.071, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!view.ready) return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(prog); cur = prog;
+    const { m, flat, rep } = setup(w, h);
+    gl.uniform1f(U("uOver"), hasOver && view.brush && !flat ? 1 : 0);
     // Fur: the strand length on the model is the length on the tile times the tile's size there
     // (the models are about 2.2 across).
     const fur = flat ? 0 : Math.min(0.14, (view.furLen || 0) * 2.2 / Math.max(0.25, rep * (m.aspect[0] + m.aspect[1]) / 2));
@@ -466,10 +499,67 @@ export function createViewer(canvas) {
     }
   }
 
+  // The texture coordinate (0..1, one tile) under a client point, or null off the model.
+  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
+  function pick(clientX, clientY) {
+    if (!view.ready) return null;
+    const r = canvas.getBoundingClientRect(), w = canvas.width, h = canvas.height;
+    const x = Math.floor(((clientX - r.left) / r.width) * w), y = h - 1 - Math.floor(((clientY - r.top) / r.height) * h);
+    if (x < 0 || y < 0 || x >= w || y >= h) return null;
+    if (!fbo || fboW !== w || fboH !== h) {
+      fbo = fbo || gl.createFramebuffer(); fboTex = fboTex || gl.createTexture(); fboDepth = fboDepth || gl.createRenderbuffer();
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, fboTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, fboDepth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, fboDepth);
+      fboW = w; fboH = h;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.useProgram(pickProg); cur = pickProg;
+    const { m } = setup(w, h);
+    gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uFurLen"), 0);
+    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+    const px = new Uint8Array(4);
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(prog); cur = prog;
+    if (px[3] < 128) return null;
+    return [(px[0] * 256 + px[1]) / 65535, (px[2] * 128 + (px[3] - 128)) / 32767];
+  }
+
+  // The direction strokes drawn on one tile (a canvas), laid over the model; null removes them.
+  function setOverlay(src) {
+    hasOver = !!src;
+    if (!src) return;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, textures[5]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
+
   // Drag turns the model; Shift-drag (or any drag in the flat view) moves the light.
+  // With the direction brush on in 3D, a plain left drag paints, so Alt-drag or right-drag turns it.
+  canvas.addEventListener("contextmenu", (e) => { if (view.brush) e.preventDefault(); });
   let last = null, lightDrag = false;
   canvas.addEventListener("pointerdown", (e) => {
-    if (view.brush) return; // the direction brush owns the pointer
+    if (view.brush && e.button === 0 && !e.altKey) return; // the direction brush owns the pointer
     canvas.setPointerCapture(e.pointerId);
     last = [e.clientX, e.clientY];
     lightDrag = e.shiftKey || view.mode === "lit";
@@ -505,5 +595,5 @@ export function createViewer(canvas) {
     Object.assign(view, SHAPES[s].cam || DEFAULT_CAM);
   }
 
-  return { view, setMaps, render, setShape, gl };
+  return { view, setMaps, render, setShape, pick, setOverlay, gl };
 }
