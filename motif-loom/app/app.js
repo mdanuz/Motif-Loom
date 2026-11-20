@@ -100,7 +100,7 @@ const DEFAULTS = {
 const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "cell" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
-  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, brushEdit: false, selStroke: -1, presets: [], sheet: [],
+  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, brushEdit: false, selStroke: -1, brushHide: false, brushBusy: -1, presets: [], sheet: [],
   genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
@@ -1679,7 +1679,10 @@ function renderBrush() {
     };
     modes.append(b);
   }
-  host.append(modes);
+  // Hide curves: the overlay stays live for drawing and editing, but only the stroke being drawn,
+  // dragged or selected shows, so the fur can be judged without the guides on top. H toggles it.
+  const hide = el("label", { className: "check" }, el("input", { type: "checkbox", checked: state.brushHide, onchange: (e) => { state.brushHide = e.target.checked; drawBrush(); } }), " Hide curves (H)");
+  host.append(el("div", { className: "toggles" }, modes, hide));
   // With a stroke selected, the sliders change that stroke; otherwise they set the next one.
   const tweak = (fn) => { pushHistory(); fn(sel); persist(); renderBrush(); drawBrush(); schedule(); };
   slider(host, "Brush", sel ? sel.r : state.brushSize, 0.01, 0.15, 0.005, (v) => { if (sel) { sel.r = v; drawBrush(); schedule(); persist(); } else state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
@@ -1738,6 +1741,7 @@ function drawBrush() {
   x.clearRect(0, 0, ov.width, ov.height);
   x.lineCap = x.lineJoin = "round";
   (project.material.strokes || []).forEach((st, si) => {
+    if (state.brushHide && si !== state.brushBusy && !(state.brushEdit && si === state.selStroke)) return;
     const picked = state.brushEdit && si === state.selStroke, dim = state.brushEdit && !picked;
     for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) {
       x.globalAlpha = dim ? 0.45 : 1;
@@ -1830,8 +1834,8 @@ function wireBrush() {
         const { idx, step } = strokeHandles(sel);
         let h = -1, hd = Infinity;
         for (const k of idx) { const d = dist(sel, k, u, v); if (d < hd) { hd = d; h = k; } }
-        if (hd < pick) { pushHistory(); drag = { st: sel, k: h, span: step * 1.6, last: [u, v] }; return; }
-        if (near(sel, u, v) < pick) { pushHistory(); drag = { st: sel, k: -1, last: [u, v] }; return; }
+        if (hd < pick) { pushHistory(); state.brushBusy = state.selStroke; drag = { st: sel, k: h, span: step * 1.6, last: [u, v] }; return; }
+        if (near(sel, u, v) < pick) { pushHistory(); state.brushBusy = state.selStroke; drag = { st: sel, k: -1, last: [u, v] }; return; }
       }
       let si = -1, sd = pick;
       strokes.forEach((st, k) => { const d = near(st, u, v); if (d < sd) { sd = d; si = k; } });
@@ -1842,6 +1846,7 @@ function wireBrush() {
     pushHistory();
     cur = { p: [u, v], r: state.brushSize, soft: state.brushSoft };
     project.material.strokes = [...(project.material.strokes || []), cur];
+    state.brushBusy = project.material.strokes.length - 1;
   };
   ov.onpointermove = (e) => {
     const [u, v] = uv(e);
@@ -1871,8 +1876,8 @@ function wireBrush() {
     if (drag) {
       const p = drag.st.p;
       for (let k = 0; k < p.length; k++) p[k] = +p[k].toFixed(4);
-      drag = null;
-      persist(); schedule();
+      drag = null; state.brushBusy = -1;
+      persist(); schedule(); drawBrush();
       return;
     }
     if (!cur) return;
@@ -1880,11 +1885,18 @@ function wireBrush() {
     const ox = Math.floor(cur.p[0]), oy = Math.floor(cur.p[1]);
     for (let k = 0; k < cur.p.length; k += 2) { cur.p[k] = +(cur.p[k] - ox).toFixed(4); cur.p[k + 1] = +(cur.p[k + 1] - oy).toFixed(4); }
     if (cur.p.length < 4) project.material.strokes.pop();
-    cur = null;
+    cur = null; state.brushBusy = -1;
     persist();
-    renderBrush();
+    renderBrush(); drawBrush();
     schedule();
   };
+  // H shows or hides the curves while the brush is on.
+  window.addEventListener("keydown", (e) => {
+    if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey && state.brush
+      && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+      state.brushHide = !state.brushHide; renderBrush(); drawBrush();
+    }
+  });
   // Delete or Backspace removes the selected stroke (not while typing in a field).
   window.addEventListener("keydown", (e) => {
     if ((e.key === "Delete" || e.key === "Backspace") && state.brushEdit && state.selStroke >= 0 && state.brush
