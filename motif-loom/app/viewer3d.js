@@ -137,6 +137,37 @@ void main() {
   gl_FragColor = vec4(floor(u / 256.0) / 255.0, mod(u, 256.0) / 255.0, floor(v / 128.0) / 255.0, (128.0 + mod(v, 128.0)) / 255.0);
 }`;
 
+// Edge strands: real hairs as fine lines, rooted on the model, shown where the surface turns away
+// from the eye, so the coat breaks the outline instead of ending in a smooth edge.
+const VS_HAIR = `
+attribute vec3 aP; attribute vec3 aN; attribute vec4 aC;
+uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec3 uCam;
+varying vec3 vC; varying float vT; varying float vA; varying vec3 vN; varying vec3 vV;
+void main() {
+  vec4 w = uModel * vec4(aP, 1.0);
+  mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
+  vN = normalize(m * aN);
+  vV = normalize(uCam - w.xyz);
+  // Shown on the outline only; facing hairs are covered by the shells already.
+  vA = 1.0 - smoothstep(0.12, 0.5, abs(dot(vN, vV)));
+  vC = aC.rgb; vT = aC.a;
+  gl_Position = uProj * uView * w;
+}`;
+const FS_HAIR = `
+precision highp float;
+uniform vec3 uL;
+varying vec3 vC; varying float vT; varying float vA; varying vec3 vN; varying vec3 vV;
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+  if (vA < 0.01) discard;
+  vec3 alb = pow(vC, vec3(2.2)), L = normalize(uL);
+  float wrap = max((dot(vN, L) + 0.5) / 1.5, 0.0);
+  // Lit from behind, light passes through the hairs on the outline, so they glow.
+  float back = max(dot(-L, vV), 0.0);
+  vec3 col = alb * (0.18 + 1.0 * wrap) * mix(0.6, 1.0, vT) + alb * back * 0.9 * vT;
+  gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), vA * pow(1.0 - vT, 0.7) * 0.85);
+}`;
+
 // ---- Meshes ----------------------------------------------------------------------
 
 const TAU = Math.PI * 2;
@@ -440,6 +471,11 @@ export function createViewer(canvas) {
     return p;
   };
   const prog = link(FS), pickProg = link(FS_PICK);
+  const hairProg = gl.createProgram();
+  gl.attachShader(hairProg, sh(gl.VERTEX_SHADER, VS_HAIR));
+  gl.attachShader(hairProg, sh(gl.FRAGMENT_SHADER, FS_HAIR));
+  gl.linkProgram(hairProg);
+  if (!gl.getProgramParameter(hairProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(hairProg));
   let cur = prog;
   const U = (n) => gl.getUniformLocation(cur, n);
   gl.useProgram(pickProg); cur = pickProg; gl.uniform1i(U("tAlb"), 0);
@@ -447,7 +483,7 @@ export function createViewer(canvas) {
   ["tAlb", "tNrm", "tDir", "tOrm", "tLoft", "tOver", "tGroom"].forEach((n, i) => gl.uniform1i(U(n), i));
 
   const textures = [0, 1, 2, 3, 4, 5, 6].map(() => gl.createTexture());
-  let hasOver = false, groomMax = 0;
+  let hasOver = false, groomMax = 0, lastMats = null;
   const meshes = {};
   const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
 
@@ -455,11 +491,15 @@ export function createViewer(canvas) {
     if (meshes[kind]) return meshes[kind];
     const m = buildMesh(kind);
     const buf = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
-    meshes[kind] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect };
+    meshes[kind] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect, cpu: m };
     return meshes[kind];
   }
 
+  // The maps and grooming on the CPU, for growing the edge strands.
+  let cpuMaps = null, groomCPU = null, hair = null, hairKey = "", hairIds = 0;
   function setMaps(maps) {
+    cpuMaps = maps.furView ? { n: maps.n, alb: maps.alb, fv: maps.furView } : null;
+    hairKey = "";
     view.furLen = maps.loft ? maps.furLen || 0 : 0;
     [maps.alb, maps.nrm, maps.dir, maps.orm, maps.furView || maps.loft || maps.orm].forEach((data, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
@@ -503,6 +543,7 @@ export function createViewer(canvas) {
     gl.uniformMatrix4fv(U("uProj"), false, proj);
     gl.uniformMatrix4fv(U("uView"), false, vw);
     gl.uniformMatrix4fv(U("uModel"), false, model);
+    lastMats = { proj, vw, model, cam };
     // A decal rug maps the rug (rugSize of the texture across) onto the model, centred.
     const rep = decal ? (view.rugSize || 1) : view.repeat;
     gl.uniform2f(U("uRep"), rep * m.aspect[0], rep * m.aspect[1]);
@@ -520,7 +561,106 @@ export function createViewer(canvas) {
     };
     attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2); attr("aG", m.G, 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
-    return { m, flat, rep };
+    return { m, flat, rep, off: decal ? 0.5 : 0 };
+  }
+
+  // Strands rooted at random over the model (by area), each taking the colour, the way the coat
+  // lies and the painted length and density at its root. Rebuilt when any of them changes.
+  function growHair(m, fur, rep, off) {
+    const c = m.cpu, M = cpuMaps, n = M.n, { P, N, T, B, UV, G, I } = c;
+    const tri = I.length / 3, cum = new Float32Array(tri);
+    let total = 0;
+    for (let t = 0; t < tri; t++) {
+      const a = I[3 * t] * 3, b = I[3 * t + 1] * 3, d = I[3 * t + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const vx = P[d] - P[a], vy = P[d + 1] - P[a + 1], vz = P[d + 2] - P[a + 2];
+      total += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      cum[t] = total;
+    }
+    const COUNT = Math.min(70000, Math.round(total * 9000)), SEG = 4;
+    const out = new Float32Array(COUNT * SEG * 2 * 10);
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    let o = 0;
+    const fr = (x) => x - Math.floor(x);
+    for (let k = 0; k < COUNT * 3 && o < out.length; k++) {
+      const r = rnd() * total;
+      let lo = 0, hi = tri - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
+      let b1 = rnd(), b2 = rnd();
+      if (b1 + b2 > 1) { b1 = 1 - b1; b2 = 1 - b2; }
+      const b0 = 1 - b1 - b2, ia = I[3 * lo], ib = I[3 * lo + 1], ic = I[3 * lo + 2];
+      const at = (A, i, w) => A[ia * w + i] * b0 + A[ib * w + i] * b1 + A[ic * w + i] * b2;
+      const u = fr(at(UV, 0, 2) * rep + off), v = fr(at(UV, 1, 2) * rep + off);
+      const px = Math.min(n - 1, Math.floor(u * n)) + Math.min(n - 1, Math.floor(v * n)) * n;
+      const loft = M.fv[px * 4] / 255;
+      if (loft < 0.15) continue; // between strands: undercoat
+      let glen = 1;
+      if (groomCPU) {
+        const S = groomCPU.S, gi = (Math.min(S - 1, Math.floor(at(G, 1, 2) * S)) * S + Math.min(S - 1, Math.floor(at(G, 0, 2) * S))) * 4;
+        glen = (groomCPU.d[gi] / 255) * 2;
+        if (M.fv[px * 4 + 1] / 255 > groomCPU.d[gi + 1] / 255 + 0.002) continue;
+      }
+      if (glen < 0.15) continue;
+      const nx0 = at(N, 0, 3), ny0 = at(N, 1, 3), nz0 = at(N, 2, 3), nl = Math.hypot(nx0, ny0, nz0) || 1;
+      const nx = nx0 / nl, ny = ny0 / nl, nz = nz0 / nl;
+      const ang = (M.fv[px * 4 + 2] / 255 - 0.5) * 2 * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang);
+      let lx = at(T, 0, 3) * ca + at(B, 0, 3) * sa, ly = at(T, 1, 3) * ca + at(B, 1, 3) * sa, lz = at(T, 2, 3) * ca + at(B, 2, 3) * sa;
+      const dn = lx * nx + ly * ny + lz * nz;
+      lx -= dn * nx; ly -= dn * ny; lz -= dn * nz;
+      const ll = Math.hypot(lx, ly, lz) || 1;
+      lx /= ll; ly /= ll; lz /= ll;
+      // A little past the shells, so the tips stand clear of the outline; each strand a bit
+      // different in length, lift and lean.
+      const h = fur * glen * (0.7 + 0.6 * loft) * (0.8 + 0.5 * rnd()), up = 0.85 + 0.35 * rnd(), lean = 0.5 + 0.5 * rnd();
+      const wob = (rnd() - 0.5) * 0.6, sx = ny * lz - nz * ly, sy = nz * lx - nx * lz, sz = nx * ly - ny * lx;
+      const ci = px * 4, cr = M.alb[ci] / 255, cg = M.alb[ci + 1] / 255, cb = M.alb[ci + 2] / 255;
+      const rx = at(P, 0, 3), ry = at(P, 1, 3), rz = at(P, 2, 3);
+      const pt = (t) => {
+        const a = h * up * t, l = h * lean * t * t, w = h * wob * t * t;
+        return [rx + nx * a + lx * l + sx * w, ry + ny * a + ly * l + sy * w, rz + nz * a + lz * l + sz * w];
+      };
+      for (let q = 0; q < SEG; q++) {
+        for (const t of [q / SEG, (q + 1) / SEG]) {
+          const p = pt(t);
+          out[o++] = p[0]; out[o++] = p[1]; out[o++] = p[2];
+          out[o++] = nx; out[o++] = ny; out[o++] = nz;
+          out[o++] = cr; out[o++] = cg; out[o++] = cb; out[o++] = t;
+        }
+      }
+    }
+    if (!hair) hair = { buf: gl.createBuffer() };
+    gl.bindBuffer(gl.ARRAY_BUFFER, hair.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, out.subarray(0, o), gl.STATIC_DRAW);
+    hair.count = o / 10;
+  }
+
+  function drawHair(m, fur, rep, off, proj) {
+    if (!cpuMaps || !m.cpu || view.hair === false) return;
+    m.hairId = m.hairId || ++hairIds;
+    const key = [m.hairId, fur.toFixed(5), rep, off].join(":");
+    if (key !== hairKey) { growHair(m, fur, rep, off); hairKey = key; }
+    if (!hair || !hair.count) return;
+    gl.useProgram(hairProg);
+    const H = (nm) => gl.getUniformLocation(hairProg, nm);
+    gl.uniformMatrix4fv(H("uProj"), false, proj.proj);
+    gl.uniformMatrix4fv(H("uView"), false, proj.vw);
+    gl.uniformMatrix4fv(H("uModel"), false, proj.model);
+    gl.uniform3fv(H("uCam"), proj.cam);
+    gl.uniform3fv(H("uL"), lightDir());
+    gl.bindBuffer(gl.ARRAY_BUFFER, hair.buf);
+    const used = [];
+    for (const [nm, size, offs] of [["aP", 3, 0], ["aN", 3, 12], ["aC", 4, 24]]) {
+      const loc = gl.getAttribLocation(hairProg, nm);
+      if (loc < 0) continue;
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 40, offs);
+      used.push(loc);
+    }
+    gl.depthMask(false);
+    gl.drawArrays(gl.LINES, 0, hair.count);
+    gl.depthMask(true);
+    gl.useProgram(prog); cur = prog;
   }
 
   function render() {
@@ -535,7 +675,7 @@ export function createViewer(canvas) {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(prog); cur = prog;
-    const { m, flat, rep } = setup(w, h);
+    const { m, flat, rep, off } = setup(w, h);
     gl.uniform1f(U("uOver"), hasOver && view.brush && !flat ? 1 : 0);
     // Fur: the strand length on the model is the length on the tile times the tile's size there
     // (the models are about 2.2 across).
@@ -552,6 +692,7 @@ export function createViewer(canvas) {
         gl.uniform1f(U("uShell"), k / SHELLS);
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       }
+      drawHair(m, fur, rep, off, lastMats);
     }
   }
 
@@ -601,6 +742,8 @@ export function createViewer(canvas) {
   // length painted (1 = as made). Null clears it.
   function setGroom(src, max) {
     groomMax = src ? max : 0;
+    groomCPU = src ? { S: src.width, d: src.getContext("2d").getImageData(0, 0, src.width, src.height).data } : null;
+    hairKey = "";
     if (!src) return;
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D, textures[6]);

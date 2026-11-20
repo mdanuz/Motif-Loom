@@ -519,7 +519,8 @@ swirls and coats that flow around a motif. **Matting**, under Wear, presses patc
 sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
 motif can be sheared shorter or left longer than the ground. On the 3D model the brush can also paint
 **Length** (below 1× shorter, as on paws, face and inner ears; up to 2× longer) and **Density** (fewer
-strands), each on that model only (every part of the Teddy keeps its own paint), shaping the 3D preview. A Printed zone on a fur ground dyes
+strands), each on that model only (every part of the Teddy keeps its own paint), shaping the 3D preview. In 3D, fine strands also stand out along the model's outline, so the coat breaks
+the silhouette instead of ending in a smooth edge. A Printed zone on a fur ground dyes
 the hairs. The strands are the same at every map size, so a preview matches its export; a 4K fur
 bake takes about 8 to 12 s.
 

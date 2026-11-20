@@ -1321,8 +1321,12 @@ export function bake(masks, n, palette, mat, opt = {}) {
     out.furLen = gr.loft;
     // For the 3D preview: R the strand top, G a random number per strand, so painted density can
     // thin the coat a strand at a time.
-    const fv = new Uint8ClampedArray(N * 4), sd = gr.fur.sid;
-    for (let i = 0; i < N; i++) { fv[i * 4] = lf[i * 4]; fv[i * 4 + 1] = clamp01(sd[i]) * 255 + 0.5; fv[i * 4 + 3] = 255; }
+    // B the way the hair lies (angle over a full turn), for the edge strands that break the outline.
+    const fv = new Uint8ClampedArray(N * 4), sd = gr.fur.sid, ffx = gr.fur.fx, ffy = gr.fur.fy;
+    for (let i = 0; i < N; i++) {
+      fv[i * 4] = lf[i * 4]; fv[i * 4 + 1] = clamp01(sd[i]) * 255 + 0.5;
+      fv[i * 4 + 2] = (Math.atan2(ffy[i], ffx[i]) / (2 * Math.PI) + 0.5) * 255 + 0.5; fv[i * 4 + 3] = 255;
+    }
     out.furView = fv;
     if (opt.full) {
       // Flow: the way the hair lies, R = x (right) and G = y (down the texture), 0.5 = none.
