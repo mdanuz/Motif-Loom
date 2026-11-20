@@ -1710,7 +1710,7 @@ function drawBrush() {
 function strokeArrows(x, p, i, j, tile) {
   const pts = [];
   for (let k = 0; k < p.length; k += 2) pts.push([(p[k] % 1 + i) * tile, (p[k + 1] % 1 + j) * tile]);
-  const gap = Math.max(18, tile * 0.07), size = Math.max(5, tile * 0.012);
+  const gap = Math.max(90, tile * 0.3), size = Math.max(6, tile * 0.014); // sparse: the end head shows the way; one mid chevron per long run
   const head = (px, py, a, s) => {
     x.beginPath();
     x.moveTo(px - s * Math.cos(a - 0.5), py - s * Math.sin(a - 0.5));
@@ -1719,13 +1719,19 @@ function strokeArrows(x, p, i, j, tile) {
     x.stroke();
   };
   x.strokeStyle = "rgba(225,255,230,0.95)"; x.lineWidth = Math.max(1.5, tile * 0.004);
-  let run = gap / 2;
+  // Mid-stroke chevrons only on long strokes, and never close to the end head.
+  let total = 0;
+  for (let k = 1; k < pts.length; k++) { const L = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (L <= tile * 0.5) total += L; }
+  let run = gap, done = 0;
   for (let k = 1; k < pts.length; k++) {
     const [ax, ay] = pts[k - 1], [bx, by] = pts[k], L = Math.hypot(bx - ax, by - ay);
-    if (L > tile * 0.5) { run = gap / 2; continue; }   // wrapped across the tile edge
+    if (L > tile * 0.5) { run = gap; continue; }   // wrapped across the tile edge
     const a = Math.atan2(by - ay, bx - ax);
-    while (run <= L) { const t = run / L; head(ax + t * (bx - ax), ay + t * (by - ay), a, size); run += gap; }
-    run -= L;
+    while (run <= L) {
+      if (done + run < total - gap * 0.6) { const t = run / L; head(ax + t * (bx - ax), ay + t * (by - ay), a, size); }
+      run += gap;
+    }
+    run -= L; done += L;
   }
   const n = pts.length;
   if (n > 1) {
