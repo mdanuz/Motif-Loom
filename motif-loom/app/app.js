@@ -1809,6 +1809,9 @@ function renderZoneControls() {
       slider(host, "Curl", z.curl ?? (z.type === "shag" ? 0.75 : 0.3), 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
       if (z.type === "fur")
         slider(host, "Guard hairs", z.guard ?? 0.4, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.guard = v; }), (v) => Math.round(v * 100) + "%");
+      // Thickness at the root, and how far each strand narrows toward its tip.
+      slider(host, "Root thickness", z.thick ?? 1, 0.3, 3, 0.05, (v) => editMaterial((m) => { m.ground.thick = v; }), (v) => v.toFixed(2) + "×");
+      slider(host, "Tip thickness", z.tipWidth ?? (z.type === "shag" ? 1 : 0.4), 0.05, 1, 0.01, (v) => editMaterial((m) => { m.ground.tipWidth = v; }), (v) => Math.round(v * 100) + "% of root");
       // Tips: the ends of the strands frost toward one colour, as in silver fox or tipped plush.
       slider(host, "Tips", z.tip ?? 0, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.tip = v; }), (v) => Math.round(v * 100) + "%");
       const tid = "tc" + Math.random().toString(36).slice(2, 7);
@@ -2345,7 +2348,7 @@ async function exportMaterial(folder, size, status, A = 1) {
     const info = out.strandInfo, d = out.strands, r4 = (v) => Math.round(v * 1e5) / 1e5;
     const rows = [];
     for (let k = 0; k < info.count; k++) rows.push(Array.from(d.subarray(k * info.stride, (k + 1) * info.stride), r4));
-    const body = JSON.stringify({ ...info, tileCm: project.material.tileCm ?? 30, layout: "8 x (u, v, height) in tiles, then r, g, b (display 0..1), tip mix, radius (tiles), guard 0/1", strands: rows });
+    const body = JSON.stringify({ ...info, tileCm: project.material.tileCm ?? 30, layout: "8 x (u, v, height) in tiles, then r, g, b (display 0..1), tip mix, root radius (tiles), guard 0/1; radius narrows to tipWidth x root at the tip", strands: rows });
     await fetch(`/api/export?folder=${folder}&file=${folder}_strands.json`, { method: "POST", body });
   }
   return { count: maps.length, problems, ms: out.ms };

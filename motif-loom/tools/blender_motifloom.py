@@ -218,6 +218,7 @@ def grow_fur(folder, tiles=(2, 2), obj=None, name=None, keep=1.0):
         data = json.load(f)
     P, rows = data["points"], data["strands"]
     size = data.get("tileCm", 30) / 100.0          # metres per tile
+    tw = data.get("tipWidth", 0.3)                  # tip width as a share of the root
     tx, ty = tiles
     W, H = tx * size, ty * size
     name = name or "ML_Fur_" + os.path.basename(folder)
@@ -259,7 +260,7 @@ def grow_fur(folder, tiles=(2, 2), obj=None, name=None, keep=1.0):
                     pos[k] = (ix + u) * size - W / 2
                     pos[k + 1] = H / 2 - (iy + v) * size
                     pos[k + 2] = z * size
-                    rad[c * P + j] = rr * (1 - 0.7 * (j / (P - 1)) ** 2)  # taper to the tip
+                    rad[c * P + j] = rr * (1 - (1 - tw) * (j / (P - 1)) ** 2)  # root to tip
                 col[c * 4:c * 4 + 4] = [_lin(r[P * 3]), _lin(r[P * 3 + 1]), _lin(r[P * 3 + 2]), 1.0]
                 tip[c] = r[P * 3 + 3]
                 c += 1

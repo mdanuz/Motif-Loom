@@ -510,8 +510,10 @@ into locks that lean their own way and draw together at the tips; shag strands l
 On the Ground tab, **Comb** sets the way the fur lies (90° is straight down the tile), **Length**,
 **Curl** and **Hairs** (or **Strands**) set the rest. Fur has two coats: a dense, soft underfur and
 sparse, longer, glossier **Guard hairs** over it. **Tips** frosts the hair ends toward a **Tip
-colour**, as in silver fox (the Tipped fur preset). To comb by hand, open **Stitch and fur
-direction** and paint in the Lit view: the fur lies the way you drag, so strokes make partings,
+colour**, as in silver fox (the Tipped fur preset). **Root thickness** sets how thick each strand is
+at its base and **Tip thickness** how far it narrows toward the end (100% keeps it the same width,
+as shag yarn does; low values give fine pointed hairs). To comb by hand, open **Stitch and fur
+direction** and paint in the Lit view (strokes show green, with arrows the way you drew them; **Fade** sets how softly their pull falls off toward the brush edge): the fur lies the way you drag, so strokes make partings,
 swirls and coats that flow around a motif. **Matting**, under Wear, presses patches flat along one
 sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
 motif can be sheared shorter or left longer than the ground. A Printed zone on a fur ground dyes

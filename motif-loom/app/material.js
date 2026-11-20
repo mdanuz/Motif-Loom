@@ -467,7 +467,9 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   const guard = shag ? 0 : g.guard ?? 0.4, tipAmt = g.tip ?? 0;
   const comb = ((g.angle ?? 90) * Math.PI) / 180;
   const Lt = (shag ? 0.035 + 0.11 * puff : 0.012 + 0.09 * puff) * s;     // strand length
-  const Rt = ((shag ? 0.0055 : 0.0008) * s) / Math.sqrt(dens);           // strand radius
+  // Root thickness scales the strand; tip thickness is the tip's width as a share of the root.
+  const thick = g.thick ?? 1, tipW = Math.max(0.05, Math.min(1, g.tipWidth ?? (shag ? 1 : 0.4)));
+  const Rt = ((shag ? 0.0055 : 0.0008) * s * thick) / Math.sqrt(dens);   // strand radius at the root
   const under = Math.min(250000, Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt)));
   const guards = Math.round(under * 0.06 * guard);
   const LC = Math.max(4, Math.min(160, Math.round(dens / (0.45 * Lt)))); // locks across the tile
@@ -539,7 +541,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
       let sh = shag ? (0.55 + 0.45 * Math.min(1, t * 4)) * tone : (0.42 + 0.58 * t ** 0.6) * tone + 0.12 * t ** 6;
       if (isGuard) sh *= 0.92;
       const tp = tipAmt * clamp01((t - 0.5) / 0.4) ** 1.5;
-      const r = shag ? rpx : rpx * (1 - 0.6 * t ** 3) + 0.15; // fur hairs taper to the tip
+      const r = rpx * (1 - (1 - tipW) * t * t) + 0.15; // root to tip: narrows to tipW of the root
       const nx = -Math.sin(ang), ny = Math.cos(ang), cc = Math.cos(2 * ang), ss = Math.sin(2 * ang), ca = Math.cos(ang), sa = Math.sin(ang);
       const top = depthK * zc + crossK; // the strand's top, across its whole width (for the 3D shells)
       // Eight points along the strand, for real hair in Blender: tile u, v and height off the surface.
@@ -573,7 +575,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   let lmax = 1e-6;
   for (let i = 0; i < N; i++) if (loft[i] > lmax) lmax = loft[i];
   for (let i = 0; i < N; i++) loft[i] /= lmax;
-  return { len: (shag ? 0.3 : 0.45) * Lt * (guard > 0 ? 1.25 : 1), strands: rec, P, Lt };
+  return { len: (shag ? 0.3 : 0.45) * Lt * (guard > 0 ? 1.25 : 1), strands: rec, P, Lt, tipW };
 }
 
 function ground(mat, n, cnt, m, zones, cols, full = false) {
@@ -650,7 +652,7 @@ function ground(mat, n, cnt, m, zones, cols, full = false) {
       fx: new Float32Array(N), fy: new Float32Array(N) };
     const res = strands(mat, n, sc, centreLabel, zones, F, full);
     loft = res.len;
-    fur = { loft: F.loft, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt };
+    fur = { loft: F.loft, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt, tipW: res.tipW };
     col = new Float32Array(N * 3);
     roughA = new Float32Array(N);
     // Guard hairs are smoother than the underfur, so they catch a brighter, tighter highlight.
@@ -1337,7 +1339,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
           fs[b + P * 3 + 3] = mat.ground.tip ?? 0; fs[b + P * 3 + 4] = st[a + P * 3 + 1]; fs[b + P * 3 + 5] = st[a + P * 3 + 2];
         }
         out.strands = fs;
-        out.strandInfo = { points: P, stride: outR, count: cnt, length: gr.fur.Lt, tipColour: mat.ground.tipColour || "#f2eee4", type: mat.ground.type };
+        out.strandInfo = { points: P, stride: outR, count: cnt, length: gr.fur.Lt, tipWidth: gr.fur.tipW, tipColour: mat.ground.tipColour || "#f2eee4", type: mat.ground.type };
       }
     }
   }
