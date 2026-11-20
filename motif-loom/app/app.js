@@ -1105,7 +1105,7 @@ function commands() {
     add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
   for (const [m, t, i] of [["color", "Flat view", "flat"], ["lit", "Lit view", "lit"], ["3d", "3D view", "cube"], ["mask", "ID mask map"], ["height", "Height map"], ["normal", "Normal map"]])
     add(t, "View", () => setMode(m), { icon: i });
-  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"]])
+  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["teddy", "Teddy bear"]])
     add(`3D model: ${t}`, "View", () => { setMode("3d"); setShape(k); }, { icon: "cube" });
   for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.label}`, "Layout", () => setLayout(k));
   for (const [n, ...cols] of PALETTES) add(`Palette: ${n}`, "Colour", () => usePalette(n, cols), { swatch: cols });

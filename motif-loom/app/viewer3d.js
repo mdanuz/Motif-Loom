@@ -161,6 +161,24 @@ const SHAPES = {
     cam: { pitch: 0.85, dist: 4.4 },
     parts: roundRug(1.3, 0.022, 0.011),
   },
+  // A sitting teddy bear made of soft ellipsoids, each mapped by its own lengths so plush and fur
+  // keep the same scale all over. Poles sit where parts join, at the crown, the snout tip and the
+  // paw ends, where a real plush has its whorls and seams anyway.
+  teddy: {
+    cam: { pitch: 0.12, dist: 4.8 },
+    parts: (() => {
+      const P = [];
+      for (const s of [1, -1]) {
+        P.push(blob([0.3 * s, 0.93, -0.02], [0.15, 0.065, 0.14], [0.25 * s, 0.15, 1]));   // ear
+        P.push(blob([0.56 * s, -0.12, 0.12], [0.17, 0.33, 0.17], [0.6 * s, -0.7, 0.35]));  // arm
+        P.push(blob([0.3 * s, -0.9, 0.28], [0.21, 0.34, 0.21], [0.15 * s, -0.25, 1]));     // leg
+      }
+      P.push(blob([0, -0.35, 0], [0.56, 0.68, 0.48], [0, 1, 0]));      // body
+      P.push(blob([0, 0.55, 0.05], [0.46, 0.42, 0.42], [0, 1, 0]));    // head
+      P.push(blob([0, 0.46, 0.42], [0.2, 0.17, 0.15], [0, -0.1, 1]));  // snout
+      return P;
+    })(),
+  },
   // The same rug for a round-rug design: the whole texture once across the disc, centred
   // (offset by half a tile in the shader), so the rug's own edge and fringe show.
   rugDecal: {
@@ -168,6 +186,24 @@ const SHAPES = {
     parts: roundRug(1.3, 0.022, 0.011, true),
   },
 };
+
+// An ellipsoid part centred at c, radii [across, along ax, across], its poles on the axis ax.
+// Texture coordinates are lengths round and along it, over TILE.
+function blob(c, [ra, rb, rc], ax) {
+  const n = (a) => { const l = Math.hypot(...a); return a.map((x) => x / l); };
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const Y = n(ax), X = n(cr(Math.abs(Y[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], Y)), Z = cr(X, Y);
+  const round = Math.PI * (ra + rc), along = Math.PI * Math.sqrt((rb * rb + ((ra + rc) / 2) ** 2) / 2);
+  return {
+    seg: [Math.max(24, Math.round(round * 40)), Math.max(16, Math.round(along * 40))], c,
+    f: (u, v) => {
+      const th = u * TAU, ph = Math.min(Math.max(v, 1e-3), 1 - 1e-3) * Math.PI;
+      const a = ra * Math.sin(ph) * Math.cos(th), b = rb * Math.cos(ph), d = rc * Math.sin(ph) * Math.sin(th);
+      return [0, 1, 2].map((q) => c[q] + X[q] * a + Y[q] * b + Z[q] * d);
+    },
+    uv: (u, v) => [(u * round) / TILE, (v * along) / TILE],
+  };
+}
 
 // A loop round a stadium (a box with fully rounded front and back) in the z-y plane, by arc
 // length: [z, y, outward nz, outward ny]. Starts at the back of the top and runs forward.
