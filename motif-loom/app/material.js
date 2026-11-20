@@ -478,7 +478,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   const mats = matted > 0 ? fbm(n, 5, 3, wseed + 7) : null, matFlow = matted > 0 ? fbm(n, 2, 2, wseed + 8) : null;
   const brush = mat.strokes?.length ? combField(mat.strokes, n) : null;
   const at = (u, v) => Math.min(n - 1, Math.floor(((u % 1) + 1) % 1 * n)) + Math.min(n - 1, Math.floor(((v % 1) + 1) % 1 * n)) * n;
-  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy } = F;
+  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid } = F;
   const Z = new Float32Array(N);
   // Undercoat: what shows between the strands, dark and low.
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -527,7 +527,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
     }
     const dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx;
     const amp = curl * L * (shag ? 0.07 : isGuard ? 0.03 : 0.06), waves = shag ? 0.5 + 0.9 * rnd(f, 5) : 1 + 1.5 * rnd(f, 5), ph = rnd(f, 6) * 2 * Math.PI;
-    const layer = rnd(f, 9), steps = Math.max(2, Math.ceil((L * n) / stepPx));
+    const layer = rnd(f, 9), steps = Math.max(2, Math.ceil((L * n) / stepPx)), sidF = rnd(f, 13);
     const rpx = Rt * n * (isGuard ? 1.5 : 1), R = Math.ceil(rpx + 0.5);
     const lift = (isGuard ? 0.22 : 0) - 0.12 * mt, flat = 1 - 0.55 * mt;
     let ox = ru * n, oy = rv * n, out = nrec * (P * 3 + 4), nj = 0;
@@ -562,7 +562,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
         // Shag yarn is plied: twisted strands show as slanted stripes along it.
         if (shag) sv *= 0.82 + 0.18 * Math.sin(2 * Math.PI * ((k * stepPx) / (2.4 * rpx) + (d / Math.max(1, rpx)) * 0.8));
         Z[i] = z; shade[i] = sv; lab[i] = L0; c2[i] = cc; s2[i] = ss; fx[i] = ca; fy[i] = sa;
-        tip[i] = tp; gloss[i] = isGuard ? 1 : 0; loft[i] = top;
+        tip[i] = tp; gloss[i] = isGuard ? 1 : 0; loft[i] = top; if (sid) sid[i] = sidF;
       }
     }
     if (rec) {
@@ -649,10 +649,10 @@ function ground(mat, n, cnt, m, zones, cols, full = false) {
     const sc = (mat.scale ?? 1) * (BASE_TILE_CM / Math.max(1, mat.tileCm ?? BASE_TILE_CM));
     labA = new Uint8Array(N);
     const F = { h, shade, c2, s2, lab: labA, tip: new Float32Array(N), gloss: new Uint8Array(N), loft: new Float32Array(N),
-      fx: new Float32Array(N), fy: new Float32Array(N) };
+      fx: new Float32Array(N), fy: new Float32Array(N), sid: new Float32Array(N) };
     const res = strands(mat, n, sc, centreLabel, zones, F, full);
     loft = res.len;
-    fur = { loft: F.loft, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt, tipW: res.tipW };
+    fur = { loft: F.loft, sid: F.sid, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt, tipW: res.tipW };
     col = new Float32Array(N * 3);
     roughA = new Float32Array(N);
     // Guard hairs are smoother than the underfur, so they catch a brighter, tighter highlight.
@@ -1319,6 +1319,11 @@ export function bake(masks, n, palette, mat, opt = {}) {
     for (let i = 0; i < N; i++) { lf[i * 4] = lf[i * 4 + 1] = lf[i * 4 + 2] = clamp01(fl[i]) * 255 + 0.5; lf[i * 4 + 3] = 255; }
     out.loft = lf;
     out.furLen = gr.loft;
+    // For the 3D preview: R the strand top, G a random number per strand, so painted density can
+    // thin the coat a strand at a time.
+    const fv = new Uint8ClampedArray(N * 4), sd = gr.fur.sid;
+    for (let i = 0; i < N; i++) { fv[i * 4] = lf[i * 4]; fv[i * 4 + 1] = clamp01(sd[i]) * 255 + 0.5; fv[i * 4 + 3] = 255; }
+    out.furView = fv;
     if (opt.full) {
       // Flow: the way the hair lies, R = x (right) and G = y (down the texture), 0.5 = none.
       const fw = new Uint8ClampedArray(N * 4);

@@ -100,7 +100,7 @@ const DEFAULTS = {
 const state = {
   catalog: [], review: {}, byId: new Map(), motifs: new Map(), filter: { q: "", kind: "cell" },
   mode: "color", repeat: 2, showSeams: false, activeLayer: 0, history: [], tile: null, rPage: 0,
-  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, brushEdit: false, selStroke: -1, brushHide: false, brushBusy: -1, presets: [], sheet: [],
+  zoneTab: "ink", presetSet: "all", viewer: null, sawMaterial: false, brush: false, brushSize: 0.04, brushSoft: 0.6, brushEdit: false, selStroke: -1, brushHide: false, brushBusy: -1, groom: null, groomLen: 0.5, groomDens: 0.35, presets: [], sheet: [],
   genSvg: new Map(), genDown: false, variations: null,
 };
 const glMode = () => state.mode === "lit" || state.mode === "3d";
@@ -356,6 +356,7 @@ function paintView() {
     const shape = rug ? "rug" : !state.shape || state.shape === "rug" ? "cloth" : state.shape;
     if (state.viewer.view.shape !== shape) state.viewer.setShape(shape);
     Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: rect && R.edge === "fringe" ? R.fringe ?? RUG_DEFAULTS.fringe : 0 });
+    applyGroom();
     state.viewer.render();
     drawBrush();
     return;
@@ -1666,6 +1667,20 @@ function renderBrush() {
   input.onchange = () => { state.brush = input.checked; if (state.brush && !brushView()) setMode("lit"); else paintView(); };
   t.append(el("label", { className: "check" }, input, " Paint direction (Lit or 3D view)"));
   host.append(t);
+  // What the brush paints: the way the fur lies, or (on the 3D model) how long and how thick it is.
+  const what = el("div", { className: "seg" });
+  for (const [k, label] of [[null, "Direction"], ["len", "Length"], ["dens", "Density"]]) {
+    const b = el("button", { className: state.groom === k ? "on" : "", textContent: label });
+    b.onclick = () => {
+      state.groom = k; state.brushEdit = false; state.selStroke = -1;
+      if (!state.brush) state.brush = true;
+      if (k && state.mode !== "3d") setMode("3d"); else if (!brushView()) setMode("lit");
+      renderBrush(); drawBrush();
+    };
+    what.append(b);
+  }
+  host.append(el("div", { className: "toggles" }, what));
+  if (state.groom) { renderGroom(host); return; }
   // Draw adds strokes; Edit picks one to reshape, move, reverse or delete.
   const strokes = project.material.strokes || [];
   if (state.selStroke >= strokes.length) state.selStroke = -1;
@@ -1708,6 +1723,69 @@ function renderBrush() {
   host.append(row);
 }
 
+// Length and Density: painted on the 3D model itself (each model has its own paint layout), so
+// paws, face and ears can differ from the body. They shape the 3D preview's fur.
+function renderGroom(host) {
+  const shape = state.viewer?.view.shape || "cloth", list = project.material.groom?.[shape] || [];
+  const len = state.groom === "len";
+  slider(host, len ? "Length" : "Density", len ? state.groomLen : state.groomDens, 0, len ? 2 : 1, 0.05,
+    (v) => { if (len) state.groomLen = v; else state.groomDens = v; }, (v) => (len ? v.toFixed(2) + "×" : Math.round(v * 100) + "%"));
+  slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
+  slider(host, "Fade", state.brushSoft, 0, 1, 0.05, (v) => { state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
+  const fur = project.material.ground?.type === "fur" || project.material.ground?.type === "shag";
+  host.append(el("p", { className: "hint", textContent: (fur ? "" : "Pick a fur or shag material to see this. ")
+    + (len
+      ? "Drag on the model to set how long the fur is there: below 1× shorter (paws, face, inner ears), above 1× longer. Alt-drag or right-drag turns the model."
+      : "Drag on the model to thin the fur there: 100% is the full coat, lower keeps fewer strands. Alt-drag or right-drag turns the model.")
+    + ` Painted on this model (${shape}) only; it shapes the 3D preview.` }));
+  const clear = el("button", { className: "ghost small", textContent: `Clear ${len ? "length" : "density"} on this model`, disabled: !list.some((g) => g.k === state.groom) });
+  clear.onclick = () => mutate(() => { project.material.groom[shape] = list.filter((g) => g.k !== state.groom); }, true);
+  host.append(el("div", { className: "btnrow" }, clear));
+}
+
+// The grooming paint layout for the current model: R = length / 2, G = density. Redrawn only when
+// the strokes or the model change.
+let groomCanvas = null, groomKey = "";
+function applyGroom() {
+  const v = state.viewer;
+  if (!v) return;
+  const shape = v.view.shape, list = project.material.groom?.[shape] || [];
+  const key = shape + JSON.stringify(list);
+  if (key === groomKey) return;
+  groomKey = key;
+  if (!list.length) { v.setGroom(null); return; }
+  const S = 512;
+  const mk = () => Object.assign(document.createElement("canvas"), { width: S, height: S });
+  groomCanvas = groomCanvas || { L: mk(), D: mk(), out: mk() };
+  const paint = (cv, k, base, enc) => {
+    const x = cv.getContext("2d", { willReadFrequently: true });
+    x.globalAlpha = 1; x.fillStyle = `rgb(${base},${base},${base})`; x.fillRect(0, 0, S, S);
+    x.lineCap = x.lineJoin = "round";
+    for (const g of list) {
+      if (g.k !== k) continue;
+      const c = Math.round(enc(g.v)), R = g.r * S, core = 1 - Math.max(0.05, Math.min(1, g.soft ?? 0.6));
+      x.beginPath();
+      for (let i = 0; i < g.p.length; i += 2) {
+        const px = g.p[i] * S, py = g.p[i + 1] * S;
+        // A jump (across a part's wrap-round) starts a new piece.
+        const jump = i && Math.hypot(g.p[i] - g.p[i - 2], g.p[i + 1] - g.p[i - 1]) > 0.12;
+        if (i && !jump) x.lineTo(px, py); else { x.moveTo(px, py); x.lineTo(px + 0.01, py); }
+      }
+      x.strokeStyle = `rgb(${c},${c},${c})`;
+      for (let q = 0; q < 8; q++) { x.globalAlpha = 0.3; x.lineWidth = 2 * R * (core + (1 - core) * (1 - q / 8)); x.stroke(); }
+    }
+    x.globalAlpha = 1;
+    return x.getImageData(0, 0, S, S).data;
+  };
+  const L = paint(groomCanvas.L, "len", 128, (val) => (val / 2) * 255), D = paint(groomCanvas.D, "dens", 255, (val) => val * 255);
+  const ox = groomCanvas.out.getContext("2d"), img = ox.createImageData(S, S);
+  for (let i = 0; i < S * S; i++) { img.data[i * 4] = L[i * 4]; img.data[i * 4 + 1] = D[i * 4]; img.data[i * 4 + 3] = 255; }
+  ox.putImageData(img, 0, 0);
+  let max = 1;
+  for (const g of list) if (g.k === "len") max = Math.max(max, g.v);
+  v.setGroom(groomCanvas.out, max);
+}
+
 function deleteSelStroke() {
   const strokes = project.material.strokes || [];
   if (!state.brushEdit || !strokes[state.selStroke]) return;
@@ -1745,7 +1823,7 @@ function drawBrush() {
     overCanvas = overCanvas || Object.assign(document.createElement("canvas"), { width: S, height: S });
     const x = overCanvas.getContext("2d");
     x.clearRect(0, 0, S, S);
-    paintStrokes(x, S, -1, 1);
+    if (!state.groom) paintStrokes(x, S, -1, 1);
     state.viewer.setOverlay(overCanvas);
     state.viewer.render();
     return;
@@ -1856,7 +1934,20 @@ function wireBrush() {
     return d;
   };
   const near = (st, u, v) => { let d = Infinity; for (let k = 0; k < st.p.length / 2; k++) d = Math.min(d, dist(st, k, u, v)); return d; };
+  let gcur = null;
   const down = (e, target) => {
+    if (state.groom && model()) {
+      const at = state.viewer.pick(e.clientX, e.clientY, true);
+      if (!at) return;
+      try { target.setPointerCapture(e.pointerId); } catch {}
+      pushHistory();
+      const shape = state.viewer.view.shape;
+      project.material.groom = project.material.groom || {};
+      gcur = { k: state.groom, v: state.groom === "len" ? state.groomLen : state.groomDens, r: state.brushSize, soft: state.brushSoft, p: at.map((q) => +q.toFixed(4)) };
+      project.material.groom[shape] = [...(project.material.groom[shape] || []), gcur];
+      applyGroom(); state.viewer.render();
+      return;
+    }
     const at = uv(e);
     if (!at) return;
     try { target.setPointerCapture(e.pointerId); } catch {}
@@ -1884,6 +1975,15 @@ function wireBrush() {
     state.brushBusy = project.material.strokes.length - 1;
   };
   const move = (e) => {
+    if (gcur) {
+      const at = state.viewer.pick(e.clientX, e.clientY, true);
+      if (!at) return;
+      const p = gcur.p;
+      if (Math.hypot(at[0] - p[p.length - 2], at[1] - p[p.length - 1]) < 0.004) return;
+      p.push(+at[0].toFixed(4), +at[1].toFixed(4));
+      applyGroom(); state.viewer.render();
+      return;
+    }
     if (drag) {
       const at = uv(e, drag.last);
       if (!at) return;
@@ -1911,6 +2011,7 @@ function wireBrush() {
     drawBrush();
   };
   const up = () => {
+    if (gcur) { gcur = null; persist(); renderBrush(); return; }
     if (drag) {
       const p = drag.st.p;
       for (let k = 0; k < p.length; k++) p[k] = +p[k].toFixed(4);
@@ -1934,7 +2035,7 @@ function wireBrush() {
   ov.onpointerup = ov.onpointercancel = up;
   // 3D: a plain left drag on the model paints; Alt-drag and right-drag still turn the model.
   glc.addEventListener("pointerdown", (e) => { if (state.brush && model() && e.button === 0 && !e.altKey) down(e, glc); });
-  glc.addEventListener("pointermove", (e) => { if (model() && (cur || drag)) move(e); });
+  glc.addEventListener("pointermove", (e) => { if (model() && (cur || drag || gcur)) move(e); });
   glc.addEventListener("pointerup", () => { if (model()) up(); });
   glc.addEventListener("pointercancel", () => { if (model()) up(); });
   // H shows or hides the curves while the brush is on.

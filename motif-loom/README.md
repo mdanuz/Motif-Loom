@@ -517,7 +517,9 @@ as shag yarn does; low values give fine pointed hairs). To comb by hand, open **
 direction** and paint in the Lit view or on the 3D model (in 3D a plain drag paints and Alt-drag or right-drag turns the model; strokes show green, with arrows the way you drew them; **Fade** sets how softly their pull falls off toward the brush edge; switch to **Edit** to click a stroke, drag its handles to bend it, drag the line to move it, change its Brush and Fade, reverse it or delete it; **Hide curves**, or H, hides the guides while you judge the fur, showing only the stroke you are drawing or editing): the fur lies the way you drag, so strokes make partings,
 swirls and coats that flow around a motif. **Matting**, under Wear, presses patches flat along one
 sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
-motif can be sheared shorter or left longer than the ground. A Printed zone on a fur ground dyes
+motif can be sheared shorter or left longer than the ground. On the 3D model the brush can also paint
+**Length** (below 1× shorter, as on paws, face and inner ears; up to 2× longer) and **Density** (fewer
+strands), each on that model only (every part of the Teddy keeps its own paint), shaping the 3D preview. A Printed zone on a fur ground dyes
 the hairs. The strands are the same at every map size, so a preview matches its export; a 4K fur
 bake takes about 8 to 12 s.
 

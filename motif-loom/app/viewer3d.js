@@ -4,15 +4,16 @@
 // what makes silk and metal thread read differently from paint.
 
 const VS = `
-attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV;
+attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV; attribute vec2 aG;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep; uniform vec2 uOff;
-uniform float uShell; uniform float uFurLen;
-varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
+uniform float uShell; uniform float uFurLen; uniform float uGMax;
+varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
 void main() {
-  // Fur shells: copies of the surface pushed out along the normal, one per strand height.
-  vec4 w = uModel * vec4(aP + aN * uShell * uFurLen, 1.0);
+  // Fur shells: copies of the surface pushed out along the normal, one per strand height. With
+  // length painted longer somewhere, the shells reach that far (uGMax times the coat).
+  vec4 w = uModel * vec4(aP + aN * uShell * uFurLen * uGMax, 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
-  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff;
+  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff; vG = aG;
   gl_Position = uProj * uView * w;
 }`;
 
@@ -22,24 +23,34 @@ uniform sampler2D tAlb; uniform sampler2D tNrm; uniform sampler2D tDir; uniform 
 uniform vec3 uL; uniform vec3 uCam; uniform float uOrtho; uniform float uExposure;
 uniform sampler2D tLoft; uniform float uShell; uniform float uFurLen;
 uniform sampler2D tOver; uniform float uOver;
-varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV;
+uniform sampler2D tGroom; uniform float uGroom; uniform float uGMax;
+varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
 const float PI = 3.14159265;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
-  vec4 base = texture2D(tAlb, vUV);
+  // Grooming painted on the model: R the length (0.5 = as made, up to twice), G the density
+  // (the share of strands kept). Short or thinned fur also blurs the strands drawn in the
+  // texture, so it reads as a low, velvety pile rather than the same strands cut off.
+  vec2 gr = uGroom > 0.5 ? texture2D(tGroom, vG).rg : vec2(0.5, 1.0);
+  float glen = gr.r * 2.0, gbias = clamp(max((1.0 - glen) * 2.0, (1.0 - gr.g) * 1.5), 0.0, 2.0);
+  vec4 base = texture2D(tAlb, vUV, gbias);
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
   // A shell keeps only the strands that reach its height, and fades them out near their tips,
   // so the coat ends softly instead of in a hard cut.
-  float furA = 1.0;
+  float furA = 1.0, sh = uShell;
   if (uShell > 0.0) {
-    float lf = texture2D(tLoft, vUV).r;
-    if (lf < uShell) discard;
-    furA = clamp((lf - uShell) * 9.0, 0.0, 1.0);
+    vec2 lo = texture2D(tLoft, vUV).rg;
+    float lf = lo.r, ht = uShell * uGMax;
+    if (lo.g > gr.g + 0.002) discard;
+    float top = lf * glen;
+    if (top < ht) discard;
+    furA = clamp((top - ht) * 9.0 / max(glen, 0.2), 0.0, 1.0);
+    sh = clamp(ht / max(glen, 1e-3), 0.0, 1.0);
   }
   vec3 alb = pow(base.rgb, vec3(2.2));
-  vec3 nt = texture2D(tNrm, vUV).xyz * 2.0 - 1.0;
+  vec3 nt = texture2D(tNrm, vUV, gbias).xyz * 2.0 - 1.0;
   vec4 dr = texture2D(tDir, vUV);
   vec3 orm = texture2D(tOrm, vUV).rgb;
   float ao = orm.r, rough = clamp(orm.g, 0.05, 1.0), metal = orm.b, sheen = dr.b;
@@ -101,10 +112,10 @@ void main() {
   if (uFurLen > 0.0) {
     // Fur shades itself: deep in the coat is darker than the tips. Lit from behind, light passes
     // through the outer hairs, so the coat glows at its edges.
-    col *= mix(0.55, 1.0, uShell);
+    col *= mix(0.55, 1.0, sh);
     float edge = pow(1.0 - max(dot(Ng, V), 0.0), 2.5);
     float back = 0.35 + 0.65 * max(dot(-L, V), 0.0);
-    col += alb * edge * back * uShell * 1.4 * uExposure;
+    col += alb * edge * back * sh * 1.4 * uExposure;
   }
   vec3 outc = pow(aces(col), vec3(1.0 / 2.2));
   // Direction strokes painted onto the model (the brush in the 3D view).
@@ -116,11 +127,12 @@ void main() {
 // v in 15 bits, alpha >= 128 marks a hit), so the direction brush can paint on the model.
 const FS_PICK = `
 precision highp float;
-uniform sampler2D tAlb;
-varying vec2 vUV;
+uniform sampler2D tAlb; uniform float uPickG;
+varying vec2 vUV; varying vec2 vG;
 void main() {
   if (texture2D(tAlb, vUV).a < 0.08) discard;
-  vec2 f = fract(vUV);
+  // The tile coordinate, or (for grooming) the place on the model's own paint layout.
+  vec2 f = uPickG > 0.5 ? clamp(vG, 0.0, 0.9999) : fract(vUV);
   float u = floor(f.x * 65535.0), v = floor(f.y * 32767.0);
   gl_FragColor = vec4(floor(u / 256.0) / 255.0, mod(u, 256.0) / 255.0, floor(v / 128.0) / 255.0, (128.0 + mod(v, 128.0)) / 255.0);
 }`;
@@ -341,12 +353,16 @@ function buildMesh(kind) {
   }
   const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
-  const P = [], Nn = [], Tn = [], Bn = [], UV = [], I = [];
+  const P = [], Nn = [], Tn = [], Bn = [], UV = [], G = [], I = [];
+  // Each part also gets a cell of its own on a paint layout (a grid, one cell per part), so
+  // grooming painted on one part never shows on another.
+  const cells = Math.ceil(Math.sqrt(parts.length)), pad = 0.02;
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const nrm = (a) => { const l = Math.hypot(...a); return l > 1e-12 ? a.map((x) => x / l) : null; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  for (const part of parts) {
+  parts.forEach((part, pi) => {
+    const gx = pi % cells, gy = Math.floor(pi / cells);
     const [nu, nv] = part.seg, f = part.f, uvf = part.uv, base = P.length / 3;
     // Closed shapes give a centre; each part's normals (and winding) then face away from it.
     let flip = false;
@@ -369,13 +385,14 @@ function buildMesh(kind) {
       let N = nrm(cross(pv, pu)) || nrm(part.c ? sub(p, part.c) : [0, 1, 0]) || [0, 1, 0];
       if (flip) N = N.map((x) => -x);
       P.push(...p); Tn.push(...(nrm(T) || [1, 0, 0])); Bn.push(...(nrm(B) || [0, 1, 0])); Nn.push(...N); UV.push(t0[0], t0[1]);
+      G.push((gx + pad + u * (1 - 2 * pad)) / cells, (gy + pad + v * (1 - 2 * pad)) / cells);
     }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
       const a = base + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
       if (flip) I.push(a, b, c, b, d, c); else I.push(a, c, b, b, c, d);
     }
-  }
-  return { P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1] };
+  });
+  return { G: new Float32Array(G), P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1] };
 }
 
 // ---- Matrices (column-major) -----------------------------------------------------
@@ -427,10 +444,10 @@ export function createViewer(canvas) {
   const U = (n) => gl.getUniformLocation(cur, n);
   gl.useProgram(pickProg); cur = pickProg; gl.uniform1i(U("tAlb"), 0);
   gl.useProgram(prog); cur = prog;
-  ["tAlb", "tNrm", "tDir", "tOrm", "tLoft", "tOver"].forEach((n, i) => gl.uniform1i(U(n), i));
+  ["tAlb", "tNrm", "tDir", "tOrm", "tLoft", "tOver", "tGroom"].forEach((n, i) => gl.uniform1i(U(n), i));
 
-  const textures = [0, 1, 2, 3, 4, 5].map(() => gl.createTexture());
-  let hasOver = false;
+  const textures = [0, 1, 2, 3, 4, 5, 6].map(() => gl.createTexture());
+  let hasOver = false, groomMax = 0;
   const meshes = {};
   const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
 
@@ -438,13 +455,13 @@ export function createViewer(canvas) {
     if (meshes[kind]) return meshes[kind];
     const m = buildMesh(kind);
     const buf = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
-    meshes[kind] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect };
+    meshes[kind] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect };
     return meshes[kind];
   }
 
   function setMaps(maps) {
     view.furLen = maps.loft ? maps.furLen || 0 : 0;
-    [maps.alb, maps.nrm, maps.dir, maps.orm, maps.loft || maps.orm].forEach((data, i) => {
+    [maps.alb, maps.nrm, maps.dir, maps.orm, maps.furView || maps.loft || maps.orm].forEach((data, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, textures[i]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, maps.n, maps.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer));
@@ -501,7 +518,7 @@ export function createViewer(canvas) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
     };
-    attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2);
+    attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2); attr("aG", m.G, 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
     return { m, flat, rep };
   }
@@ -524,10 +541,13 @@ export function createViewer(canvas) {
     // (the models are about 2.2 across).
     const fur = flat ? 0 : Math.min(0.14, (view.furLen || 0) * 2.2 / Math.max(0.25, rep * (m.aspect[0] + m.aspect[1]) / 2));
     gl.uniform1f(U("uFurLen"), fur);
+    const gm = groomMax && !flat && fur > 0 ? groomMax : 0;
+    gl.uniform1f(U("uGroom"), gm ? 1 : 0);
+    gl.uniform1f(U("uGMax"), gm ? Math.max(1, gm) : 1);
     gl.uniform1f(U("uShell"), 0);
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     if (fur > 0) {
-      const SHELLS = 16;
+      const SHELLS = Math.round(16 * (gm ? Math.max(1, gm) : 1));
       for (let k = 1; k <= SHELLS; k++) {
         gl.uniform1f(U("uShell"), k / SHELLS);
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
@@ -537,7 +557,7 @@ export function createViewer(canvas) {
 
   // The texture coordinate (0..1, one tile) under a client point, or null off the model.
   let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
-  function pick(clientX, clientY) {
+  function pick(clientX, clientY, layout = false) {
     if (!view.ready) return null;
     const r = canvas.getBoundingClientRect(), w = canvas.width, h = canvas.height;
     const x = Math.floor(((clientX - r.left) / r.width) * w), y = h - 1 - Math.floor(((clientY - r.top) / r.height) * h);
@@ -566,7 +586,8 @@ export function createViewer(canvas) {
     gl.disable(gl.BLEND);
     gl.useProgram(pickProg); cur = pickProg;
     const { m } = setup(w, h);
-    gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uFurLen"), 0);
+    gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uFurLen"), 0); gl.uniform1f(U("uGMax"), 1);
+    gl.uniform1f(U("uPickG"), layout ? 1 : 0);
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     const px = new Uint8Array(4);
     gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -574,6 +595,20 @@ export function createViewer(canvas) {
     gl.useProgram(prog); cur = prog;
     if (px[3] < 128) return null;
     return [(px[0] * 256 + px[1]) / 65535, (px[2] * 128 + (px[3] - 128)) / 32767];
+  }
+
+  // Grooming painted on the model's paint layout (R length, G density); max is the longest
+  // length painted (1 = as made). Null clears it.
+  function setGroom(src, max) {
+    groomMax = src ? max : 0;
+    if (!src) return;
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, textures[6]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   // The direction strokes drawn on one tile (a canvas), laid over the model; null removes them.
@@ -631,5 +666,5 @@ export function createViewer(canvas) {
     Object.assign(view, SHAPES[s].cam || DEFAULT_CAM);
   }
 
-  return { view, setMaps, render, setShape, pick, setOverlay, gl };
+  return { view, setMaps, render, setShape, pick, setOverlay, setGroom, gl };
 }
