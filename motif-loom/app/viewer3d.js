@@ -33,7 +33,9 @@ void main() {
   // texture, so it reads as a low, velvety pile rather than the same strands cut off.
   vec2 gr = uGroom > 0.5 ? texture2D(tGroom, vG).rg : vec2(0.5, 1.0);
   float glen = gr.r * 2.0, gbias = clamp(max((1.0 - glen) * 2.0, (1.0 - gr.g) * 1.5), 0.0, 2.0);
-  vec4 base = texture2D(tAlb, vUV, gbias);
+  // Fur reads a touch blurred: real hairs are finer than the texture's pixels.
+  float fb = uFurLen > 0.0 ? 0.6 : 0.0;
+  vec4 base = texture2D(tAlb, vUV, gbias + fb);
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
@@ -46,11 +48,11 @@ void main() {
     if (lo.g > gr.g + 0.002) discard;
     float top = lf * glen;
     if (top < ht) discard;
-    furA = clamp((top - ht) * 9.0 / max(glen, 0.2), 0.0, 1.0);
+    furA = clamp((top - ht) * 5.0 / max(glen, 0.2), 0.0, 1.0);
     sh = clamp(ht / max(glen, 1e-3), 0.0, 1.0);
   }
   vec3 alb = pow(base.rgb, vec3(2.2));
-  vec3 nt = texture2D(tNrm, vUV, gbias).xyz * 2.0 - 1.0;
+  vec3 nt = texture2D(tNrm, vUV, gbias + fb * 1.5).xyz * 2.0 - 1.0;
   vec4 dr = texture2D(tDir, vUV);
   vec3 orm = texture2D(tOrm, vUV).rgb;
   float ao = orm.r, rough = clamp(orm.g, 0.05, 1.0), metal = orm.b, sheen = dr.b;
@@ -86,6 +88,8 @@ void main() {
   // Silk and wool scatter light inside the fibre, so their band is broad, soft and takes the
   // thread colour; only metal thread gets the tight, bright glint.
   float expo = mix(mix(8.0, 40.0, 1.0 - rough), mix(30.0, 220.0, 1.0 - rough), metal);
+  // Fur: a broad, soft sheen across the coat, not a sharp glint on every hair.
+  if (uFurLen > 0.0) expo = min(expo, 14.0);
   float kk = pow(sinTH, expo) * (expo + 2.0) / (2.0 * PI) * mix(0.022, 0.05, metal);
   float kk2 = pow(sqrt(max(1.0 - pow(dot(Td, normalize(H + N * 0.25)), 2.0), 0.0)), expo * 0.4) * 0.05;
   vec3 tint = mix(vec3(1.0), alb / max(max(alb.r, alb.g), max(alb.b, 0.05)), 0.9 + 0.1 * metal);
@@ -112,7 +116,7 @@ void main() {
   if (uFurLen > 0.0) {
     // Fur shades itself: deep in the coat is darker than the tips. Lit from behind, light passes
     // through the outer hairs, so the coat glows at its edges.
-    col *= mix(0.55, 1.0, sh);
+    col *= mix(0.7, 1.0, sh);
     float edge = pow(1.0 - max(dot(Ng, V), 0.0), 2.5);
     float back = 0.35 + 0.65 * max(dot(-L, V), 0.0);
     col += alb * edge * back * sh * 1.4 * uExposure;
@@ -222,6 +226,12 @@ const SHAPES = {
       return P;
     })(),
   },
+  // A square cushion, front and back sewn together round the edge: full in the middle, sides
+  // drawn in a little, corners pointed, as a stuffed pillow is.
+  pillow: {
+    cam: { pitch: 0.18, dist: 4.4 },
+    parts: [pillowFace(1), pillowFace(-1)],
+  },
   // The same rug for a round-rug design: the whole texture once across the disc, centred
   // (offset by half a tile in the shader), so the rug's own edge and fringe show.
   rugDecal: {
@@ -245,6 +255,27 @@ function blob(c, [ra, rb, rc], ax) {
       return [0, 1, 2].map((q) => c[q] + X[q] * a + Y[q] * b + Z[q] * d);
     },
     uv: (u, v) => [(u * round) / TILE, (v * along) / TILE],
+  };
+}
+
+// One face of the pillow (sg 1 front, -1 back). Grid points crowd toward the seam, where the face
+// turns sharply. Texture coordinates are roughly lengths across the face, over TILE.
+function pillowFace(sg) {
+  const W = 0.9, H = 0.36, k = 0.12;
+  const ease = (u) => { const w = 2 * u - 1; return Math.sign(w) * (1 - (1 - Math.abs(w)) ** 1.7); };
+  const at = (u, v) => {
+    const s = ease(u), t = ease(v);
+    const x = W * s * (1 - k * (1 - t * t)), y = W * t * (1 - k * (1 - s * s));
+    const bulge = Math.pow(Math.max(0, 1 - s * s), 0.5) * Math.pow(Math.max(0, 1 - t * t), 0.5);
+    // A little sag and a soft dimple, so it is not a perfect solid.
+    const z = sg * H * bulge * (1 + 0.04 * Math.sin(3.1 * s + 1.3) * Math.cos(2.7 * t));
+    return [sg * x, y - 0.03 * bulge, z];
+  };
+  // Lengths across the face grow where it bulges: the distance over the dome, about pi/2 of a
+  // flat span at the centre line.
+  return {
+    seg: [150, 150], c: [0, 0, 0], f: at,
+    uv: (u, v) => { const p = at(u, v), s = ease(u), t = ease(v); return [(sg * p[0] * (1 + 0.28 * (1 - t * t))) / TILE, (-p[1] * (1 + 0.28 * (1 - s * s))) / TILE]; },
   };
 }
 
@@ -501,6 +532,7 @@ export function createViewer(canvas) {
     cpuMaps = maps.furView ? { n: maps.n, alb: maps.alb, fv: maps.furView } : null;
     hairKey = "";
     view.furLen = maps.loft ? maps.furLen || 0 : 0;
+    view.furCrimp = maps.loft ? maps.furCrimp || 0 : 0;
     [maps.alb, maps.nrm, maps.dir, maps.orm, maps.furView || maps.loft || maps.orm].forEach((data, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, textures[i]);
@@ -577,7 +609,7 @@ export function createViewer(canvas) {
       total += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
       cum[t] = total;
     }
-    const COUNT = Math.min(70000, Math.round(total * 9000)), SEG = 4;
+    const crimp = view.furCrimp || 0, SEG = crimp ? 28 : 4, COUNT = Math.min(crimp ? 30000 : 70000, Math.round(total * (crimp ? 4000 : 9000)));
     const out = new Float32Array(COUNT * SEG * 2 * 10);
     let seed = 12345;
     const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -610,14 +642,18 @@ export function createViewer(canvas) {
       lx -= dn * nx; ly -= dn * ny; lz -= dn * nz;
       const ll = Math.hypot(lx, ly, lz) || 1;
       lx /= ll; ly /= ll; lz /= ll;
-      // A little past the shells, so the tips stand clear of the outline; each strand a bit
-      // different in length, lift and lean.
-      const h = fur * glen * (0.7 + 0.6 * loft) * (0.8 + 0.5 * rnd()), up = 0.85 + 0.35 * rnd(), lean = 0.5 + 0.5 * rnd();
-      const wob = (rnd() - 0.5) * 0.6, sx = ny * lz - nz * ly, sy = nz * lx - nx * lz, sz = nx * ly - ny * lx;
+      // Lying the way the coat on the body lies: each strand lifts off its root to about the shells'
+      // height, then arcs over along the lie, as long as the strands drawn in the texture (a few
+      // times the pile height), so the outline continues the body's coat. Each a bit different.
+      const h = fur * glen * (0.7 + 0.6 * loft) * (0.8 + 0.5 * rnd()), up = 0.9 + 0.5 * rnd(), lean = 1.8 + 1.4 * rnd();
+      const wob = (rnd() - 0.5) * 0.5, sx = ny * lz - nz * ly, sy = nz * lx - nx * lz, sz = nx * ly - ny * lx;
       const ci = px * 4, cr = M.alb[ci] / 255, cg = M.alb[ci + 1] / 255, cb = M.alb[ci + 2] / 255;
       const rx = at(P, 0, 3), ry = at(P, 1, 3), rz = at(P, 2, 3);
+      // Curly locks: the same crimp as in the texture, as a loose helix round the strand's path.
+      const cw = Math.min(3.5, crimp * 0.6) * (0.7 + 0.6 * rnd()), cph = rnd() * 6.283, ca2 = crimp ? (h * lean * 0.12) / Math.max(1, cw) : 0;
       const pt = (t) => {
-        const a = h * up * t, l = h * lean * t * t, w = h * wob * t * t;
+        let a = h * up * t * (1.6 - 0.8 * t), l = h * lean * Math.pow(t, 1.3), w = h * wob * t * t;
+        if (crimp) { const p = 6.283 * cw * t + cph, e = Math.min(1, t * 4); w += ca2 * Math.sin(p) * e; a += ca2 * Math.cos(p) * e; }
         return [rx + nx * a + lx * l + sx * w, ry + ny * a + ly * l + sy * w, rz + nz * a + lz * l + sz * w];
       };
       for (let q = 0; q < SEG; q++) {

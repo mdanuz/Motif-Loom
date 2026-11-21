@@ -376,3 +376,37 @@ button.primary { display: inline-flex; align-items: center; gap: 6px; border-rad
 /* A quiet name in front of a button group: what the choice is about. */
 .seglabel { align-self: center; font-size: 11px; color: var(--muted); padding: 0 6px 0 4px; white-space: nowrap; }
 .seg > .seglabel { padding: 0 6px; }
+
+/* Shape Lab: one pattern, large, with its own controls */
+.lab { flex: 1; min-height: 0; display: grid; grid-template-columns: 268px minmax(0, 1fr) 318px; }
+.lab[hidden] { display: none; }
+.lableft { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.lableft .row .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.lableft input, .lableft select { width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; color: inherit; }
+.labgrid { overflow-y: auto; min-height: 0; flex: 1; align-content: start; }
+.labcentre { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 18px; gap: 12px; }
+.labhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.labhead h1 { font-size: 22px; font-weight: 650; margin: 0 0 2px; letter-spacing: -.01em; }
+.labhead .hint { margin: 0; }
+.labnav { display: flex; align-items: center; gap: 6px; }
+.labstage { position: relative; flex: 1; min-height: 240px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); cursor: grab; touch-action: none; }
+.labstage.drag { cursor: grabbing; }
+.labart { position: absolute; inset: 0; }
+.labink { position: absolute; inset: 0; }
+.labhud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 5px 12px; border-radius: 99px; background: var(--float); color: var(--text); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: pre; }
+.labstage.drag .labhud { opacity: 1; }
+.labvars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.labvars:empty { display: none; }
+.labvars .var { aspect-ratio: 1; background: var(--paper); border: 2px solid transparent; border-radius: 8px; padding: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.labvars .var:hover { border-color: var(--accent); }
+.labvars .var img { max-width: 100%; max-height: 100%; }
+.labright .shape { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.labright .primary { margin-bottom: 12px; }
+.labright kbd { font-size: 11px; }
+.labvars .labthumb { width: 100%; height: 100%; }
+.lableft .seg { display: flex; }
+.lableft .seg button { flex: 1; }
+.labgrid .card.live { padding: 0; overflow: hidden; }
+.labgrid .card.live img { width: 100%; height: 100%; object-fit: cover; }
+.labhead .hint { max-width: 70ch; }
+.presets .grouphead { grid-column: 1 / -1; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 2px; }

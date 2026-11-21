@@ -1,6 +1,7 @@
 import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
 import { createViewer } from "./viewer3d.js";
+import { SHAPES, shapeSVG } from "./shapes.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1106,7 +1107,7 @@ function commands() {
     add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
   for (const [m, t, i] of [["color", "Flat view", "flat"], ["lit", "Lit view", "lit"], ["3d", "3D view", "cube"], ["mask", "ID mask map"], ["height", "Height map"], ["normal", "Normal map"]])
     add(t, "View", () => setMode(m), { icon: i });
-  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["teddy", "Teddy bear"]])
+  for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["teddy", "Teddy bear"], ["pillow", "Pillow"]])
     add(`3D model: ${t}`, "View", () => { setMode("3d"); setShape(k); }, { icon: "cube" });
   for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.label}`, "Layout", () => setLayout(k));
   for (const [n, ...cols] of PALETTES) add(`Palette: ${n}`, "Colour", () => usePalette(n, cols), { swatch: cols });
@@ -1358,6 +1359,7 @@ function shapeControls(host, l) {
   btn("Surprise", "Every shape setting at random", () => { pushHistory(); apply(randomParams(c, vals, 1), true); });
   btn("Variations", "Six takes on this pattern to pick from", () => showVariations(l, c, vals, grid));
   if (l.id.includes("~")) btn("Reset", "Back to the library version", () => { pushHistory(); apply({}, true); });
+  btn("Shape Lab", "Play with this pattern large, in its own view", () => openLab(l.id));
   box.append(btns);
   const grid = el("div", { className: "variations" });
   box.append(grid);
@@ -1524,6 +1526,13 @@ function markPresets() {
   $("presets").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.key === cur.preset));
   $("presetHint").textContent = MATERIAL_PRESETS[cur.preset]?.hint
     ?? (cur.preset?.startsWith("saved:") ? `Team preset "${cur.preset.slice(6)}", stored in data/presets.json.` : "Custom material. Pick a preset to start again.");
+  // Fur takes the pattern's colours hair by hair, which on a busy pattern streaks the coat.
+  // Solid coat makes every zone the ground colour, so the fur is one even colour.
+  const coat = $("coatRow");
+  if (coat) {
+    coat.hidden = !["fur", "shag", "curly"].includes(cur.ground?.type);
+    $("solidCoat").onclick = () => mutate(() => { for (let q = 1; q < project.palette.length; q++) project.palette[q] = project.palette[0]; }, true);
+  }
   const c = counts(cur), cm = cur.tileCm ?? 30, zones = Array.from({ length: 3 * setsUsed() }, (_, k) => zoneOf(cur, k));
   const usesCross = cur.ground.type === "aida" || zones.some((z) => z.type === "cross");
   const usesKnit = cur.ground.type === "knit" || zones.some((z) => z.type === "knit");
@@ -1563,8 +1572,8 @@ function foldBox(id, title, note = "") {
 
 function renderMaterial() {
   project.material ??= presetMaterial("flat");
-  $("presets").replaceChildren(...Object.entries(MATERIAL_PRESETS).map(([k, p]) => {
-    const b = el("button", { className: "tile", title: `${p.label}: ${p.hint}` },
+  const tiles = Object.entries(MATERIAL_PRESETS).map(([k, p]) => {
+    const b = el("button", { className: "tile", title: `${p.label}: ${p.hint}${p.palette ? " Sets its natural colours too." : ""}` },
       el("img", { src: `icons/${k}.png`, alt: "" }), el("span", { textContent: p.label }));
     b.dataset.key = k;
     b.onclick = () => {
@@ -1575,11 +1584,21 @@ function renderMaterial() {
         // Lace is usually a border, so the first lace preset switches the trim edge on.
         if (["netlace", "guipure", "crochet"].includes(k) && project.trim === undefined && (target === "all" || target === "0"))
           project.trim = { ...TRIM_DEFAULTS, on: true };
+        // An animal fur brings its natural colours, for the set it is applied to.
+        if (p.palette) {
+          const at = target === "all" ? 0 : 3 * +target;
+          if (at === 0) project.palette[0] = p.palette[0];
+          for (let q = 1; q < 4; q++) project.palette[at + q] = p.palette[q];
+        }
       }, true);
       if (k !== "flat" && !glMode() && !state.sawMaterial) { state.sawMaterial = true; setMode("3d"); }
     };
     return b;
-  }));
+  });
+  // Animal furs sit in their own group after the materials.
+  const firstAnimal = Object.values(MATERIAL_PRESETS).findIndex((p) => p.group === "animal");
+  if (firstAnimal >= 0) tiles.splice(firstAnimal, 0, el("div", { className: "grouphead", textContent: "Animal furs" }));
+  $("presets").replaceChildren(...tiles);
   for (const sp of state.presets) {
     const b = el("button", { className: "tile mine", title: "Team preset" + (sp.palette ? " (with colours)" : "") },
       el("img", { src: paletteIcon(sp.palette || project.palette), alt: "" }), el("span", { textContent: sp.name }));
@@ -1732,7 +1751,7 @@ function renderGroom(host) {
     (v) => { if (len) state.groomLen = v; else state.groomDens = v; }, (v) => (len ? v.toFixed(2) + "×" : Math.round(v * 100) + "%"));
   slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
   slider(host, "Fade", state.brushSoft, 0, 1, 0.05, (v) => { state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
-  const fur = project.material.ground?.type === "fur" || project.material.ground?.type === "shag";
+  const fur = ["fur", "shag", "curly"].includes(project.material.ground?.type);
   host.append(el("p", { className: "hint", textContent: (fur ? "" : "Pick a fur or shag material to see this. ")
     + (len
       ? "Drag on the model to set how long the fur is there: below 1× shorter (paws, face, inner ears), above 1× longer. Alt-drag or right-drag turns the model."
@@ -2069,7 +2088,7 @@ function renderWear() {
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
     // Matting presses fur flat in patches and clumps it, as where it has been sat on or slept on.
-    if (key === "matted" && !["fur", "shag"].includes(project.material.ground.type)) continue;
+    if (key === "matted" && !["fur", "shag", "curly"].includes(project.material.ground.type)) continue;
     slider(host, label, key === "fuzz" ? fuzzOf(project.material) : w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
       (v) => Math.round(v * 100) + "%");
   }
@@ -2087,16 +2106,19 @@ function renderZoneControls() {
     pickList(host, "Cloth", GROUND_TYPES, z.type, (v) => restructure((m) => { m.ground.type = v; }));
     if (z.type === "glaze")
       slider(host, "Tiles", z.tiles ?? 2, 1, 6, 1, (v) => editMaterial((m) => { m.ground.tiles = v; }), (v) => `${v} × ${v}`);
-    const hairy = z.type === "fur" || z.type === "shag";
+    const hairy = ["fur", "shag", "curly"].includes(z.type);
     if (hairy) {
       // Comb: the way the strands lie, as an angle on the tile (90° is straight down).
       slider(host, "Comb", z.angle ?? 90, -180, 180, 5, (v) => editMaterial((m) => { m.ground.angle = v; }), (v) => v + "°");
-      slider(host, "Curl", z.curl ?? (z.type === "shag" ? 0.75 : 0.3), 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
+      slider(host, z.type === "curly" ? "Crimp" : "Curl", z.curl ?? (z.type === "shag" ? 0.75 : z.type === "curly" ? 0.8 : 0.3), 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
       if (z.type === "fur")
         slider(host, "Guard hairs", z.guard ?? 0.4, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.guard = v; }), (v) => Math.round(v * 100) + "%");
       // Thickness at the root, and how far each strand narrows toward its tip.
-      slider(host, "Root thickness", z.thick ?? 1, 0.3, 3, 0.05, (v) => editMaterial((m) => { m.ground.thick = v; }), (v) => v.toFixed(2) + "×");
-      slider(host, "Tip thickness", z.tipWidth ?? (z.type === "shag" ? 1 : 0.4), 0.05, 1, 0.01, (v) => editMaterial((m) => { m.ground.tipWidth = v; }), (v) => Math.round(v * 100) + "% of root");
+      slider(host, z.type === "curly" ? "Fibre thickness" : "Root thickness", z.thick ?? 1, 0.3, 3, 0.05, (v) => editMaterial((m) => { m.ground.thick = v; }), (v) => v.toFixed(2) + "×");
+      if (z.type === "curly")
+        slider(host, "Wispy ends", 1 - (z.tipWidth ?? 0.3), 0, 0.95, 0.01, (v) => editMaterial((m) => { m.ground.tipWidth = 1 - v; }), (v) => Math.round(v * 100) + "%");
+      else
+        slider(host, "Tip thickness", z.tipWidth ?? (z.type === "shag" ? 1 : 0.4), 0.05, 1, 0.01, (v) => editMaterial((m) => { m.ground.tipWidth = v; }), (v) => Math.round(v * 100) + "% of root");
       // Tips: the ends of the strands frost toward one colour, as in silver fox or tipped plush.
       slider(host, "Tips", z.tip ?? 0, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.tip = v; }), (v) => Math.round(v * 100) + "%");
       const tid = "tc" + Math.random().toString(36).slice(2, 7);
@@ -2106,31 +2128,31 @@ function renderZoneControls() {
     }
     if (z.type === "velvet")
       slider(host, "Crush", z.curl ?? 0.3, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.curl = v; }), (v) => Math.round(v * 100) + "%");
-    const densityLabel = { pile: "Tufts", mosaic: "Tesserae", leather: "Grain", wood: "Rings", tulle: "Mesh", bars: "Mesh", fur: "Hairs", shag: "Strands", velvet: "Swirls" }[z.type];
+    const densityLabel = { pile: "Tufts", mosaic: "Tesserae", leather: "Grain", wood: "Rings", tulle: "Mesh", bars: "Mesh", fur: "Hairs", shag: "Strands", curly: "Locks", velvet: "Swirls" }[z.type];
     if (densityLabel)
       slider(host, densityLabel, z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
     if (["linen", "twill", "tweed"].includes(z.type))
       slider(host, "Threads", z.density ?? 1, 0.5, 1.8, 0.05, (v) => editMaterial((m) => { m.ground.density = v; }), (v) => v.toFixed(2) + "×");
     if (!["smooth", "enamel", "glaze", "metal"].includes(z.type))
       slider(host, z.type === "mosaic" ? "Grout" : hairy ? "Length" : "Depth", z.puff ?? 0.5, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.puff = v; }), (v) => Math.round(v * 100) + "%");
-    if (["linen", "twill", "aida", "wood", "metal", "tulle", "bars", "fur", "shag", "velvet"].includes(z.type))
+    if (["linen", "twill", "aida", "wood", "metal", "tulle", "bars", "fur", "shag", "curly", "velvet"].includes(z.type))
       slider(host, z.type === "wood" ? "Varnish" : z.type === "metal" ? "Polish" : "Sheen", z.sheen ?? 0.1, 0, 1, 0.01, (v) => editMaterial((m) => { m.ground.sheen = v; }), (v) => Math.round(v * 100) + "%");
     return;
   }
   pickList(host, "Stitch", ZONE_TYPES, z.type, (v) => restructure((m) => { m[key].type = v; }));
   const pct = (v) => Math.round(v * 100) + "%";
   const puffLabel = z.type === "raised" ? "Depth" : z.type === "felt" ? "Thickness" : z.type === "pile" ? "Pile height"
-    : z.type === "fur" || z.type === "shag" ? "Length" : "Padding";
+    : ["fur", "shag", "curly"].includes(z.type) ? "Length" : "Padding";
   for (const c of ZONE_CONTROLS[z.type] || []) {
     if (c === "angle") slider(host, "Angle", z.angle ?? 45, -90, 90, 5, (v) => editMaterial((m) => { m[key].angle = v; }), (v) => v + "°");
     if (c === "density") slider(host, "Density", z.density ?? 1, 0.6, 1.6, 0.05, (v) => editMaterial((m) => { m[key].density = v; }), (v) => v.toFixed(2) + "×");
     if (c === "puff") slider(host, puffLabel, z.puff ?? 0.6, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].puff = v; }), pct);
     if (c === "sheen") slider(host, "Sheen", z.sheen ?? 0.7, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].sheen = v; }), pct);
   }
-  if (["pile", "fur", "shag"].includes(z.type))
+  if (["pile", "fur", "shag", "curly"].includes(z.type))
     host.append(el("p", { className: "hint", textContent: z.type === "pile"
       ? "Tufts here take this zone's colour. Lower the pile height to carve it in, raise it to stand it up."
-      : "Strands rooted here take this zone's colour, and grow longer or shorter by Length. Needs a Faux fur or Shag ground." }));
+      : "Strands rooted here take this zone's colour, and grow longer or shorter by Length. Needs a Faux fur, Shag or Curly locks ground." }));
   if (z.type === "print" || z.type === "none")
     host.append(el("p", { className: "hint", textContent: z.type === "print" ? "Dyed into the ground cloth, so it takes the ground's weave." : "This zone shows the ground cloth instead." }));
 }
@@ -2940,6 +2962,326 @@ function wireKeys() {
   });
 }
 
+// ---- Shape Lab ----------------------------------------------------------------------
+// One generated pattern at a time, large, with its own controls: drag the sliders or drag on
+// the pattern itself, flip through with the arrow keys, shuffle with Space, then use it.
+
+const lab = { id: "", src: "new", family: "", q: "", zoom: 3, ink: false, busy: false, want: "", vars: [] };
+// The live designs (shapes.js) drawn right here in the browser, beside the library's patterns
+// that the server rebuilds.
+const LIVE = SHAPES.map((s) => ({ id: "live_" + s.id, name: s.name, family: s.cat, kind: s.kind, w: 1000, h: 1000, params: s.params, live: s.id, about: s.about }));
+const labPool = () => (lab.src === "new" ? LIVE : approved().filter((c) => c.params?.length));
+function labList() {
+  const needle = lab.q.trim().toLowerCase();
+  return labPool().filter((c) => (!lab.family || c.family === lab.family)
+    && (!needle || (c.name || name(c)).toLowerCase().includes(needle) || c.family.toLowerCase().includes(needle)));
+}
+// A live design as an image in the lab's colours. Kept for a while, so flipping back is instant.
+const liveCache = new Map();
+function labColours() {
+  const g = project.palette[0] || "#efe6d6", k = project.palette[1] || "#2b2b2b";
+  return lab.ink ? { ink: g, paper: k } : { ink: k, paper: g };
+}
+function liveUrl(id) {
+  const c = genOf(id), C = labColours(), key = id + "|" + C.ink + C.paper;
+  let u = liveCache.get(key);
+  if (u) { liveCache.delete(key); liveCache.set(key, u); return u; }
+  u = URL.createObjectURL(new Blob([shapeSVG(c.live, paramsOf(id), C)], { type: "image/svg+xml" }));
+  liveCache.set(key, u);
+  if (liveCache.size > 240) { const [k0, u0] = liveCache.entries().next().value; liveCache.delete(k0); URL.revokeObjectURL(u0); }
+  return u;
+}
+const labName = (c) => c.name || name(c);
+
+function openLab(id) {
+  if (id && genOf(id)) { lab.id = id; lab.src = genOf(id).live ? "new" : "library"; lab.family = ""; }
+  if (lab.id && !!genOf(lab.id)?.live !== (lab.src === "new")) lab.id = "";
+  if (!lab.id || !genOf(lab.id)) {
+    const cur = project.layers[state.activeLayer]?.id;
+    lab.id = lab.src === "library" && cur && genOf(cur) ? cur : (labList()[0]?.id || labPool()[0]?.id || "");
+  }
+  setView("lab");
+}
+
+function renderLab() {
+  const host = $("lab");
+  if (!lab.id) { host.replaceChildren(el("p", { className: "hint", textContent: "No generated patterns are approved yet." })); return; }
+  const c = genOf(lab.id);
+  // Left: every pattern with its own controls.
+  const fams = [...new Set(labPool().map((x) => x.family))].sort();
+  const famSel = el("select", { ariaLabel: "Family" }, el("option", { value: "", textContent: "All families" }),
+    ...fams.map((f) => el("option", { value: f, textContent: f, selected: f === lab.family })));
+  famSel.onchange = () => { lab.family = famSel.value; fillList(); };
+  const search = el("input", { type: "search", placeholder: "Find a shape", value: lab.q, ariaLabel: "Find a shape" });
+  search.oninput = () => { lab.q = search.value; fillList(); };
+  const grid = el("div", { className: "libgrid labgrid" });
+  const src = el("div", { className: "seg wide" });
+  for (const [k, label, tip] of [["new", "Designs", "Live generative designs, drawn as you drag"], ["library", "Library", "The library's generated patterns, rebuilt by the server"]]) {
+    const b = el("button", { className: lab.src === k ? "on" : "", textContent: label, title: tip, type: "button" });
+    b.onclick = () => { if (lab.src === k) return; lab.src = k; lab.family = ""; lab.q = ""; lab.id = labPool()[0]?.id || ""; lab.vars = []; renderLab(); };
+    src.append(b);
+  }
+  const count = el("span", { className: "n" });
+  const fillList = () => {
+    const list = labList();
+    count.textContent = list.length;
+    grid.replaceChildren(...list.map((x) => {
+      const b = el("button", { className: "card" + (x.id === baseId(lab.id) ? " on" : ""), type: "button", title: `${labName(x)} · ${x.family}` },
+        el("img", { src: x.live ? liveUrl(x.id) : `/data/svg/${x.id}.svg`, alt: labName(x), loading: "lazy" }));
+      if (x.live) b.classList.add("live");
+      b.onclick = () => labGo(x.id);
+      return b;
+    }));
+  };
+  const left = el("aside", { className: "panel left lableft" },
+    el("div", { className: "row" }, el("h2", { textContent: "Shapes" }), count), src, search, famSel, grid);
+  fillList();
+
+  // Centre: the pattern, large and repeating, in the design's own colours.
+  const art = el("div", { className: "labart", id: "labArt" }, el("div", { className: "labink", id: "labInk" }));
+  const hud = el("div", { className: "labhud", id: "labHud" });
+  const stage = el("div", { className: "labstage", id: "labStage", tabIndex: 0, title: "Drag to change the shape · scroll to zoom" }, art, hud);
+  const list = labList(), at = list.findIndex((x) => x.id === c.id);
+  const nav = (d) => { if (list.length) labGo(list[(at + d + list.length) % list.length].id); };
+  const prev = el("button", { className: "ghost small", textContent: "←", title: "Previous shape (←)", ariaLabel: "Previous shape" });
+  const next = el("button", { className: "ghost small", textContent: "→", title: "Next shape (→)", ariaLabel: "Next shape" });
+  prev.onclick = () => nav(-1); next.onclick = () => nav(1);
+  const head = el("div", { className: "labhead" },
+    el("div", {}, el("h1", { textContent: labName(c) }),
+      el("p", { className: "hint", textContent: `${c.about ? c.about + " " : ""}${c.family} · ${{ cell: "seamless tile", stamp: "motif", band: "border" }[c.kind] || c.kind} · ${c.params.length} control${c.params.length > 1 ? "s" : ""}` })),
+    el("div", { className: "labnav" }, prev, el("span", { className: "pill", textContent: `${at + 1} / ${list.length}` }), next));
+  const strip = el("div", { className: "labvars", id: "labVars" });
+  const centre = el("section", { className: "labcentre" }, head, stage, strip);
+
+  // Right: this pattern's own controls.
+  const right = el("aside", { className: "panel right labright" });
+  const vals = paramsOf(lab.id);
+  const ctl = el("div", { className: "shape" });
+  const status = el("span", { className: "hint inline", role: "status", id: "labStatus" });
+  ctl.append(el("div", { className: "row" }, el("h3", { textContent: "Controls" }), status));
+  const outs = {};
+  for (const [k, label, lo, hi, step] of c.params) {
+    if (k === "seed") continue;
+    const dp = String(step).split(".")[1]?.length || 0;
+    const out = el("output", { textContent: (+vals[k]).toFixed(dp) });
+    const input = el("input", { type: "range", min: lo, max: hi, step, value: vals[k], ariaLabel: label });
+    input.oninput = () => { vals[k] = +input.value; out.textContent = (+input.value).toFixed(dp); labBuild(vals); };
+    outs[k] = { input, out, dp };
+    ctl.append(el("div", { className: "slider" }, el("label", { textContent: label }), input, out));
+  }
+  const btns = el("div", { className: "btnrow" });
+  const btn = (text, title, fn, cls = "ghost small") => { const b = el("button", { className: cls, textContent: text, title, type: "button" }); b.onclick = fn; btns.append(b); return b; };
+  if (c.params.some(([k]) => k === "seed")) btn("New layout", "Deal a new random layout (S)", () => labSeed());
+  btn("Shuffle", "Every control at random (Space)", () => labShuffle(1));
+  btn("Nudge", "Small changes round these settings (N)", () => labShuffle(0.3));
+  btn("Reset", "Back to how the pattern comes (0)", () => labSet({}));
+  ctl.append(btns);
+  const swap = el("button", { className: "ghost small", textContent: "Swap colours", type: "button", title: "Ink on ground, or ground on ink (C)" });
+  swap.onclick = () => { lab.ink = !lab.ink; labPaint(); };
+  const zoomOut = el("output", { textContent: `${lab.zoom}×` });
+  const zoom = el("input", { type: "range", min: 1, max: 8, step: 1, value: lab.zoom, ariaLabel: "Repeats" });
+  zoom.oninput = () => { lab.zoom = +zoom.value; zoomOut.textContent = `${lab.zoom}×`; labPaint(); };
+  const view = el("div", { className: "shape" }, el("h3", { textContent: "View" }),
+    el("div", { className: "slider" }, el("label", { textContent: "Repeats" }), zoom, zoomOut), el("div", { className: "btnrow" }, swap));
+  const use = el("button", { className: "primary wide", textContent: "Use in my design", type: "button", title: "Put this pattern, as set here, on the current layer (Enter)" });
+  use.onclick = () => labUse();
+  const more = el("button", { className: "ghost small wide", textContent: "Six more like this", type: "button", title: "Variations round these settings (V)" });
+  more.onclick = () => labVariations();
+  const keys = el("p", { className: "hint", innerHTML: "Drag on the pattern: across changes <b>" + (c.params.filter(([k]) => k !== "seed")[0]?.[1] || "—")
+    + "</b>, up and down <b>" + (c.params.filter(([k]) => k !== "seed")[1]?.[1] || "—") + "</b>. Scroll to zoom.<br><kbd>←</kbd> <kbd>→</kbd> shapes · <kbd>Space</kbd> shuffle · <kbd>S</kbd> new layout · <kbd>V</kbd> variations · <kbd>Enter</kbd> use" });
+  right.append(ctl, el("div", { className: "shape" }, more), view, use, keys);
+  lab.outs = outs;
+  host.replaceChildren(left, centre, right);
+  wireLabStage(stage, c);
+  labPaint();
+  labFillVars();
+  grid.querySelector(".card.on")?.scrollIntoView({ block: "nearest" });
+}
+
+// Move to another pattern, at its library settings.
+function labGo(id) { lab.id = id; lab.vars = []; renderLab(); }
+
+// Ask for a rebuild. One build at a time; while one runs, only the latest wish is kept, so
+// dragging stays live instead of queueing up.
+function labBuild(values) {
+  lab.want = variantId(lab.id, values);
+  if (genOf(lab.id)?.live) {
+    // Drawn here in a few milliseconds: show it on the next frame.
+    if (lab.frame) return;
+    lab.frame = requestAnimationFrame(() => { lab.frame = 0; lab.id = lab.want; labPaint(); });
+    return;
+  }
+  if (lab.busy) return;
+  const step = async () => {
+    const id = lab.want;
+    lab.busy = true;
+    const st = $("labStatus");
+    const slow = setTimeout(() => { if (st) st.textContent = "Building…"; }, 250);
+    try { await loadMotif(id); } finally { clearTimeout(slow); lab.busy = false; }
+    if (!genOf(id) || baseId(id) !== baseId(lab.id)) return;
+    lab.id = id;
+    if ($("labStatus")) $("labStatus").textContent = "";
+    labPaint();
+    if (lab.want !== id) step();
+  };
+  step();
+}
+
+// Set several controls at once (shuffle, reset), moving the sliders with them.
+function labSet(values) {
+  const c = genOf(lab.id), vals = {};
+  for (const [k, , , , , d] of c.params) vals[k] = values[k] ?? d;
+  for (const [k, o] of Object.entries(lab.outs || {})) { o.input.value = vals[k]; o.out.textContent = (+vals[k]).toFixed(o.dp); }
+  labBuild(vals);
+}
+const labShuffle = (amt) => { const c = genOf(lab.id); labSet(randomParams(c, paramsOf(lab.want || lab.id), amt)); };
+const labSeed = () => { const c = genOf(lab.id); if (c.params.some(([k]) => k === "seed")) labSet({ ...paramsOf(lab.want || lab.id), seed: 1 + Math.floor(Math.random() * 999) }); };
+
+function labPaint() {
+  const art = $("labArt"), c = genOf(lab.id);
+  if (!art || !c) return;
+  const ground = project.palette[0] || "#efe6d6", ink = project.palette[1] || "#2b2b2b";
+  const url = `url("${thumbOf(lab.id)}")`, ar = c.h / c.w;
+  const inkEl = $("labInk");
+  if (c.live) {
+    // A live design comes already in colour: paper and ink are drawn into it.
+    const C = labColours(), S = art.parentElement.clientWidth || 600, H = art.parentElement.clientHeight || 600;
+    const w = c.kind === "cell" ? Math.max(S, H) / lab.zoom : Math.min(S, H) * (lab.zoom === 1 ? 0.9 : 1 / lab.zoom);
+    art.style.background = `${C.paper} url("${liveUrl(lab.id)}") center / ${w}px ${w}px ${c.kind === "cell" || lab.zoom > 1 ? "repeat" : "no-repeat"}`;
+    inkEl.style.background = "none";
+    for (const p of ["mask", "webkitMask"]) inkEl.style[p + "Image"] = "none";
+    return;
+  }
+  art.style.background = lab.ink ? ink : ground;
+  inkEl.style.background = lab.ink ? ground : ink;
+  const S = art.parentElement.clientWidth || 600, H = art.parentElement.clientHeight || 600;
+  let size;
+  if (c.kind === "cell") { const w = Math.max(S, H) / lab.zoom; size = `${w}px ${w * ar}px`; }
+  else if (c.kind === "band") { const w = S / lab.zoom; size = `${w}px ${w * ar}px`; }
+  else { const w = Math.min(S, H) * (lab.zoom === 1 ? 0.8 : 1 / lab.zoom); size = `${w}px ${w * ar}px`; }
+  // A border runs across in a few spaced rows, as it would edge several pieces.
+  const rows = c.kind === "band" ? Math.min(5, Math.max(1, Math.ceil(lab.zoom / 2) * 2 - 1)) : 1;
+  const all = (v) => Array(rows).fill(v).join(", ");
+  const pos = rows > 1 ? Array.from({ length: rows }, (_, i) => `center ${((i + 0.5) / rows) * 100}%`).join(", ") : "center";
+  const repeat = c.kind === "cell" ? "repeat" : c.kind === "band" ? "repeat-x" : lab.zoom === 1 ? "no-repeat" : "repeat";
+  for (const p of ["mask", "webkitMask"]) {
+    inkEl.style[p + "Image"] = all(url); inkEl.style[p + "Size"] = all(size); inkEl.style[p + "Repeat"] = all(repeat); inkEl.style[p + "Position"] = pos;
+  }
+}
+
+// Drag on the pattern: across moves the first control, up and down the second.
+function wireLabStage(stage, c) {
+  const ks = c.params.filter(([k]) => k !== "seed").slice(0, 2);
+  const hud = $("labHud");
+  let start = null;
+  const show = (vals) => { hud.textContent = ks.map(([k, label, , , step]) => `${label} ${(+vals[k]).toFixed(String(step).split(".")[1]?.length || 0)}`).join("   ·   "); };
+  stage.onpointerdown = (e) => {
+    if (!ks.length || e.button !== 0) return;
+    stage.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, y: e.clientY, vals: paramsOf(lab.want || lab.id), w: stage.clientWidth, h: stage.clientHeight };
+    stage.classList.add("drag"); show(start.vals);
+  };
+  stage.onpointermove = (e) => {
+    if (!start) return;
+    const vals = { ...start.vals };
+    ks.forEach(([k, , lo, hi, step], i) => {
+      const d = i ? (start.y - e.clientY) / start.h : (e.clientX - start.x) / start.w;
+      vals[k] = snap(start.vals[k] + d * (hi - lo) * 1.2, lo, hi, step);
+    });
+    for (const [k] of ks) { const o = lab.outs[k]; if (o) { o.input.value = vals[k]; o.out.textContent = (+vals[k]).toFixed(o.dp); } }
+    show(vals);
+    labBuild(vals);
+  };
+  stage.onpointerup = stage.onpointercancel = () => { start = null; stage.classList.remove("drag"); };
+  stage.onwheel = (e) => { e.preventDefault(); lab.zoom = Math.max(1, Math.min(8, lab.zoom + (e.deltaY > 0 ? 1 : -1))); labPaint(); };
+}
+
+function labVariations() {
+  const c = genOf(lab.id), cur = paramsOf(lab.want || lab.id);
+  lab.vars = [...new Set(Array.from({ length: 6 }, (_, i) => variantId(c.id, randomParams(c, cur, i < 3 ? 0.3 : 0.75))))];
+  labFillVars();
+}
+function labFillVars() {
+  const strip = $("labVars");
+  if (!strip) return;
+  strip.replaceChildren(...lab.vars.map((id) => {
+    const b = el("button", { className: "var", type: "button", title: "Take this one" }, el("span", { className: "spin", textContent: "…" }));
+    b.onclick = () => labSet(paramsOf(id));
+    if (genOf(id)?.live) {
+      b.style.background = `url("${liveUrl(id)}") center / cover`;
+      b.replaceChildren();
+      return b;
+    }
+    loadMotif(id).then(() => {
+      // In the stage's colours, so the strip reads as takes on what is above it.
+      const ground = project.palette[0] || "#efe6d6", ink = project.palette[1] || "#2b2b2b", u = `url("${thumbOf(id)}") center / contain no-repeat`;
+      const t = el("div", { className: "labthumb" });
+      t.style.background = lab.ink ? ground : ink; t.style.mask = u; t.style.webkitMask = u;
+      b.style.background = lab.ink ? ink : ground;
+      b.replaceChildren(t);
+    });
+    b.onclick = () => labSet(paramsOf(id));
+    return b;
+  }));
+}
+
+async function labUse() {
+  const id = lab.want && baseId(lab.want) === baseId(lab.id) ? lab.want : lab.id;
+  if (genOf(id)?.live) { await liveUse(id); return; }
+  await loadMotif(id);
+  setView("studio");
+  await setLayerMotif(id);
+}
+
+// A live design goes into the design the way imported artwork does: drawn black on white at
+// full size, traced by the server into shapes, added to Mine and put on the current layer.
+async function liveUse(id) {
+  const c = genOf(id), st = $("labStatus");
+  if (lab.importing) return;
+  lab.importing = true;
+  if (st) st.textContent = "Adding to your library…";
+  try {
+    const url = URL.createObjectURL(new Blob([shapeSVG(c.live, paramsOf(id))], { type: "image/svg+xml" }));
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("could not draw it")); i.src = url; });
+    const N = c.kind === "cell" ? 2048 : 1600, cv = newCanvas(N, N), x = cv.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, N, N); x.drawImage(img, 0, 0, N, N);
+    URL.revokeObjectURL(url);
+    const q = new URLSearchParams({ name: c.name, mode: c.kind === "cell" ? "tile" : "motif", colours: "1", sharp: "1" });
+    const res = await fetch(`/api/import?${q}`, { method: "POST", body: await blobOf(cv) });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || "The server refused it.");
+    const e = j.entry;
+    state.catalog.unshift(e);
+    state.byId.set(e.id, e);
+    state.review[e.id] = { status: "approved", name: e.name };
+    await loadMotif(e.id);
+    if (st) st.textContent = "";
+    setView("studio");
+    setKindFilter("mine");
+    await setLayerMotif(e.id);
+  } catch (err) {
+    if (st) st.textContent = "Could not add it: " + err.message;
+  } finally {
+    lab.importing = false;
+  }
+}
+
+function wireLabKeys() {
+  document.addEventListener("keydown", (e) => {
+    if ($("lab").hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.("input[type=search],input[type=text],select,textarea,[contenteditable]")) return;
+    const k = e.key, list = labList(), at = list.findIndex((x) => x.id === baseId(lab.id));
+    const go = (d) => list.length && labGo(list[(at + d + list.length) % list.length].id);
+    const acts = {
+      ArrowRight: () => go(1), ArrowLeft: () => go(-1), " ": () => labShuffle(1), s: () => labSeed(), S: () => labSeed(),
+      n: () => labShuffle(0.3), N: () => labShuffle(0.3), v: () => labVariations(), V: () => labVariations(),
+      c: () => { lab.ink = !lab.ink; labPaint(); }, C: () => { lab.ink = !lab.ink; labPaint(); }, 0: () => labSet({}), Enter: () => labUse(),
+    };
+    if (e.target.matches?.("input[type=range]") && (k === "ArrowLeft" || k === "ArrowRight")) return;
+    if (acts[k]) { e.preventDefault(); acts[k](); }
+  });
+  window.addEventListener("resize", () => { if (!$("lab").hidden) labPaint(); });
+}
+
 // ---- Review -----------------------------------------------------------------------
 
 const PAGE = 96;
@@ -3001,7 +3343,9 @@ function setView(v) {
   $("studio").hidden = v !== "studio";
   $("makeKind").hidden = v !== "studio";
   $("review").hidden = v !== "review";
+  $("lab").hidden = v !== "lab";
   if (v === "review") renderReview();
+  else if (v === "lab") { renderLab(); requestAnimationFrame(labPaint); }
   else { renderLibrary(); requestAnimationFrame(paintView); }
 }
 
@@ -3034,6 +3378,7 @@ async function boot() {
   state.catalog = [...user, ...cells, ...cands];
   state.review = review;
   state.catalog.forEach((c) => state.byId.set(c.id, c));
+  LIVE.forEach((c) => state.byId.set(c.id, c));
   const fams = [...new Set(cands.map((c) => c.family))];
   fams.forEach((f) => $("rFamily").append(el("option", { value: f, textContent: f })));
 
@@ -3043,7 +3388,7 @@ async function boot() {
   ensureSets();
   await Promise.all(project.layers.map((l) => loadMotif(l.id)));
 
-  document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => setView(t.dataset.view); });
+  document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => (t.dataset.view === "lab" ? openLab() : setView(t.dataset.view)); });
   segmented("kindFilter", "kind", (k) => { state.filter.kind = k; renderLibrary(); $("library").scrollTop = 0; });
   try { state.viewer = createViewer($("gl")); } catch (e) { console.error(e); }
   bake.worker = new Worker("./material-worker.js", { type: "module" });
@@ -3124,6 +3469,7 @@ async function boot() {
   new ResizeObserver(() => { if (state.tile && !$("studio").hidden) paintView(); }).observe($("canvasWrap"));
   wireDrag();
   wireKeys();
+  wireLabKeys();
   wireImport();
   wireBrush();
   try { state.sheet = JSON.parse(localStorage.getItem("motifloom.sheet")) || []; } catch { state.sheet = []; }

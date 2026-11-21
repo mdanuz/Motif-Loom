@@ -407,6 +407,30 @@ rebuilds the pattern as you move a slider (about 0.1 to 1 second); it stays exac
 - **Surprise** sets every shape setting at random.
 - **Variations** shows six takes on the current pattern; click one to use it.
 - **Reset** goes back to the library version.
+- **Shape Lab** opens the pattern in its own view (below).
+
+**Shape Lab.** The Shape Lab tab shows one design at a time, large and repeating, in the design's
+ground and ink colours, with its own controls beside it. **Designs** holds 26 generative designs
+drawn right in the browser (`app/shapes.js`), each with 4 to 7 controls of its own: grids
+(rounded corners, sliding halves, shifting circles, pixel field, quarter arcs, packed blocks,
+jitter squares, triangle mosaic), flow (evenly spaced flow lines, dash field, interference
+lines, pulse lines, contour lines), distortion (warped, rippled and woven grids), an isometric
+cube field, organic (node garden, wobbly circles, Lissajous field) and radial motifs (bar
+burst, nested polygons, golden bloom, halftone sphere, noise rings, rose curves). The tiles are
+seamless: they are built from repeating noise and drawn so anything crossing an edge comes back
+on the other side. They redraw in a few milliseconds, so they follow the pointer. **Library**
+lists the 286 library patterns that have shape settings (rebuilt by the server). Both have
+search and a family filter. Drag on the pattern to
+play with it: across changes the first control, up and down the second. Scroll to change how
+many repeats show. It rebuilds while you drag, keeping only the latest request, so it never
+lags behind.
+- **←** and **→** step through the patterns; **Space** shuffles every control; **N** nudges them
+  a little; **S** deals a new layout; **V** shows six variations below the pattern; **C** swaps
+  ground and ink; **0** resets.
+- **Use in my design** (**Enter**) puts the pattern, as set, on the current layer in the Studio.
+  A live design is drawn black on white at full size and traced like imported artwork (a tile
+  as a seamless tile, a radial design as a motif), so it lands in **Mine** and can be recoloured,
+  laid out and exported like anything else.
 
 A variant is saved in the project as the library id plus the changed values (for example
 `cell_crackle~seed:40,n:90`), so projects, sheets and undo keep it. Randomize gives generated
@@ -482,7 +506,7 @@ small number badge in the layer list.
 
 The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
 (Embroidery, Cross-stitch, Goldwork, Appliqué, Brocade, Knitwear, Crewel wool, Net lace, Guipure lace,
-Crochet lace, Rug pile, Sculpted pile, Faux fur, Tipped fur, Plush, Shag, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
+Crochet lace, Rug pile, Sculpted pile, Faux fur, Tipped fur, Plush, Shag, Curly sheepskin, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
 leather, Carved wood, Glazed tile, Printed cloth, Carved stone, Flat), then
 change any zone under Ground, Ink, Fill A and Fill B: stitch type, angle, density, padding and
 sheen. Stitch size scales every stitch together. Tile size only sets the real-world readout
@@ -492,7 +516,8 @@ The **Lit** and **3D** views show the material under a movable light. In 3D, dra
 model, Shift-drag to move the light and scroll to zoom. Silk and metal thread use an
 across-the-thread highlight, so they shine differently from paint. The models are a draped
 **Cloth**, a **Sphere**, a folded **Blanket** (two folds stacked, the print running on round
-each fold and over the rounded ends), a sitting **Teddy** bear (soft parts, each mapped at true size, for plush and fur) and a
+each fold and over the rounded ends), a sitting **Teddy** bear (soft parts, each mapped at true size, for plush and fur), a square
+**Pillow** (full in the middle, sides drawn in and corners pointed, front and back sewn at the edge) and a
 **Round rug** (seen from above, with a rounded edge).
 On the blanket and rug the print is laid at its true size, so a tile covers as much as on the
 cloth and nothing is stretched; picking a model also moves the camera to suit it.
@@ -515,7 +540,29 @@ colour**, as in silver fox (the Tipped fur preset). **Root thickness** sets how 
 at its base and **Tip thickness** how far it narrows toward the end (100% keeps it the same width,
 as shag yarn does; low values give fine pointed hairs). To comb by hand, open **Stitch and fur
 direction** and paint in the Lit view or on the 3D model (in 3D a plain drag paints and Alt-drag or right-drag turns the model; strokes show green, with arrows the way you drew them; **Fade** sets how softly their pull falls off toward the brush edge; switch to **Edit** to click a stroke, drag its handles to bend it, drag the line to move it, change its Brush and Fade, reverse it or delete it; **Hide curves**, or H, hides the guides while you judge the fur, showing only the stroke you are drawing or editing): the fur lies the way you drag, so strokes make partings,
-swirls and coats that flow around a motif. **Matting**, under Wear, presses patches flat along one
+swirls and coats that flow around a motif.
+
+**Animal furs**, a group of their own under the material presets, set the coat of 25 animals
+from how each is built (length, underfur density, guard hairs, gloss, crimp, tipped or banded
+hairs), and also set that animal's natural colours: Ground is the main coat, Ink the dark
+markings, Fill A the pale chest or belly, Fill B a second shade. Markings come from the pattern:
+draw stripes or spots and they grow as fur. Sleek: Mink, Sable, Seal, Sheared beaver, Cowhide,
+Zebra. Soft and dense: Chinchilla, Rex rabbit, Cat. Long with guard hairs: Red fox, Arctic fox,
+Coyote, Grey wolf, Raccoon, Brown bear, Long-haired dog. Spotted and striped: Tiger, Leopard.
+Fluffy: Angora rabbit, Highland cattle. Wool, on Curly locks: Persian lamb (karakul), Mongolian
+lamb, Shearling, Mohair, Suri alpaca. They are starting points: lengths are given for a 30 cm tile.
+Each hair takes the colour of the pattern under its root, so on a busy pattern the coat streaks.
+**Solid coat**, under the presets whenever the ground is fur, shag or curly locks, colours Ink and
+every Fill like the ground for one even coat (Undo brings the colours back).
+
+**Curly sheepskin** (ground **Curly locks**) draws sheepskin and Mongolian lamb: each lock is a
+bundle of fine fibres twisted round one path that is crimped into coils, and toward the tip the
+fibres fan apart and stray into wisps, over a soft undercoat of short fluff. **Crimp** sets how
+tight the curls are (high for tight ringlets, low for loose waves), **Wispy ends** how far the
+tips split, **Fibre thickness** and **Locks** the fibre size and how many locks there are. In 3D
+the strands along the outline coil the same way.
+
+**Matting**, under Wear, presses patches flat along one
 sweep and clumps them, as where fur has been sat or slept on. Each zone has its own **Length** too, so a
 motif can be sheared shorter or left longer than the ground. On the 3D model the brush can also paint
 **Length** (below 1× shorter, as on paws, face and inner ears; up to 2× longer) and **Density** (fewer
