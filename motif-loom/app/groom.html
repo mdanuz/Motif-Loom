@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fur Groom</title>
+<link rel="icon" href="icons/fur.png">
+<style>
+  :root {
+    --bg: #101114; --panel: #17191d; --line: #2a2d33; --text: #e7e4de; --dim: #9a968e; --accent: #d9a35b; --on: #2f3440;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: 280px 1fr; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 14px; overflow-y: auto; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--dim); margin: 0 0 12px; word-break: break-all; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 16px 0 6px; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .toolGroup { grid-column: 1 / -1; font-size: 11px; opacity: .7; margin: 6px 0 0; text-transform: uppercase; letter-spacing: .05em; }
+  button { background: #22252b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 6px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #444a55; }
+  button.on { background: var(--on); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1408; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: grid; grid-template-columns: 78px 1fr 44px; gap: 8px; align-items: center; margin: 6px 0; }
+  .row span:last-child { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { background: #22252b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .btns button { flex: 1; }
+  .hint { color: var(--dim); margin: 8px 0 0; }
+  .check { display: flex; gap: 6px; align-items: center; margin: 6px 0; color: var(--dim); }
+  #status { margin-top: 10px; min-height: 2.8em; color: var(--accent); }
+  main { position: relative; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #ring { position: absolute; border: 1.5px solid rgba(255,255,255,.75); border-radius: 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  #drop { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 20px; }
+  kbd { background: #26292f; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; } aside { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Fur groom</h1>
+  <p class="sub" id="sub">Live view</p>
+
+  <h2>Brush</h2>
+  <div class="tools" id="tools"></div>
+  <div id="brushOpts"></div>
+  <p class="hint" id="toolHint"></p>
+
+  <h2>View</h2>
+  <div id="viewOpts"></div>
+  <label class="row"><span>Colour by</span><select id="showDir" style="grid-column: span 2"><option value="0">Fur</option><option value="1">Direction</option><option value="2">Length</option><option value="3">Density</option></select></label>
+  <label class="check"><input type="checkbox" id="mirror"> Mirror left and right (X)</label>
+  <label class="check" title="H"><input type="checkbox" id="showFlow" checked> Show arrows and lines (<kbd>H</kbd>)</label>
+
+  <h2>Hair cards</h2>
+  <div id="cardOpts"></div>
+
+  <h2>Groom</h2>
+  <div class="btns">
+    <button id="undo" title="Ctrl+Z">Undo</button>
+    <button id="redo" title="Ctrl+Y">Redo</button>
+    <button id="clear">Clear all</button>
+  </div>
+  <div class="btns">
+    <button id="saveGroom" title="Save this groom as a file, to use again">Save groom…</button>
+    <button id="loadGroom" title="Load a saved groom. On another model, its flow arrows carry over">Load groom…</button>
+  </div>
+  <div class="btns">
+    <button id="open">Open OBJ…</button>
+  </div>
+  <div class="btns">
+    <button id="bake" class="primary">Bake to Painter</button>
+  </div>
+  <div id="status"></div>
+  <p class="hint">Drag on the model to groom. <kbd>Shift</kbd>-drag smooths, <kbd>Alt</kbd>-drag does the opposite of the brush. <kbd>Right-drag</kbd> (or drag off the model) turns it, <kbd>Shift</kbd>+<kbd>right-drag</kbd> moves the light, wheel zooms. <kbd>[</kbd> <kbd>]</kbd> brush size.</p>
+  <input type="file" id="file" accept=".obj" hidden>
+  <input type="file" id="groomFile" accept=".json" hidden>
+</aside>
+<main>
+  <canvas id="gl"></canvas>
+  <canvas id="ov"></canvas>
+  <div id="ring"></div>
+  <div id="drop">Loading…</div>
+</main>
+<script type="module" src="groom.js"></script>
+</body>
+</html>

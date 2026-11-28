@@ -99,45 +99,47 @@ const AF = (label, hint, ground, palette, zone = "fur") => ({
 });
 export const ANIMAL_PRESETS = {
   a_mink: AF("Mink", "Short, very dense underfur under stiff, glossy guard hairs: the classic sleek fur, deep brown with a high shine.",
-    { puff: 0.28, density: 1.5, guard: 0.8, sheen: 0.6, curl: 0.1, tip: 0.2, tipColour: "#24160f", angle: 90 }, ["#4a2f22", "#22150e", "#6b4a36", "#3a241a"]),
+    { pelt: 1, clump2: 0.3, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.28, density: 1.5, guard: 0.8, sheen: 0.6, curl: 0.05, tip: 0.2, tipColour: "#24160f", angle: 90 }, ["#4a2f22", "#22150e", "#6b4a36", "#3a241a"]),
   a_sable: AF("Sable", "Silky, medium-length fur, lighter and softer than mink, with a few silver-tipped guard hairs.",
-    { puff: 0.45, density: 1.3, guard: 0.7, sheen: 0.55, curl: 0.15, tip: 0.3, tipColour: "#cdbca4", angle: 90 }, ["#3b2a20", "#1f1510", "#5a4232", "#2b1d15"]),
+    { pelt: 1, clump2: 0.35, stray: 0.02, thick: 0.7, clump: 0.25, puff: 0.45, density: 1.3, guard: 0.7, sheen: 0.55, curl: 0.1, tip: 0.3, tipColour: "#cdbca4", angle: 90 }, ["#3b2a20", "#1f1510", "#5a4232", "#2b1d15"]),
   a_redfox: AF("Red fox", "Long, lofty and soft, with long guard hairs: russet coat, dark legs (Ink) and a white chest (Fill A).",
-    { puff: 0.85, density: 1.1, guard: 0.75, sheen: 0.35, curl: 0.2, tip: 0.15, tipColour: "#efe2cf", angle: 90 }, ["#b5562a", "#2a1c16", "#efe3d1", "#8a3f1e"]),
+    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.8, clump: 0.4, puff: 0.85, density: 1.1, guard: 0.75, sheen: 0.35, curl: 0.15, tip: 0.15, tipColour: "#efe2cf", angle: 90 }, ["#b5562a", "#2a1c16", "#efe3d1", "#8a3f1e"]),
   a_arcticfox: AF("Arctic fox", "Very long, very dense winter coat, soft and matte, nearly all underfur: pure white.",
-    { puff: 0.9, density: 1.5, guard: 0.35, sheen: 0.2, curl: 0.35, angle: 90 }, ["#f1efe9", "#d6d1c6", "#ffffff", "#e4e0d8"]),
+    { pelt: 1, clump2: 0.45, stray: 0.04, thick: 0.7, clump: 0.35, puff: 0.9, density: 1.5, guard: 0.35, sheen: 0.2, curl: 0.3, angle: 90 }, ["#f1efe9", "#d6d1c6", "#ffffff", "#e4e0d8"]),
   a_chinchilla: AF("Chinchilla", "The densest fur of any land animal: short, fine and soft with no guard hairs, slate blue-grey with dark tips.",
-    { puff: 0.45, density: 1.6, guard: 0, sheen: 0.25, curl: 0.2, thick: 0.8, tip: 0.6, tipColour: "#3e4044", angle: 90 }, ["#a9adb2", "#3e4044", "#e7e8ea", "#8a8e94"]),
+    { pelt: 1, clump2: 0.2, stray: 0.0, clump: 0.1, puff: 0.45, density: 1.6, guard: 0, sheen: 0.25, curl: 0.2, thick: 0.55, tip: 0.6, tipColour: "#3e4044", angle: 90 }, ["#a9adb2", "#3e4044", "#e7e8ea", "#8a8e94"]),
   a_rex: AF("Rex rabbit", "Rex rabbits have no long guard hairs, so the coat is an even, velvety plush of short hair.",
-    { puff: 0.14, density: 1.7, guard: 0, sheen: 0.25, curl: 0.3, angle: 90 }, ["#8a7766", "#4b3f35", "#d8cdbf", "#6f5e50"]),
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.14, density: 1.7, guard: 0, sheen: 0.25, curl: 0.3, angle: 90 }, ["#8a7766", "#4b3f35", "#d8cdbf", "#6f5e50"]),
   a_angora: AF("Angora rabbit", "Long, fine, cloud-like wool with no guard hairs, light and fluffy and every which way.",
-    { puff: 0.9, density: 1.3, guard: 0, sheen: 0.15, curl: 0.6, thick: 0.6, tipWidth: 0.2, angle: 90 }, ["#f3efe8", "#cfc8bd", "#ffffff", "#e2dcd2"]),
+    { pelt: 1, clump2: 0.3, stray: 0.06, clump: 0.3, puff: 0.9, density: 1.3, guard: 0, sheen: 0.15, curl: 0.35, thick: 0.45, tipWidth: 0.2, angle: 90 }, ["#f3efe8", "#cfc8bd", "#ffffff", "#e2dcd2"]),
   a_beaver: AF("Sheared beaver", "Beaver with the guard hairs plucked and the underfur sheared short: a dense, soft, velvety pile.",
-    { puff: 0.08, density: 1.8, guard: 0, sheen: 0.4, curl: 0.1, angle: 90 }, ["#5a3e2b", "#2e1f15", "#7d5a40", "#46301f"]),
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.08, density: 1.8, guard: 0, sheen: 0.4, curl: 0.1, angle: 90 }, ["#5a3e2b", "#2e1f15", "#7d5a40", "#46301f"]),
   a_seal: AF("Seal", "Very short, flat and stiff, with a wet-look gloss: grey with dark spots (draw them as Ink).",
-    { puff: 0.06, density: 1.8, guard: 0.5, sheen: 0.75, curl: 0, angle: 90 }, ["#8b8780", "#3b3833", "#a6a29a", "#5a5650"]),
+    { pelt: 1, clump2: 0.15, stray: 0.0, thick: 0.9, clump: 0.1, puff: 0.06, density: 1.8, guard: 0.5, sheen: 0.75, curl: 0, angle: 90 }, ["#8b8780", "#3b3833", "#a6a29a", "#5a5650"]),
   a_raccoon: AF("Raccoon", "Long, coarse, thick guard hairs banded light and dark over a woolly underfur: a grizzled silver-brown.",
-    { puff: 0.8, density: 1.0, guard: 0.9, sheen: 0.3, curl: 0.25, thick: 1.3, tip: 0.4, tipColour: "#d9d2c5", angle: 90 }, ["#6f675d", "#1e1c1a", "#b9b1a4", "#4a443d"]),
+    { pelt: 1, clump2: 0.55, stray: 0.05, clump: 0.45, puff: 0.8, density: 1.0, guard: 0.9, sheen: 0.3, curl: 0.2, thick: 1.1, tip: 0.5, tipColour: "#d9d2c5", angle: 90 }, ["#6f675d", "#1e1c1a", "#b9b1a4", "#4a443d"]),
   a_coyote: AF("Coyote", "Long, full and lofty, with black-tipped guard hairs over a tawny coat and a pale belly.",
-    { puff: 0.85, density: 1.0, guard: 0.85, sheen: 0.3, curl: 0.2, tip: 0.45, tipColour: "#2b2622", angle: 90 }, ["#a8906f", "#2b2622", "#e4d7c2", "#7d6a52"]),
+    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.9, clump: 0.4, puff: 0.85, density: 1.0, guard: 0.85, sheen: 0.3, curl: 0.15, tip: 0.55, tipColour: "#2b2622", angle: 90 }, ["#a8906f", "#2b2622", "#e4d7c2", "#7d6a52"]),
   a_wolf: AF("Grey wolf", "A thick double coat: long, coarse, dark-tipped guard hairs over a dense pale underfur.",
-    { puff: 0.95, density: 1.1, guard: 0.85, sheen: 0.3, curl: 0.25, tip: 0.4, tipColour: "#2a2826", angle: 90 }, ["#8f8a82", "#2a2826", "#d9d4cb", "#6a645c"]),
-  a_bear: AF("Brown bear", "Long, shaggy, coarse and thick-haired, with grizzled pale tips.",
-    { puff: 1, density: 0.9, guard: 0.7, sheen: 0.2, curl: 0.45, thick: 1.6, tip: 0.2, tipColour: "#c9a77a", angle: 90 }, ["#5b3d27", "#2a1a10", "#7a5434", "#3e2919"]),
+    { pelt: 1, clump2: 0.55, stray: 0.05, thick: 1, clump: 0.45, puff: 0.95, density: 1.1, guard: 0.85, sheen: 0.3, curl: 0.2, tip: 0.5, tipColour: "#2a2826", angle: 90 }, ["#8f8a82", "#2a2826", "#d9d4cb", "#6a645c"]),
+  // Brown bear: coarse guard hairs 6 to 10 cm, a little wavy, gathered in loose locks over a dense
+  // woolly underfur; most guard hairs dark brown with a pale blond tip band (grizzled).
+  a_bear: AF("Brown bear", "Long, coarse guard hairs in loose locks over a woolly underfur, dark brown with grizzled pale tips.",
+    { pelt: 1, clump2: 0.6, stray: 0.05, puff: 1, density: 1, guard: 0.8, clump: 0.55, sheen: 0.2, curl: 0.25, thick: 1.3, tip: 0.6, tipColour: "#b8925f", angle: 90 }, ["#5e3d26", "#24160d", "#7a5636", "#45301e"]),
   a_tiger: AF("Tiger", "Short, sleek and close-lying with a soft sheen: orange, black stripes (Ink) and a white belly (Fill A). Draw the stripes in the pattern.",
-    { puff: 0.3, density: 1.2, guard: 0.6, sheen: 0.4, curl: 0.1, angle: 90 }, ["#d98a2b", "#1c1712", "#f4ead8", "#b86e1e"]),
+    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.3, density: 1.2, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90 }, ["#d98a2b", "#1c1712", "#f4ead8", "#b86e1e"]),
   a_leopard: AF("Leopard", "Short, dense and sleek: golden coat with black rosettes (Ink) and tawny centres (Fill B). Draw the spots in the pattern.",
-    { puff: 0.25, density: 1.3, guard: 0.6, sheen: 0.4, curl: 0.1, angle: 90 }, ["#d9ad5c", "#1f1a14", "#f2e7cf", "#a8732f"]),
+    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.12, puff: 0.25, density: 1.3, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90 }, ["#d9ad5c", "#1f1a14", "#f2e7cf", "#a8732f"]),
   a_zebra: AF("Zebra", "Very short, stiff and flat hair with a light sheen, white with black stripes (Ink).",
-    { puff: 0.12, density: 1.5, guard: 0.3, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f3f0ea", "#1b1a19", "#ffffff", "#2a2928"]),
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.9, clump: 0.05, puff: 0.12, density: 1.5, guard: 0.3, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f3f0ea", "#1b1a19", "#ffffff", "#2a2928"]),
   a_cowhide: AF("Cowhide", "Hair-on cowhide: very short, flat, smooth hair with a soft shine, in white with black or brown patches.",
-    { puff: 0.07, density: 1.7, guard: 0.2, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f2efe8", "#1d1b19", "#7a4a2a", "#3b2a1f"]),
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.8, clump: 0.05, puff: 0.07, density: 1.7, guard: 0.2, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f2efe8", "#1d1b19", "#7a4a2a", "#3b2a1f"]),
   a_cat: AF("Cat", "Short, soft and fine with a few guard hairs: a tabby in grey-brown, darker stripes as Ink.",
-    { puff: 0.2, density: 1.4, guard: 0.5, sheen: 0.35, curl: 0.1, angle: 90 }, ["#9a8a76", "#3a3128", "#e6ddd0", "#6e604f"]),
+    { pelt: 1, clump2: 0.3, stray: 0.02, thick: 0.6, clump: 0.15, puff: 0.2, density: 1.4, guard: 0.5, sheen: 0.35, curl: 0.08, angle: 90 }, ["#9a8a76", "#3a3128", "#e6ddd0", "#6e604f"]),
   a_dog: AF("Long-haired dog", "Long, silky, wavy coat with feathering, like a golden retriever or a setter.",
-    { puff: 0.75, density: 1.0, guard: 0.6, sheen: 0.45, curl: 0.4, angle: 90 }, ["#c99456", "#7a5227", "#ecd2a6", "#a8743c"]),
+    { pelt: 1, clump2: 0.65, stray: 0.03, thick: 0.7, clump: 0.55, puff: 0.75, density: 1.0, guard: 0.6, sheen: 0.45, curl: 0.45, angle: 90 }, ["#c99456", "#7a5227", "#ecd2a6", "#a8743c"]),
   a_highland: AF("Highland cattle", "Very long, coarse, wavy hair in thick strands, ginger-red.",
-    { puff: 1, density: 0.85, guard: 0.3, sheen: 0.25, curl: 0.55, thick: 2, angle: 90 }, ["#b0642e", "#5e2f12", "#d48f55", "#8a4a20"]),
+    { pelt: 1, clump2: 0.7, stray: 0.06, clump: 0.7, puff: 1, density: 0.85, guard: 0.85, sheen: 0.25, curl: 0.6, thick: 1.3, angle: 90 }, ["#b0642e", "#5e2f12", "#d48f55", "#8a4a20"]),
   a_persian: AF("Persian lamb", "Karakul (astrakhan): tight, flat, glossy curls very close to the skin, black or grey.",
     { type: "curly", puff: 0.2, density: 1.4, curl: 1, tipWidth: 0.85, sheen: 0.55, thick: 1.3, angle: 90 }, ["#2e2c2a", "#121110", "#4a4744", "#3a3836"], "curly"),
   a_mongolian: AF("Mongolian lamb", "Long, silky, wavy locks with wispy ends, light and loose.",
@@ -277,7 +279,7 @@ function lru(max) {
 }
 const noiseCache = lru(32), groundCache = lru(4), tableCache = new Map();
 
-function fbm(n, cells, octaves, seed) {
+export function fbm(n, cells, octaves, seed) {
   return noiseCache(`${n}:${cells}:${octaves}:${seed}`, n, () => fbmRaw(n, cells, octaves, seed));
 }
 
@@ -516,6 +518,20 @@ function combField(strokes, n) {
   return { cx, cy, w };
 }
 
+// A groom painted on a model (the Fur groom view): per point of the model's UV layout, the way
+// the hair lies (dx, dy, how much of it is combed, w), its length (0..2, 1 as made), density,
+// clump and lift (fluffed up), and cover (1 where the layout holds part of the model). T is how
+// many tiles of fur span the layout, so hairs keep the size they have on a tile.
+function groomAngles(GR, comb) {
+  const N = GR.S * GR.S, out = new Float32Array(N), cx = Math.cos(comb), cy = Math.sin(comb);
+  for (let i = 0; i < N; i++) {
+    const w = GR.w[i];
+    out[i] = Math.atan2((1 - w) * cy + w * GR.dy[i], (1 - w) * cx + w * GR.dx[i]);
+  }
+  return out;
+}
+const groomIndex = (GR) => (u, v) => Math.min(GR.S - 1, Math.max(0, Math.floor(u * GR.S))) + Math.min(GR.S - 1, Math.max(0, Math.floor(v * GR.S))) * GR.S;
+
 const hexLin = (h) => (h && /^#[0-9a-f]{6}$/i.test(h) ? hexRGB(h) : [0.95, 0.93, 0.89]);
 
 // Fur and shag: strands drawn one by one into a height buffer, so a strand on top hides the
@@ -525,32 +541,40 @@ const hexLin = (h) => (h && /^#[0-9a-f]{6}$/i.test(h) ? hexRGB(h) : [0.95, 0.93,
 // Fur has two coats: a dense, soft underfur and sparse, longer, glossier guard hairs over it.
 // Tip colour frosts the hair ends. Comb strokes (the direction brush) steer the way it lies, and
 // Matting (wear) presses patches flat and clumps them. F holds the per-pixel outputs.
+// Where a hair grows from, as a cell of a 1024 grid over the map: painted fur colours are looked up there.
+const ROOT_Q = 1024;
+const rootKey = (u, v) => Math.min(ROOT_Q - 1, Math.max(0, Math.floor(u * ROOT_Q))) + Math.min(ROOT_Q - 1, Math.max(0, Math.floor(v * ROOT_Q))) * ROOT_Q;
+
 function strands(mat, n, s, labelAt, zones, F, keep) {
   const g = mat.ground, shag = g.type === "shag", N = n * n;
   const puff = g.puff ?? 0.6, curl = g.curl ?? (shag ? 0.75 : 0.3), dens = g.density ?? 1;
   const guard = shag ? 0 : g.guard ?? 0.4, tipAmt = g.tip ?? 0;
   const comb = ((g.angle ?? 90) * Math.PI) / 180;
+  const GR = mat.groom || null, TT = GR ? GR.T : 1, gA = GR ? groomAngles(GR, comb) : null, gi = GR ? groomIndex(GR) : null;
+  const combAt = GR ? (u, v) => gA[gi(u, v)] : () => comb;
   const Lt = (shag ? 0.035 + 0.11 * puff : 0.012 + 0.09 * puff) * s;     // strand length
   // Root thickness scales the strand; tip thickness is the tip's width as a share of the root.
   const thick = g.thick ?? 1, tipW = Math.max(0.05, Math.min(1, g.tipWidth ?? (shag ? 1 : 0.4)));
   const Rt = ((shag ? 0.0055 : 0.0008) * s * thick) / Math.sqrt(dens);   // strand radius at the root
-  const under = Math.min(250000, Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt)));
+  const under = Math.min(250000 * Math.min(16, TT * TT), Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt)));
   const guards = Math.round(under * 0.06 * guard);
-  const LC = Math.max(4, Math.min(160, Math.round(dens / (0.45 * Lt)))); // locks across the tile
-  const flow = fbm(n, 3, 2, 401);
+  const LC = Math.max(4, Math.min(160 * TT, Math.round(dens / (0.45 * Lt)))); // locks across the tile
+  const flow = fbm(n, Math.round(3 * TT), 2, 401);
   const wear = mat.wear || {}, matted = wear.matted ?? 0, wseed = ((wear.seed ?? 1) | 0) * 101;
-  const mats = matted > 0 ? fbm(n, 5, 3, wseed + 7) : null, matFlow = matted > 0 ? fbm(n, 2, 2, wseed + 8) : null;
-  const brush = mat.strokes?.length ? combField(mat.strokes, n) : null;
+  const mats = matted > 0 ? fbm(n, Math.round(5 * TT), 3, wseed + 7) : null, matFlow = matted > 0 ? fbm(n, Math.round(2 * TT), 2, wseed + 8) : null;
+  const brush = !GR && mat.strokes?.length ? combField(mat.strokes, n) : null;
   const at = (u, v) => Math.min(n - 1, Math.floor(((u % 1) + 1) % 1 * n)) + Math.min(n - 1, Math.floor(((v % 1) + 1) % 1 * n)) * n;
-  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid } = F;
+  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid, root } = F;
   const Z = new Float32Array(N);
   // Undercoat: what shows between the strands, dark and low.
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = y * n + x;
     lab[i] = labelAt((x + 0.5) / n, (y + 0.5) / n);
+    if (root) root[i] = rootKey((x + 0.5) / n, (y + 0.5) / n);
     shade[i] = shag ? 0.32 : 0.42;
-    c2[i] = Math.cos(2 * comb); s2[i] = Math.sin(2 * comb);
-    fx[i] = Math.cos(comb); fy[i] = Math.sin(comb);
+    const ca0 = combAt((x + 0.5) / n, (y + 0.5) / n);
+    c2[i] = Math.cos(2 * ca0); s2[i] = Math.sin(2 * ca0);
+    fx[i] = Math.cos(ca0); fy[i] = Math.sin(ca0);
   }
   const rnd = (a, b) => (hash(a, b, 461) + 1) / 2;
   const depthK = shag ? 0.5 : 0.36, crossK = shag ? 0.12 : 0.04, stepPx = 0.6;
@@ -566,25 +590,37 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   let nrec = 0;
   for (let f = 0; f < under + guards; f++) {
     const isGuard = f >= under;
-    const ru = rnd(f, 1), rv = rnd(f, 2), L0 = labelAt(ru, rv);
+    const ru = rnd(f, 1), rv = rnd(f, 2), L0 = labelAt(ru, rv), RK = root ? rootKey(ru, rv) : 0;
     const zl = L0 > 0 ? 0.4 + (zones[L0 - 1].puff ?? 0.6) : 1;
     const mt = mats ? clamp01((mats[at(ru, rv)] - (1.3 - 1.8 * matted)) * 1.5) : 0;
     let L = Lt * (0.75 + 0.5 * rnd(f, 3)) * zl * (isGuard ? 1.55 : 1) * (1 - 0.35 * mt);
+    // Groomed: only where the model is, thinned by density, cut or grown by length; lifted hair
+    // stands up, so from above it looks shorter.
+    let clump = 0, lift = 0;
+    if (GR) {
+      const k = gi(ru, rv);
+      if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
+      clump = GR.clump[k]; lift = GR.lift[k];
+      L *= GR.len[k] * (1 - 0.45 * lift);
+      if (L * n < 1) continue;
+    }
+    const combR = combAt(ru, rv);
     let a, lat = 0, tone;
     if (shag) {
-      a = comb + curl * Math.PI * hash(f, 4, 463) + curl * 0.8 * flow[at(ru, rv)];
+      a = combR + curl * Math.PI * hash(f, 4, 463) + curl * 0.8 * flow[at(ru, rv)];
       a = steerTo(a, ru, rv);
       tone = 1 + 0.12 * hash(f, 11, 467);
     } else {
       // Hairs gather into locks: each lock leans its own way, and its hairs draw together at the tips.
       const [, , ci, cj, cx, cy] = voronoi(ru, rv, LC, 0.45, 433);
-      a = steerTo(comb + 0.25 * hash(ci, cj, 435) + curl * 1.2 * flow[at(cx, cy)], cx, cy) + (isGuard ? 0.2 : 0.12) * hash(f, 7, 469);
+      a = steerTo(combAt(cx, cy) + 0.25 * hash(ci, cj, 435) + curl * 1.2 * flow[at(cx, cy)], cx, cy) + (isGuard ? 0.2 : 0.12) * hash(f, 7, 469);
       lat = (ru - cx) * -Math.sin(a) + (rv - cy) * Math.cos(a);
       tone = 1 + 0.05 * hash(f, 11, 467) + 0.05 * hash(ci, cj, 437);
     }
     if (mt > 0) {
       // Matted: pressed flat along one sweep, clumped tight and a little darker.
-      const ma = comb + 2.2 * matFlow[at(ru, rv)];
+      // Groomed coats keep the groom's lie: the mats sway it a little instead of turning it.
+      const ma = combR + (GR ? 0.5 : 2.2) * matFlow[at(ru, rv)];
       a = Math.atan2((1 - mt) * Math.sin(a) + mt * Math.sin(ma), (1 - mt) * Math.cos(a) + mt * Math.cos(ma));
       lat *= 1 + 0.5 * mt;
       tone *= 1 - 0.22 * mt;
@@ -593,15 +629,15 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
     const amp = curl * L * (shag ? 0.07 : isGuard ? 0.03 : 0.06), waves = shag ? 0.5 + 0.9 * rnd(f, 5) : 1 + 1.5 * rnd(f, 5), ph = rnd(f, 6) * 2 * Math.PI;
     const layer = rnd(f, 9), steps = Math.max(2, Math.ceil((L * n) / stepPx)), sidF = rnd(f, 13);
     const rpx = Rt * n * (isGuard ? 1.5 : 1), R = Math.ceil(rpx + 0.5);
-    const lift = (isGuard ? 0.22 : 0) - 0.12 * mt, flat = 1 - 0.55 * mt;
+    const lift0 = (isGuard ? 0.22 : 0) - 0.12 * mt + 0.45 * lift, flat = 1 - 0.55 * mt, gather = 0.45 + 0.4 * mt + 0.9 * clump;
     let ox = ru * n, oy = rv * n, out = nrec * (P * 3 + 4), nj = 0;
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;
-      const side = (shag ? 0 : -lat * (0.45 + 0.4 * mt) * t ** 1.5) + amp * Math.sin(2 * Math.PI * waves * t + ph);
+      const side = (shag ? 0 : -lat * gather * t ** 1.5) + amp * Math.sin(2 * Math.PI * waves * t + ph);
       const X = (ru + dx * L * t + px * side) * n, Y = (rv + dy * L * t + py * side) * n;
       const ang = k ? Math.atan2(Y - oy, X - ox) : a;
       ox = X; oy = Y;
-      const zc = (shag ? 0.3 + 0.5 * layer + 0.2 * Math.sin(Math.PI * t) : 0.2 + 0.3 * layer + 0.5 * Math.sin(Math.PI * 0.5 * t)) * flat + lift;
+      const zc = (shag ? 0.3 + 0.5 * layer + 0.2 * Math.sin(Math.PI * t) : 0.2 + 0.3 * layer + 0.5 * Math.sin(Math.PI * 0.5 * t)) * flat + lift0 * (lift > 0 ? t : 1);
       let sh = shag ? (0.55 + 0.45 * Math.min(1, t * 4)) * tone : (0.58 + 0.42 * t ** 0.6) * tone + 0.08 * t ** 6;
       if (isGuard) sh *= 0.92;
       const tp = tipAmt * clamp01((t - 0.5) / 0.4) ** 1.5;
@@ -627,7 +663,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
         // Shag yarn is plied: twisted strands show as slanted stripes along it.
         if (shag) sv *= 0.82 + 0.18 * Math.sin(2 * Math.PI * ((k * stepPx) / (2.4 * rpx) + (d / Math.max(1, rpx)) * 0.8));
         Z[i] = z; shade[i] = sv; lab[i] = L0; c2[i] = cc; s2[i] = ss; fx[i] = ca; fy[i] = sa;
-        tip[i] = tp; gloss[i] = isGuard ? 1 : 0; loft[i] = top; if (sid) sid[i] = sidF;
+        tip[i] = tp; gloss[i] = isGuard ? 1 : 0; loft[i] = top; if (sid) sid[i] = sidF; if (root) root[i] = RK;
       }
     }
     if (rec) {
@@ -643,6 +679,237 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   return { len: (shag ? 0.3 : 0.45) * Lt * (guard > 0 ? 1.25 : 1), strands: rec, P, Lt, tipW };
 }
 
+// Animal pelt (ground.pelt): drawn the way real fur is built, not as strokes.
+//   - Two coats: a dense, short, wavy underfur, and long, coarse guard hairs lying over it.
+//   - The hair follows one smooth flow: each hair is walked step by step along the comb
+//     direction where it is, so neighbours run almost parallel and nothing crosses at random.
+//   - Guard hairs gather into locks: hairs drawn to the lock's axis toward the tip, and a lock
+//     is raised in the middle, so the gaps between locks fall into shadow.
+//   - Each hair tapers to a point, is darker at the root and lighter where it is exposed, and
+//     guard hairs carry a pale tip band of their own length (grizzled, agouti).
+//   - Hairs are drawn anti-aliased (each pixel takes the share of it the hair covers), so they
+//     read as fine hair and not as jagged ribbons.
+// Outputs are the same per-pixel arrays as strands().
+// Drawing the hairs can be shared out across CPU cores (the command-line baker sets this): the map
+// is cut into bands of rows and each core draws, in the usual order, only the hairs that reach its
+// band and only the pixels inside it, so the result is the same as drawing them all in one go.
+let peltParallel = null;
+export function setPeltParallel(fn) { peltParallel = fn; }
+// One band (rows y0..y1) of the hairs, for a worker: labels is the label of each pixel's centre.
+export function peltBand(mat, n, s, labels, F, band) {
+  const labelAt = (u, v) => labels[Math.min(n - 1, Math.max(0, Math.floor(v * n))) * n + Math.min(n - 1, Math.max(0, Math.floor(u * n)))];
+  pelt(mat, n, s, labelAt, null, F, false, band);
+}
+function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
+  const g = mat.ground, N = n * n, quick = !!mat.quick;
+  const puff = g.puff ?? 0.6, wave = g.curl ?? 0.2, dens = g.density ?? 1;
+  const guard = g.guard ?? 0.6, tipAmt = g.tip ?? 0, clumpK = g.clump ?? 0.5, thick = g.thick ?? 1;
+  // Clumps in two sizes, as in XGen / Houdini / MetaHuman grooms: small clumps (clump2) gather
+  // inside each lock, and a share of guard hairs (stray) fly away from both.
+  const clump2 = g.clump2 ?? 0.5, stray = g.stray ?? 0.03;
+  // Softness: real hairs are finer than a pixel and light scatters between them, so a soft coat
+  // shows less of each hair: finer hairs, lighter gaps, gentler shade from hair to hair.
+  const soft = g.soft ?? 0.6;
+  // Depth: the coat's layering at the size of the locks, kept apart from Softness (the size of a
+  // hair): the gaps between locks go dark, each hair darkens toward the skin, and the locks stand
+  // out in the normals, so the coat reads deep however soft its hairs are.
+  const depth = g.depth ?? 0.5;
+  const comb = ((g.angle ?? 90) * Math.PI) / 180;
+  const GR = mat.groom || null, TT = GR ? GR.T : 1, gA = GR ? groomAngles(GR, comb) : null, gi = GR ? groomIndex(GR) : null;
+  const brush = !GR && mat.strokes?.length ? combField(mat.strokes, n) : null;
+  const at = (u, v) => Math.min(n - 1, Math.floor(((u % 1) + 1) % 1 * n)) + Math.min(n - 1, Math.floor(((v % 1) + 1) % 1 * n)) * n;
+  // The coat's flow: the comb (or groom), swayed slowly across the coat, then by comb strokes.
+  const sway = fbm(n, Math.max(3, Math.round(5 * TT)), 2, 401), swayK = 0.12 + 0.3 * wave;
+  const flowAt = (u, v) => {
+    let a = (GR ? gA[gi(((u % 1) + 1) % 1, ((v % 1) + 1) % 1)] : comb) + swayK * sway[at(u, v)];
+    if (brush) {
+      const i = at(u, v), w = brush.w[i];
+      if (w > 0) a = Math.atan2((1 - w) * Math.sin(a) + w * brush.cy[i], (1 - w) * Math.cos(a) + w * brush.cx[i]);
+    }
+    return a;
+  };
+  const wear = mat.wear || {}, matted = wear.matted ?? 0, wseed = ((wear.seed ?? 1) | 0) * 101;
+  const mats = matted > 0 ? fbm(n, Math.round(5 * TT), 3, wseed + 7) : null;
+  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid, root, rt } = F;
+  const Z = band ? band.Z : new Float32Array(N);
+  // Lengths and widths as fractions of the tile. A pixel is 1/n of it.
+  const Lg = (0.015 + 0.13 * puff) * s, Lu = Lg * (0.42 + 0.55 * (1 - guard) ** 2);
+  const px1 = 1 / n, minR = 0.55 * px1 * (1 - 0.3 * soft);
+  const Rg = Math.max(minR, 0.00042 * s * thick * (quick ? 1.6 : 1)), Ru = Math.max(minR * 0.8, Rg * 0.55);
+  const cap = Math.min(16, TT * TT) * (quick ? 0.35 : 1);
+  const nU = Math.round(Math.min(220000 * cap, (2.4 * dens) / (Lu * 2 * Ru) * (quick ? 0.35 : 1)));
+  const nG = Math.round(Math.min(90000 * cap, (2.95 * guard * Math.sqrt(dens)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1)));
+  const LC = Math.max(3, Math.round(1 / (Lg * (0.3 + 0.25 * (1 - clumpK))))); // locks across the tile
+  const LC2 = Math.round(LC * 2.6);                                     // small clumps across the tile
+  const rnd = (a, b) => (hash(a, b, 491) + 1) / 2;
+  const loose = clamp01(puff / 0.55);   // sleek, flat coats lie even: less lean, less shadow between hairs
+  // Shared out across cores: the label of every pixel's centre first (what labelAt gives), then the bands.
+  let drawn = false;
+  if (!band && peltParallel && N >= 512 * 512) {
+    const labels = new Uint8Array(N);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) labels[y * n + x] = labelAt((x + 0.5) / n, (y + 0.5) / n);
+    drawn = peltParallel({ mat, n, s, F, Z, labels });
+    if (drawn) keep = false;
+  }
+  // In a band: rows by0..by1 only, and only hairs whose root is near enough to reach them.
+  const clipRows = !!band, by0 = band ? band.y0 : 0, by1 = band ? band.y1 : n, bv0 = by0 / n, bv1 = by1 / n;
+  // How far a hair of length L can reach from its root: its length, the pull toward its clump
+  // (up to a lock across) and a few pixels for its width and waves.
+  const side = 1.2 / LC + 6 / n;
+  const far = (rv, L) => {
+    if (!clipRows) return false;
+    const r = ((rv % 1) + 1) % 1, reach = 1.1 * L + side;
+    let d = Infinity;
+    for (const q of [r - 1, r, r + 1]) d = Math.min(d, q < bv0 ? bv0 - q : q > bv1 ? q - bv1 : 0);
+    return d > reach;
+  };
+  const P = 8, rec = keep ? new Float32Array(nG * (P * 3 + 4)) : null;
+  let nrec = 0;
+  if (!drawn) {
+  // Skin between the hairs: dark.
+  for (let y = by0; y < by1; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x, u = (x + 0.5) / n, v = (y + 0.5) / n;
+    lab[i] = labelAt(u, v);
+    if (root) root[i] = rootKey(u, v);
+    shade[i] = 0.3 + 0.3 * soft;
+    const a = flowAt(u, v);
+    c2[i] = Math.cos(2 * a); s2[i] = Math.sin(2 * a); fx[i] = Math.cos(a); fy[i] = Math.sin(a);
+  }
+  const step = 0.7 * px1;
+  // One hair, root (ru, rv) to tip, written into the arrays.
+  const hair = (f, isG, ru, rv, L, R, ci, cj, cx, cy, sx = 0, sy = 0, ck = clumpK, fly = false) => {
+    const L0 = labelAt(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1), RK = root ? rootKey(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1) : 0;
+    const mt = mats ? clamp01((mats[at(ru, rv)] - (1.3 - 1.8 * matted)) * 1.5) : 0;
+    const off = (isG ? 0.08 * (0.4 + 0.6 * loose) : 0.35 * (0.5 + 0.5 * loose)) * hash(f, 7, 493) + (isG ? 0.32 * (0.25 + 0.75 * loose) * hash(ci, cj, 435) : 0) // its own lean, and its lock's
+      + (fly ? 0.55 * hash(f, 33, 499) : 0);                            // a flyaway goes its own way
+    const wAmp = fly ? 0.05 * L : (isG ? 0.25 + 1.2 * wave * wave : 1.1) * wave * L * 0.12, wN = fly ? 0.25 + 0.2 * rnd(f, 5) : isG ? 0.6 + rnd(f, 5) : 2 + 3 * rnd(f, 5), wPh = rnd(f, 6) * 6.283;
+    const tone = (1 + 0.16 * (0.45 + 0.55 * loose) * hash(f, 11, 495)) * (1 + 0.07 * loose * hash(ci, cj, 497)) * (1 - 0.25 * mt);
+    const band = isG ? (0.12 + 0.25 * rnd(f, 12)) * (rnd(f, 14) < 0.85 ? 1 : 0) : 0; // pale tip band, as a share of the length
+    const layer = fly ? 0.75 : isG ? 0.4 + 0.12 * rnd(f, 9) : 0.12 + 0.18 * rnd(f, 9);
+    const sidF = rnd(f, 13), steps = Math.max(2, Math.ceil(L / step));
+    let X = ru, Y = rv, a = flowAt(ru, rv) + off, out = nrec * (P * 3 + 4), nj = 0;
+    // Pull toward the lock: the hair's sideways offset from the lock axis, closed toward the tip.
+    // Two sizes: the hair first joins its small clump, and the small clumps join the lock. lat is
+    // the hair's offset from the lock's axis, latS its small clump's; tip is where it ends up.
+    let lat = 0, latS = 0;
+    if (isG) {
+      const a0 = flowAt(cx, cy), nx0 = -Math.sin(a0), ny0 = Math.cos(a0);
+      lat = (ru - cx) * nx0 + (rv - cy) * ny0;
+      latS = (sx - cx) * nx0 + (sy - cy) * ny0;
+    }
+    const pull = isG && !fly ? Math.min(0.95, ck * (1.4 + 0.3 * mt)) : 0;
+    const pull2 = isG && !fly ? Math.min(0.95, clump2 * (1.2 + 0.3 * mt)) : 0;
+    const shift = latS * (1 - pull) + (lat - latS) * (1 - pull2) * (1 - pull) - lat;
+    let pside = 0;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      if (k) {
+        const fa = flowAt(X, Y) + off;
+        // Turn gently toward the flow where the hair now is (hairs are stiff: they bend slowly).
+        let d = fa - a; d = Math.atan2(Math.sin(d), Math.cos(d));
+        a += d * (fly ? 0.03 : isG ? 0.12 : 0.25);
+        const side = wAmp * Math.sin(6.283 * wN * t + wPh) + shift * (t * t * (3 - 2 * t));
+        const ds = side - pside; pside = side;
+        X += Math.cos(a) * L / steps - Math.sin(a) * ds;
+        Y += Math.sin(a) * L / steps + Math.cos(a) * ds;
+      }
+      const dir = Math.atan2(Math.sin(a), Math.cos(a));
+      // Height: guards ride over the underfur and rise a little toward the tip; a lock is
+      // highest along its axis, so locks read round and the gaps sink.
+      const sm = t * t * (3 - 2 * t), now = lat + shift * sm;
+      const axis = isG ? 1 - Math.min(1, Math.abs(now) / (0.5 / LC)) : 0;
+      const axis2 = isG ? 1 - Math.min(1, Math.abs(now - latS * (1 - pull * sm)) / (0.5 / LC2)) : 0;
+      const z = (layer + (isG ? 0.6 : 0.1) * Math.sin(1.571 * t) + (isG ? 0.3 * axis + 0.4 * clump2 * axis2 : 0)) * (1 - 0.5 * mt);
+      // Light: darker at the root (shadowed by the hairs above), lighter where exposed.
+      const lit = (isG ? 0.6 + 0.15 * (1 - loose) + (0.55 - 0.2 * (1 - loose)) * t ** 0.7 : 0.55 + 0.15 * (1 - loose) + 0.3 * t) * (1 - 0.4 * depth * (1 - t) ** 2);
+      const tp = band > 0 ? Math.min(1, tipAmt * 1.25) * clamp01((t - (1 - band)) / (band * 0.3)) * (1 - 0.35 * clamp01((t - 0.93) / 0.07)) : 0;
+      const r = R * (1 - 0.92 * t ** 1.6);                            // tapers to a point
+      const rp = r * n, cxp = X * n - 0.5, cyp = Y * n - 0.5, nx = -Math.sin(a), ny = Math.cos(a);
+      const ext = Math.ceil(rp + 1);
+      const ix0 = Math.floor(cxp), iy0 = Math.floor(cyp);
+      for (let yy = iy0 - ext + 1; yy <= iy0 + ext; yy++) {
+        if (clipRows) { const ry = ((yy % n) + n) % n; if (ry < by0 || ry >= by1) continue; }
+        for (let xx = ix0 - ext + 1; xx <= ix0 + ext; xx++) {
+        const ddx = xx - cxp, ddy = yy - cyp;
+        const across = Math.abs(ddx * nx + ddy * ny), along = Math.abs(ddx * ny - ddy * nx);
+        if (along > 0.75) continue;
+        const c = clamp01(rp + 0.5 - across) * (rp < 0.5 ? rp * 2 : 1);
+        if (c <= 0.02) continue;
+        const i = (((yy % n) + n) % n) * n + (((xx % n) + n) % n);
+        const zz = z + 0.02 * (1 - across / (rp + 0.5));
+        if (zz < Z[i] - 0.015) continue;                               // hidden under a hair on top
+        const q = Math.min(1, c * 1.15);
+        const sv = lit * tone * (0.9 + 0.1 * (1 - across / (rp + 0.5)));
+        shade[i] += (sv - shade[i]) * q;
+        tip[i] += (tp - tip[i]) * q;
+        if (c >= 0.5) {
+          Z[i] = Math.max(Z[i], zz); lab[i] = L0; c2[i] = Math.cos(2 * dir); s2[i] = Math.sin(2 * dir);
+          fx[i] = Math.cos(dir); fy[i] = Math.sin(dir); gloss[i] = isG ? 1 : 0; loft[i] = z; if (sid) sid[i] = sidF; if (root) root[i] = RK; if (rt) rt[i] = t;
+        }
+        }
+      }
+      while (rec && isG && nj < P && Math.round((nj * steps) / (P - 1)) === k) {
+        rec[out + nj * 3] = X; rec[out + nj * 3 + 1] = Y; rec[out + nj * 3 + 2] = 0.5 * Math.sin(1.571 * t) * Lg * (0.6 + 0.4 * layer);
+        nj++;
+      }
+    }
+    if (rec && isG) {
+      rec[out + P * 3] = L0; rec[out + P * 3 + 1] = R; rec[out + P * 3 + 2] = 1; rec[out + P * 3 + 3] = tone;
+      nrec++;
+    }
+  };
+  const groomed = (f, ru, rv, L) => {
+    if (!GR) return L;
+    const k = gi(ru, rv);
+    if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) return 0;
+    L *= GR.len[k] * (1 - 0.45 * GR.lift[k]);
+    return L * n < 1 ? 0 : L;
+  };
+  // Underfur first, then the guard hairs over it.
+  for (let f = 0; f < nU; f++) {
+    const ru = rnd(f, 1), rv = rnd(f, 2);
+    if (far(rv, 2 * Lu * 1.4)) continue;
+    const L = groomed(f, ru, rv, Lu * (0.6 + 0.8 * rnd(f, 3)));
+    if (L > 0 && !far(rv, L)) hair(f, false, ru, rv, L, Ru * (0.8 + 0.4 * rnd(f, 4)), 0, 0, 0, 0);
+  }
+  for (let f = 0; f < nG; f++) {
+    const id = f + 7919 * 31, ru = rnd(id, 1), rv = rnd(id, 2);
+    const fly = rnd(id, 31) < stray;
+    const L = groomed(id, ru, rv, Lg * (0.7 + 0.55 * rnd(id, 3)) * (fly ? 1.15 : 1));
+    if (!(L > 0) || far(rv, L)) continue;
+    const [, , ci, cj, cx, cy] = voronoi(ru, rv, LC, 0.45, 433);
+    const [, , , , sx, sy] = voronoi(ru, rv, LC2, 0.45, 439);
+    // Clump painted on the groom (the Clump brush, or the Fur clump channel in Painter) adds to it.
+    const ck = GR ? Math.min(1, clumpK + GR.clump[gi(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1)]) : clumpK;
+    hair(id, true, ru, rv, L, Rg * (0.75 + 0.5 * rnd(id, 4)) * (fly ? 0.8 : 1), ci, cj, cx, cy, sx, sy, ck, fly);
+  }
+  }
+  if (band) return null;
+  // Depth: what lies low under its neighbours gets less light (the gaps between locks go dark).
+  const zb = blur(Z, n, Math.max(1.5 / n, Lg * 0.08));
+  for (let i = 0; i < N; i++) {
+    const occl = clamp01(0.62 + 1.4 * (Z[i] - zb[i]));
+    shade[i] *= 1 - 0.38 * (1 - 0.6 * soft) * (0.4 + 0.6 * loose) * (1 - occl);
+  }
+  // The coat's colour is the colour it shows overall: a white fox is white, not grey. Light and
+  // shade vary around 1 instead of only darkening it.
+  let sum = 0;
+  for (let i = 0; i < N; i++) sum += shade[i];
+  const lift = 0.92 / Math.max(0.2, sum / N);
+  const con = 1 - 0.5 * soft;
+  for (let i = 0; i < N; i++) shade[i] = Math.min(1.25, 0.92 + (shade[i] * lift - 0.92) * con);
+  if (depth > 0) {
+    // Lock-sized shadow: what lies below the coat round it (the gaps between locks, the skin) goes dark.
+    const zl = blur(Z, n, Math.max(2 / n, Lg * 0.3));
+    for (let i = 0; i < N; i++) shade[i] *= 1 - 0.5 * depth * (1 - clamp01(0.55 + 2.2 * (Z[i] - zl[i])));
+  }
+  h.set(Z);
+  let lmax = 1e-6;
+  for (let i = 0; i < N; i++) if (loft[i] > lmax) lmax = loft[i];
+  for (let i = 0; i < N; i++) loft[i] /= lmax;
+  return { len: 0.45 * Lg, strands: rec ? rec.subarray(0, nrec * (P * 3 + 4)) : null, P, Lt: Lg, tipW: 0.08, pelt: true };
+}
+
 // Curly locks, as in sheepskin or Mongolian lamb: each lock is a bundle of fine fibres twisted
 // round one shared path that is crimped into tight waves. Toward the tip the fibres fan apart,
 // thin out and stray, so the ends go wispy. Locks overlap, over a soft undercoat of short fluff.
@@ -650,25 +917,29 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
   const g = mat.ground, N = n * n;
   const puff = g.puff ?? 0.7, curl = g.curl ?? 0.8, dens = g.density ?? 1;
   const tipAmt = g.tip ?? 0, comb = ((g.angle ?? 90) * Math.PI) / 180;
+  const GR = mat.groom || null, TT = GR ? GR.T : 1, gA = GR ? groomAngles(GR, comb) : null, gi = GR ? groomIndex(GR) : null;
+  const combAt = GR ? (u, v) => gA[gi(u, v)] : () => comb;
   const Lt = (0.05 + 0.13 * puff) * s;                                   // lock length
   const thick = g.thick ?? 1, tipW = Math.max(0.05, Math.min(1, g.tipWidth ?? 0.3));
   const Rf = (0.0011 * s * thick) / Math.sqrt(dens);                     // fibre radius
   const fan = 0.4 + 2.6 * (1 - tipW);                                    // how far the tips split
-  const flow = fbm(n, 3, 2, 401);
+  const flow = fbm(n, Math.round(3 * TT), 2, 401);
   const wear = mat.wear || {}, matted = wear.matted ?? 0, wseed = ((wear.seed ?? 1) | 0) * 101;
-  const mats = matted > 0 ? fbm(n, 5, 3, wseed + 7) : null, matFlow = matted > 0 ? fbm(n, 2, 2, wseed + 8) : null;
-  const brush = mat.strokes?.length ? combField(mat.strokes, n) : null;
+  const mats = matted > 0 ? fbm(n, Math.round(5 * TT), 3, wseed + 7) : null, matFlow = matted > 0 ? fbm(n, Math.round(2 * TT), 2, wseed + 8) : null;
+  const brush = !GR && mat.strokes?.length ? combField(mat.strokes, n) : null;
   const at = (u, v) => Math.min(n - 1, Math.floor(((u % 1) + 1) % 1 * n)) + Math.min(n - 1, Math.floor(((v % 1) + 1) % 1 * n)) * n;
-  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid } = F;
-  const Z = new Float32Array(N), fz = fbm(n, 64, 3, 471);
+  const { h, shade, c2, s2, lab, tip, gloss, loft, fx, fy, sid, root } = F;
+  const Z = new Float32Array(N), fz = fbm(n, Math.round(64 * TT), 3, 471);
   // Undercoat: short crimped fluff, so the gaps between locks read soft, not as holes.
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = y * n + x;
     lab[i] = labelAt((x + 0.5) / n, (y + 0.5) / n);
+    if (root) root[i] = rootKey((x + 0.5) / n, (y + 0.5) / n);
     shade[i] = 0.5 + 0.1 * fz[i];
     tip[i] = tipAmt * 0.25;
-    c2[i] = Math.cos(2 * comb); s2[i] = Math.sin(2 * comb);
-    fx[i] = Math.cos(comb); fy[i] = Math.sin(comb);
+    const ca0 = combAt((x + 0.5) / n, (y + 0.5) / n);
+    c2[i] = Math.cos(2 * ca0); s2[i] = Math.sin(2 * ca0);
+    fx[i] = Math.cos(ca0); fy[i] = Math.sin(ca0);
   }
   const rnd = (a, b) => (hash(a, b, 479) + 1) / 2;
   const steerTo = (a, u, v) => {
@@ -679,27 +950,37 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
     return Math.atan2(vy, vx);
   };
   const W0 = 0.085 * Lt;                                                 // a lock's half width
-  const big = Math.min(40000, Math.round((1.9 * dens) / (Lt * 2 * W0)));
+  const big = Math.min(40000 * Math.min(16, TT * TT), Math.round((1.9 * dens) / (Lt * 2 * W0)));
   const fluff = Math.round(big * 0.7), total = big + fluff;
-  const P = 8, depthK = 0.5, stepPx = 0.6;
+  // Draft (mat.quick, for previews while a slider moves): a third of the fibres, thicker, in longer steps.
+  const quick = !!mat.quick, P = 8, depthK = 0.5, stepPx = quick ? 1.1 : 0.6;
   const recs = [];
   for (let f = 0; f < total; f++) {
     const small = f >= big;                                              // a short fluff lock
-    const ru = rnd(f, 1), rv = rnd(f, 2), L0 = labelAt(ru, rv);
+    const ru = rnd(f, 1), rv = rnd(f, 2), L0 = labelAt(ru, rv), RK = root ? rootKey(ru, rv) : 0;
     const zl = L0 > 0 ? 0.4 + (zones[L0 - 1].puff ?? 0.6) : 1;
     const mt = mats ? clamp01((mats[at(ru, rv)] - (1.3 - 1.8 * matted)) * 1.5) : 0;
-    const L = Lt * (0.65 + 0.7 * rnd(f, 3)) * zl * (small ? 0.32 : 1) * (1 - 0.35 * mt);
-    let a = comb + (0.2 + 0.4 * curl) * Math.PI * hash(f, 4, 481) * (small ? 2 : 1) + curl * 0.8 * flow[at(ru, rv)];
+    let L = Lt * (0.65 + 0.7 * rnd(f, 3)) * zl * (small ? 0.32 : 1) * (1 - 0.35 * mt);
+    let glift = 0;
+    if (GR) {
+      const k = gi(ru, rv);
+      if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
+      glift = GR.lift[k];
+      L *= GR.len[k] * (1 - 0.4 * glift);
+      if (L * n < 1) continue;
+    }
+    const combR = combAt(ru, rv);
+    let a = combR + (0.2 + 0.4 * curl) * Math.PI * hash(f, 4, 481) * (small ? 2 : 1) + curl * 0.8 * flow[at(ru, rv)];
     a = steerTo(a, ru, rv);
-    if (mt > 0) { const ma = comb + 2.2 * matFlow[at(ru, rv)]; a = Math.atan2((1 - mt) * Math.sin(a) + mt * Math.sin(ma), (1 - mt) * Math.cos(a) + mt * Math.cos(ma)); }
+    if (mt > 0) { const ma = combR + (GR ? 0.5 : 2.2) * matFlow[at(ru, rv)]; a = Math.atan2((1 - mt) * Math.sin(a) + mt * Math.sin(ma), (1 - mt) * Math.cos(a) + mt * Math.cos(ma)); }
     const dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx;
     // The crimp: tight waves along the lock, a little helical, so each turn catches the light.
     const waves = (1.5 + 4.5 * curl) * (0.8 + 0.4 * rnd(f, 5)) * (small ? 0.7 : 1);
     const W = W0 * (L / Lt) * (0.75 + 0.5 * rnd(f, 8)) * (small ? 0.6 : 1);
     const A = W * (0.3 + 1.1 * curl) * (1 - 0.5 * mt), ph = rnd(f, 6) * 2 * Math.PI;
-    const tw = 0.6 + 1.2 * rnd(f, 7), layer = rnd(f, 9) * (small ? 0.35 : 1);
+    const tw = 0.6 + 1.2 * rnd(f, 7), layer = rnd(f, 9) * (small ? 0.35 : 1) + 0.4 * glift;
     const tone = (1 + 0.1 * hash(f, 11, 483)) * (1 - 0.22 * mt) * (small ? 0.88 : 1);
-    const K = Math.max(3, Math.min(48, Math.round(W / (Rf * 0.65))));
+    const K = Math.max(3, Math.min(48, Math.round(W / (Rf * 0.65) / (quick ? 3 : 1))));
     // The crimp is a coil seen from above: it loops back along the lock as well as side to side.
     const Aa = A * (0.1 + 0.9 * curl * curl), flat = 1 - 0.55 * mt, arc = 1 + (2 * Math.PI * waves * (A + Aa)) / Math.max(1e-6, L) * 0.75;
     for (let j = 0; j < K; j++) {
@@ -707,7 +988,7 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
       const oj = ((j + 0.5) / K) * 2 - 1, th = rnd(fj, 22) * 2 * Math.PI;
       const Lj = L * (0.78 + 0.27 * rnd(fj, 23)) * (stray ? 1.08 : 1);
       const pj = (rnd(fj, 24) - 0.5) * (stray ? 5 : 2);                  // its own crimp phase, near the tip
-      const ftone = 0.82 + 0.3 * rnd(fj, 27), sidF = rnd(fj, 25), rpx = Rf * n * (0.8 + 0.4 * rnd(fj, 26)), R = Math.ceil(rpx + 0.5);
+      const ftone = 0.82 + 0.3 * rnd(fj, 27), sidF = rnd(fj, 25), rpx = Rf * n * (0.8 + 0.4 * rnd(fj, 26)) * (quick ? 1.7 : 1), R = Math.ceil(rpx + 0.5);
       const steps = Math.max(2, Math.ceil((Lj * arc * n) / stepPx));
       const rec = keep && !small ? new Float32Array(P * 3 + 4) : null;
       let ox = ru * n, oy = rv * n, nj = 0;
@@ -742,7 +1023,7 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
           const z = depthK * zc + 0.04 * sq;
           if (z <= Z[i]) continue;
           Z[i] = z; shade[i] = sh * (0.9 + 0.1 * sq); lab[i] = L0; c2[i] = cc; s2[i] = ss; fx[i] = dx; fy[i] = dy;
-          tip[i] = tp; gloss[i] = 0; loft[i] = top; if (sid) sid[i] = sidF;
+          tip[i] = tp; gloss[i] = 0; loft[i] = top; if (sid) sid[i] = sidF; if (root) root[i] = RK;
         }
       }
       if (rec) { rec[P * 3] = L0; rec[P * 3 + 1] = Rf; rec[P * 3 + 2] = 0; rec[P * 3 + 3] = tone; recs.push(rec); }
@@ -757,7 +1038,7 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
   return { len: 0.42 * Lt, strands: rec, P, Lt, tipW, crimp: 1.5 + 4.5 * curl };
 }
 
-function ground(mat, n, cnt, m, zones, cols, full = false) {
+function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
   const g = mat.ground, N = n * n;
   const h = new Float32Array(N), shade = new Float32Array(N), c2 = new Float32Array(N), s2 = new Float32Array(N);
   let rough = 0.88, sheen = g.sheen ?? 0.1, op = null, col = null, roughA = null, metal = 0, grout = null, labA = null, groutA = null;
@@ -825,21 +1106,52 @@ function ground(mat, n, cnt, m, zones, cols, full = false) {
     }
     rough = sheen < 0.15 ? 0.92 : 0.6;
   } else if (hairy) {
-    const sc = (mat.scale ?? 1) * (BASE_TILE_CM / Math.max(1, mat.tileCm ?? BASE_TILE_CM));
+    // Groomed on a model, the map spans the model's whole layout, T tiles of fur across.
+    const sc = (mat.scale ?? 1) * (BASE_TILE_CM / Math.max(1, mat.tileCm ?? BASE_TILE_CM)) / (mat.groom ? mat.groom.T : 1);
     labA = new Uint8Array(N);
     const F = { h, shade, c2, s2, lab: labA, tip: new Float32Array(N), gloss: new Uint8Array(N), loft: new Float32Array(N),
-      fx: new Float32Array(N), fy: new Float32Array(N), sid: new Float32Array(N) };
-    const res = (g.type === "curly" ? locks : strands)(mat, n, sc, centreLabel, zones, F, full);
+      fx: new Float32Array(N), fy: new Float32Array(N), sid: new Float32Array(N), root: new Uint32Array(N), rt: new Float32Array(N) };
+    // Drawing the hairs is most of the bake. A caller that keeps a cache (the fur generator)
+    // gets them back when only colours, tips colour or sheen changed: none of those move a hair.
+    const hk = hairCache && `${hairCache.key}|${n}|${sc}|${full}|${mat.quick ? 1 : 0}|${JSON.stringify({ ...g, tipColour: 0, sheen: 0 })}|${JSON.stringify(mat.wear || {})}|${JSON.stringify(mat.strokes || null)}|${mat.groom ? mat.groom.key : ""}`;
+    const hit = hk && hairCache.store.get(hk);
+    let res;
+    if (hit) {
+      for (const k of Object.keys(F)) F[k].set(hit.F[k]);
+      res = hit.res;
+    } else {
+      res = (g.type === "curly" ? locks : g.pelt ? pelt : strands)(mat, n, sc, centreLabel, zones, F, full);
+      if (hk) {
+        const copy = {};
+        for (const k of Object.keys(F)) copy[k] = F[k].slice();
+        hairCache.store.set(hk, { F: copy, res });
+        while (hairCache.store.size > (hairCache.max ?? 4)) hairCache.store.delete(hairCache.store.keys().next().value);
+      }
+    }
     loft = res.len;
-    fur = { loft: F.loft, sid: F.sid, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt, tipW: res.tipW, crimp: res.crimp || 0 };
+    fur = { rt: F.rt, soft: g.soft ?? 0.6, depth: g.pelt ? g.depth ?? 0.5 : 0, pelt: !!res.pelt, loft: F.loft, sid: F.sid, fx: F.fx, fy: F.fy, strands: res.strands, P: res.P, Lt: res.Lt, tipW: res.tipW, crimp: res.crimp || 0 };
     col = new Float32Array(N * 3);
     roughA = new Float32Array(N);
     // Guard hairs are smoother than the underfur, so they catch a brighter, tighter highlight.
-    const base = g.type === "shag" ? 0.85 : g.type === "curly" ? 0.8 : 0.66, tc = hexLin(g.tipColour);
+    const soft = g.soft ?? 0.6;
+    const base = g.type === "shag" ? 0.85 : g.type === "curly" ? 0.8 : 0.66 + 0.14 * soft, tc = hexLin(g.tipColour);
+    const glossy = 0.22 * (1 - 0.6 * soft);
+    // Fur colours painted on the model (mat.furColour: linear RGB on an S x S grid over the
+    // layout): each hair takes the colour painted at its root, in place of the coat colour.
+    const FC = mat.furColour || null, pc = new Float32Array(3);
     for (let i = 0; i < N; i++) {
-      const c = cols[labA[i]], t = F.tip[i];
+      let c = cols[labA[i]];
+      if (FC && labA[i] === 0) {
+        const r = F.root[i], u = (r % ROOT_Q + 0.5) / ROOT_Q, v = (Math.floor(r / ROOT_Q) + 0.5) / ROOT_Q;
+        const j = (Math.min(FC.S - 1, Math.floor(v * FC.S)) * FC.S + Math.min(FC.S - 1, Math.floor(u * FC.S))) * 3;
+        pc[0] = FC.rgb[j]; pc[1] = FC.rgb[j + 1]; pc[2] = FC.rgb[j + 2];
+        c = pc;
+      }
+      const t = F.tip[i];
       for (let k = 0; k < 3; k++) col[i * 3 + k] = c[k] + (tc[k] - c[k]) * t;
-      roughA[i] = F.gloss[i] ? base - 0.22 : base;
+      // Shine in streaks, as on real fur: each strand a little smoother or rougher than the next
+      // (the same all along it), and the tips rougher than the middle (worn, split ends).
+      roughA[i] = (F.gloss[i] ? base - glossy : base) + (res.pelt ? 0.34 * (F.sid[i] - 0.5) + 0.08 * F.rt[i] * F.rt[i] : 0);
     }
     rough = base;
   } else if (g.type === "velvet") {
@@ -1153,7 +1465,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
 
   const brush = mat.strokes?.length ? brushField(mat.strokes, n) : null;
   // Cellular grounds depend on the pattern, so only plain cloth and surfaces are cached.
-  let gr = CELLULAR.has(mat.ground.type) ? ground(mat, n, cnt, m, zones, cols, !!opt.full)
+  let gr = CELLULAR.has(mat.ground.type) ? ground(mat, n, cnt, m, zones, cols, !!opt.full, opt.hairCache || null)
     : groundCache(`${n}:${JSON.stringify(mat.ground)}:${mat.scale ?? 1}:${mat.tileCm ?? BASE_TILE_CM}`, n, () => ground(mat, n, cnt, m, zones, cols));
   // Carving needs room to go down, so lift the ground when anything is incised (on a copy).
   if (zones.some((z) => z.type === "incised")) { gr = { ...gr, h: Float32Array.from(gr.h, (v) => v + 0.3) }; }
@@ -1403,14 +1715,15 @@ export function bake(masks, n, palette, mat, opt = {}) {
       const ch = new Float32Array(N);
       for (let i = 0; i < N; i++) ch[i] = A[i * 3 + c];
       const b = blur(ch, n, sig);
-      for (let i = 0; i < N; i++) A[i * 3 + c] = 0.55 * A[i * 3 + c] + 0.45 * b[i];
+      const kb = (gr.fur.pelt ? 0.15 : 0.45) + 0.3 * gr.fur.soft;   // a pelt's hairs are drawn anti-aliased already
+      for (let i = 0; i < N; i++) A[i * 3 + c] = (1 - kb) * A[i * 3 + c] + kb * b[i];
     }
   }
 
   // Slow dye variation, so large areas of one colour do not look printed.
   const jitter = fbm(n, 8, 3, 3 + seed);
   const jitter2 = fbm(n, 48, 2, 5 + seed);
-  const amp1 = 0.06 + 0.09 * wear.variation, amp2 = 0.035 + 0.035 * wear.variation;
+  const amp1 = (0.06 + 0.09 * wear.variation) * (gr.fur && gr.fur.pelt ? 0.3 : 1), amp2 = 0.035 + 0.035 * wear.variation;
   const grime = wear.dirt > 0 || wear.tarnish > 0 ? fbm(n, 5, 4, seed + 4) : null;
   const sun = wear.fade > 0 ? fbm(n, 4, 3, seed + 5) : null;
   const dirtMask = wear.dirt > 0 ? new Float32Array(N) : null, fadeMask = wear.fade > 0 ? new Float32Array(N) : null;
@@ -1435,12 +1748,19 @@ export function bake(masks, n, palette, mat, opt = {}) {
   let k = ((opt.strength ?? 1) * n) / 64;
   // Fur: the light follows the coat more than each hair's edge, so the normals come from a
   // softened height and are gentler; otherwise every hair edge is a crease and the fur looks like straw.
-  let Hn = H;
+  let Hn = H, hlock = null;
   if (furry) {
-    const hb = blur(H, n, 1.6 / 1024);
+    const sf = gr.fur.soft;
+    const hb = blur(H, n, (1.6 + 2 * sf) / 1024);
     Hn = new Float32Array(N);
-    for (let i = 0; i < N; i++) Hn[i] = 0.35 * H[i] + 0.65 * hb[i];
-    k *= 0.6;
+    const kh = (gr.fur.pelt ? 0.55 : 0.35) * (1 - 0.6 * sf);
+    // Each hair's height is written whole pixels at a time, so its edges are stairs; a slight
+    // blur (under a pixel) takes the stairs out of the hair detail before it becomes normals.
+    const hs = sf > 0 ? blur(H, n, (0.45 + 0.6 * sf) / n) : H;
+    // Depth: the locks' own relief, from the height blurred to about a lock's width.
+    const dp = gr.fur.depth || 0, hl = hlock = dp > 0 ? blur(H, n, Math.max(3 / n, (gr.fur.Lt || 0.05) * 0.2)) : null;
+    for (let i = 0; i < N; i++) Hn[i] = kh * hs[i] + (1 - kh) * hb[i] + (hl ? 2.5 * dp * hl[i] : 0);
+    k *= 0.6 * (1 - 0.35 * sf);
   }
   const nrm = new Uint8ClampedArray(N * 4), alb = new Uint8ClampedArray(N * 4);
   const dir = new Uint8ClampedArray(N * 4), orm = new Uint8ClampedArray(N * 4);
@@ -1504,7 +1824,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
       dir[p + 1] = (D2s[i] / dl) * 127.5 + 127.5;
       dir[p + 2] = clamp01(S[i] * Math.min(1, dl * 1.5)) * 255 + 0.5;
       dir[p + 3] = 255;
-      ao[i] = Math.min(1, Math.max(furry ? 0.68 : 0.5, 1 - 1.5 * Math.max(0, ao1[i] - H[i]) - 0.8 * Math.max(0, ao2[i] - H[i])));
+      ao[i] = Math.min(1, Math.max(furry ? 0.68 + 0.2 * gr.fur.soft - 0.3 * gr.fur.depth : 0.5, 1 - 1.5 * Math.max(0, ao1[i] - H[i]) - 0.8 * Math.max(0, ao2[i] - H[i]) - (hlock ? 1.5 * gr.fur.depth * Math.max(0, hlock[i] - H[i]) : 0)));
       orm[p] = ao[i] * 255 + 0.5;
       orm[p + 1] = clamp01(R[i]) * 255 + 0.5;
       orm[p + 2] = clamp01(M[i]) * 255 + 0.5;
@@ -1530,7 +1850,8 @@ export function bake(masks, n, palette, mat, opt = {}) {
       fv[i * 4 + 2] = (Math.atan2(ffy[i], ffx[i]) / (2 * Math.PI) + 0.5) * 255 + 0.5; fv[i * 4 + 3] = 255;
     }
     out.furView = fv;
-    if (opt.full) {
+    // furMaps: the fur's own maps (flow, anisotropy, strand ID, root) without the rest of a full bake.
+    if (opt.full || opt.furMaps) {
       // Flow: the way the hair lies, R = x (right) and G = y (down the texture), 0.5 = none.
       const fw = new Uint8ClampedArray(N * 4);
       for (let i = 0; i < N; i++) {
@@ -1538,6 +1859,22 @@ export function bake(masks, n, palette, mat, opt = {}) {
         fw[i * 4 + 2] = 128; fw[i * 4 + 3] = 255;
       }
       out.flow = fw;
+      // Anisotropy angle (Painter: 0..1 is a full turn from the U axis, V up). A hair's highlight
+      // is the same either way along it, so it is kept to half a turn.
+      const an = new Uint8ClampedArray(N * 4);
+      for (let i = 0; i < N; i++) {
+        let a = Math.atan2(-gr.fur.fy[i], gr.fur.fx[i]);
+        if (a < 0) a += Math.PI;
+        an[i * 4] = (a / (2 * Math.PI)) * 255 + 0.5; an[i * 4 + 3] = 255;
+      }
+      out.aniso = an;
+      if (gr.fur.pelt) {
+        // Strand ID (a random grey per strand) and Root (dark at the root, white at the tip), as
+        // hair-card textures carry them: masks for colour variation and root-to-tip changes.
+        const one = (f) => { const g = new Uint8ClampedArray(N * 4); for (let i = 0; i < N; i++) { g[i * 4] = clamp01(f(i)) * 255 + 0.5; g[i * 4 + 3] = 255; } return g; };
+        out.strandId = one((i) => gr.fur.sid[i]);
+        out.rootMap = one((i) => gr.fur.rt[i]);
+      }
       const st = gr.fur.strands;
       if (st) {
         // Strands for real hair: per strand, 8 points (u, v, height, in tiles), then root colour

@@ -206,6 +206,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             self._json(res)
             return
+        if url.path == "/api/groom":
+            # The Fur groom view saves its groom beside the mesh the Painter panel exported.
+            q = parse_qs(url.query)
+            g, name = q.get("g", [""])[0], q.get("file", [""])[0]
+            if not SAFE.match(g) or name not in ("groom.bin", "groom.json") or len(body) > 64_000_000:
+                self._json({"error": "bad name"}, 400)
+                return
+            d = os.path.join(EXPORTS, "_painter_fur", "groom", g)
+            os.makedirs(d, exist_ok=True)
+            tmp = os.path.join(d, name + ".part")
+            with open(tmp, "wb") as f:
+                f.write(body)
+            os.replace(tmp, os.path.join(d, name))
+            self._json({"ok": True})
+            return
         if url.path == "/api/export":
             q = parse_qs(url.query)
             folder, name = q.get("folder", [""])[0], unquote(q.get("file", [""])[0])

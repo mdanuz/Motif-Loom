@@ -552,6 +552,42 @@ Coyote, Grey wolf, Raccoon, Brown bear, Long-haired dog. Spotted and striped: Ti
 Fluffy: Angora rabbit, Highland cattle. Wool, on Curly locks: Persian lamb (karakul), Mongolian
 lamb, Shearling, Mohair, Suri alpaca. They are starting points: lengths are given for a 30 cm tile.
 Each hair takes the colour of the pattern under its root, so on a busy pattern the coat streaks.
+The animal furs (all but the woolly Curly locks ones) are drawn as a real pelt: a woolly underfur
+under long guard hairs that follow one smooth flow, gather into locks with shadowed gaps (each
+animal sets how much they clump), lie over each other like shingles, taper to points and carry a
+pale or dark tip band, all drawn anti-aliased. Clumps come in two sizes, as in XGen and Houdini
+grooms: hairs gather into small clumps and the small clumps into locks, and a few guard hairs fly
+away from both. The panel's **Clumps**, **Small clumps** and **Flyaways** sliders (shown for these
+furs) set them, and Clump painted on a groom adds to Clumps where it is painted. Sleek coats (seal, cowhide) lie flat and even;
+coats with no guard hairs (chinchilla, rex, angora) are all underfur.
+**Softness** (Coarse to Silky, 0.6 by default) sets how much of each hair shows: soft fur has finer
+hairs, lighter gaps, less shade from hair to hair and normals that follow the coat's shape more than
+each hair's edge (0 is the old, wiry look). **Depth** (0.5 by default) is the layering at the size of the locks,
+apart from Softness: the gaps between locks go dark, each hair darkens toward the skin, and the
+locks stand out in the normals and the AO map, so a soft coat still reads deep. The shine is
+streaky, as on real fur (each strand a little smoother or rougher than the next, the tips rougher),
+and the Fuzz layer takes the coat's own colour, standing in for hair's second, tinted highlight.
+Each full bake also writes **Strand ID** (a random grey per strand) and **Root** (dark at the root,
+white at the tip) maps, as hair-card textures carry them; in Painter they are in the shelf under
+Motif Loom Fur, to use as masks for strand-to-strand colour variation or root-to-tip changes. Full
+bakes in Painter now also write the Flow and Anisotropy maps (only the full bakes, not the previews). In Painter the fur also gets a stronger Fuzz layer
+(0.85 by default) and an Anisotropy map, so the highlight runs along the groom as on real fur.
+**Stripes follow the hair** (on by default, under Markings angle): on a groomed model the markings
+are laid across the hair everywhere, so stripes run round the body where the hair runs back and
+turn into rings where it runs down a leg, and they carry on over UV seams. The groom view solves two
+coordinates over the model's surface, one along the hair and one across it (a least-squares solve
+over the same network as the flow, about 0.1 s), draws the markings in them live, and Bake to
+Painter sends them with the groom (in groom.json). Markings angle then tilts the stripes: 90° is
+straight across the hair. Re-combing re-aims the stripes.
+**Markings tools** in the groom view, for the face and anything the made pattern does not give:
+**Stripe** draws a stripe along your stroke (with lazy mouse), swelling in the middle and tapering
+to points at both ends, as wide as the brush (Alt-draw cuts a gap through the stripes instead);
+**Ink** paints the markings colour (eye rims, nose, ear backs); **Pale** paints the pale colour
+(white cheeks, muzzle, the spots over the eyes, belly), with stripes still showing through it;
+**Clear marks** clears the made markings back to the plain coat so you can draw your own (Alt brings
+them back). All of them mirror, undo, and are saved with the groom (Bake to Painter and Save groom…)
+as a 1024 px layer over the UV layout. Brush sizes are now measured on the model's surface, so a
+brush by the edge of a UV island no longer reaches into another island.
 **Solid coat**, under the presets whenever the ground is fur, shag or curly locks, colours Ink and
 every Fill like the ground for one even coat (Undo brings the colours back).
 
@@ -654,8 +690,111 @@ With two colour sets the rebuild is as close as with one (median 1 of 255 at 512
 |---|---|---|
 | Blender | `tools/blender_motifloom.py` | Yes, Blender 5.1 render: DirectX and OpenGL exports match exactly, recolour (with colour sets) and lace cut-outs work |
 | Unreal Engine 5 | `tools/unreal_motifloom.py` | Yes, UE 5.6 headless: textures, both materials and the instance build correctly, with Ink2, FillA2, FillB2 parameters for colour sets. Not viewed in a lit viewport |
-| Substance Painter | `tools/substance_painter_motifloom.py` | No, Painter was not running |
+| Substance Painter | `tools/substance_painter_motifloom.py` | Yes, Painter 2026: imports an export into a folder layer (OpenPBR channel names, a Fuzz layer for fur; Height left out when a Normal map is there, as it would double the relief), and the Fur generator panel below |
 | Unity (Built-in, URP) | `tools/unity/Editor/MotifLoomImporter.cs` | No, Unity is not installed (the recolour window lists colour-set colours when the export has them) |
+
+**Fur generator in Substance Painter.** The Painter plugin adds a **Motif Loom Fur** panel
+(Motif Loom > Fur generator) that works like a generator: pick one of the 30 furs, set Length,
+Curl (Crimp on curly locks), Density, Guard hairs, Thickness, Tip width, Frosted tips, Comb angle,
+Matting, Seed, the coat, markings, pale and tip colours, and Markings (stripes, tiger stripes,
+spots, rosettes, patches) with their size and **Markings angle**. Tiger stripes are drawn as real
+stripes: separate bands that taper to points, many forked into a Y, some doubled, with the odd
+broken stripe or dash; the Seed gives a different tiger. They turn to any angle and still tile
+(on a tiger they run round the body, so turn them to suit the model's UVs); the other markings
+turn in quarter turns. **New fur layer** adds a folder with the fur fill; with
+**Update as I change settings** on, each change re-bakes that layer. One baker stays running and
+keeps the drawn hairs, so it is interactive: while a slider is dragged it shows quick drafts at
+512 (about 0.7 s each), and letting go bakes the full size (about 4 s for fur, 9 s for curly locks
+at 2048; 1024 is a quarter of that). A colour change only recolours the hairs (under 2 s at 2048).
+The animal furs draw their hairs on all but two of the CPU's threads (`tools/fur_worker.mjs`:
+each thread draws one band of rows, with the same result as one thread; `MOTIF_THREADS=1` turns it
+off): a whole groomed model at 2048 went from about 20 s to about 4 s on 16 cores. Every full bake
+first shows a quick 512 preview (about half a second), then the full size, and the status line says
+where the time went (reading your painting, the bake, loading into Painter).
+**Tiling** and **Fuzz** change at once. The settings are saved in the project per layer:
+select the layer and press **Edit selected** to carry on. It bakes with Motif Loom's own fur through
+`tools/fur_bake.mjs` (needs Node.js) into `exports/_painter_fur/`; the first time it asks where the
+motif-loom folder is. `node tools/fur_bake.mjs --list` lists the furs, and `node tools/fur_bake.mjs
+settings.json outdir` bakes one without Painter (`--serve` keeps it running for the panel).
+Each layer keeps one set of textures: later bakes overwrite the files and Painter reloads them, so
+the project does not grow with every change. Save the project in Painter yourself (File > Save).
+
+**Grooming fur on the model.** With a fur layer selected, **Groom…** in the panel exports the
+project's mesh and opens the **Fur groom** view (`app/groom.html`) in its own window (Edge or
+Chrome in app mode, no tabs or address bar; the default browser if neither is found). It cannot
+sit inside a Painter panel: Painter's built-in web view has no GPU, so the live fur would not
+draw. Motif Loom's server is started for it if it is not running. Start with **Flow arrows**:
+drag a few arrows on the model and the whole coat flows their way. The flow is the smoothest one
+along the model's surface that matches every arrow, so the hair bends evenly from arrow to arrow,
+crosses UV seams, and an arrow only reaches what it is joined to (one leg does not turn the other);
+a separate piece of mesh with no arrow of its own follows the nearest arrows. Drag an arrow's
+dot to move it and its head to turn it; click its dot to select it, then set its **Reach** (how
+far along the surface it holds the hair; shown as a ring) or press Delete to remove it. With
+Mirror on, its mirror image follows. **Guide lines** do the same along a whole stroke: draw down the back or round a
+shoulder and the hair follows the curve (the line becomes a row of small arrows along it); click a
+line to remove it. Lines mirror, undo, save and load like arrows. Guide and parting lines are
+drawn with a **Lazy mouse** as in ZBrush (set in the panel, 30 px at first): the line follows a
+point on a string behind the pointer, and is then eased smooth along its length, so it comes out
+smooth. **Show arrows and lines** (or **H**) hides them all to look at the fur; picking a flow
+tool shows them again.
+
+**Hair cards** (in the groom view) give the fur real volume and a broken outline, the way games do:
+thin strips standing off the skin, each textured with a clump of hair on a transparent background
+(a sheet of 8 clumps, drawn in the fur's colours: tufts, strays, darker roots, lighter tips). They
+are made from the groom: each card grows the way the hair lies there, as long as the hair is
+(Length brush), lifted by Fluff and wider where clumped, and long hair gets more cards. Show hair
+cards previews them live; Cards, Length, Width, Lift and Seed set them. **Export cards…** saves a
+zip with the cards as an OBJ in the model's own coordinates, its material and the clump texture:
+use the texture as Base Color and its alpha as opacity (alpha test about 0.4), two-sided. As in ZBrush, **Shift**-drag smooths
+with any tool in hand and **Alt**-drag does the opposite of the brush (Comb the other way, Part in
+to the line, Smooth roughens, Clump and Fluff take it out, Length cuts, Density fills in, Freeze
+unfreezes); right-drag turns the model and Shift + right-drag moves the light. **Parting lines** are drawn the
+same way, where the hair should part (down the spine, round the face): the flow on each side is
+worked out on its own, with a clean edge along the line, and arrows on one side no longer bend
+the other; past the line's ends the coat joins up again. Arrows are saved with the groom and can be moved later. **Freeze** paints areas (shown blue) that the
+brushes and arrows then leave alone, such as the face or paws; Alt-drag unfreezes, and the
+freeze is saved with the groom. **Save groom…** writes the groom to a file (your Downloads folder) and
+**Load groom…** brings one back: on the same model everything returns (brushes, arrows, freeze);
+on another model only the flow arrows carry over, each moved onto the nearest point of the new
+surface, since brush work is painted on the UVs. The brushes then refine it,
+drawn live on the GPU so each stroke shows at once: **Comb** (lay the hair the way you drag), **Part** (hair falls away from the
+line), **Smooth**, **Noise**, **Twist** (whorls; Alt twists the other way), **Clump**, **Fluff**
+(lift), **Length** (drag grows, Alt-drag cuts), **Density** (drag thins, Alt-drag fills back;
+both can paint an exact value instead) and **Erase**, with Size and Strength, Mirror X, undo and
+redo. **Colour by** shows the coat by direction, length or density (green is as made, blue shorter
+or thinner, red longer). Matting shows in the groom view too; on a groomed coat the mats only sway
+the hair a little off the groomed direction, so high Matting no longer hides the grooming.
+
+**Paint in Painter** (in the panel) grooms the amounts with Painter's own brushes instead. It adds
+four user channels to the texture set (Fur length, Fur density, Fur clump, Fur fluff) and a
+**Fur groom (paint the masks)** folder above the fur, holding fill layers **Longer**, **Shorter**,
+**Thinner**, **Clump** and **Fluff**, each with a black mask. Paint a mask white where you want
+that change (stencils, symmetry, pressure and the rest work as usual); a moment after you stop,
+the panel exports the amounts (`painted.png` and `painted_fluff.png`, 512 px, beside the groom)
+and re-bakes the fur by itself. Direction still comes from the browser groom, if there is one,
+and the painted amounts are laid on top of it (length and density multiply, clump and fluff add).
+The browser groom view shows the painted amounts too.
+
+**Fur colours** are painted the same way, into a fifth user channel, **Fur colour** (RGB). The
+folder holds **Colour 1**, **Colour 2** and **Colour 3**: fill layers that each carry one fur
+colour (change it in the layer's Properties, Fur colour), with a black mask. Paint a mask white
+where the fur takes that colour (a toy's brown body, white belly, pink ears); duplicate a Colour
+layer for more colours. **Fur colours (paint here)** is a paint layer for painting the Fur colour
+channel directly, with the brush's Fur colour switched on in its Material. Each hair takes the
+colour painted at its root, with the coat's shading, tips and markings on top. Unpainted fur keeps
+the panel's Coat colour (the folder's base fill follows it). The folder switches off every other
+channel, so painting there never touches the fur's own maps. To see the colours while painting,
+show the Fur colour channel in the viewport (Painter's channel view); the fur re-bakes when you stop. A notice at the bottom of Painter's window
+(and a moving bar in the panel) shows each step: painting noticed, a quick 512 px preview (about
+1 s), then the full bake. While a layer in the groom folder is selected the panel also checks for
+changes every 1.5 s (never mid-stroke), since Painter does not always report mask strokes.
+Only the texture set being groomed gets fur; the rest of the model shows plain grey, so texture sets
+that share UV space do not paint into each other. **Hair size** sets how many tiles of fur span the
+UVs (more, finer). **Bake to Painter** saves the groom (`groom.bin` beside the mesh in
+`exports/_painter_fur/groom/`), and the panel bakes the layer from it, with every hair lying, growing,
+thinning, clumping and lifting as groomed (about 7 s at 2048), then reports back to the view. A
+groomed layer's maps cover the mesh's own UVs; **Remove groom** goes back to the tiling coat. The
+colours, markings and sliders stay in the panel and the groom view follows them.
 
 Each file explains how to run it. Unreal and Blender get a recolour material whose palette colours are
 parameters. Unity gets an editor tool that bakes a recoloured BaseColor.
