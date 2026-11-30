@@ -59,6 +59,11 @@ python -I build_library.py --scans "<folder of 39205_NNNN.jpg>"
 python -I cells.py
 ```
 
+Library thumbnails are drawn by the server from each motif's `data/motifs/<id>.json` when
+`data/svg/<id>.svg` is missing, so the SVG copies are not needed. `python -I tools/slim_thumbs.py`
+moves the ones it can draw into `data/_svg_unused/` (about 190 MB) and keeps picture thumbnails;
+delete that folder once the library looks right.
+
 Re-running keeps the decisions stored in `data/review.json`. Candidate IDs depend on detection order,
 so if you change detection settings, re-check earlier approvals.
 
@@ -112,6 +117,11 @@ makes one. Like a patch it is a single decal, transparent outside the circle, so
 not tile and the seam check is skipped. Switching it on keeps your layers as the field and adds
 a flower medallion and three rings to start from.
 
+**Default round rug** (top of the Round rug panel) starts the rug again from that standard
+layout whenever a design has got muddled: your field pattern and colours stay, the medallion and
+the three rings are put back, and the rug's own settings (size, edge, braid) return to their
+defaults. Undo brings back what you had.
+
 Each layer then has a role (Layer panel > **On the rug**):
 - **Field**: drawn as usual, a pattern running straight across (as on a rug cut from broadloom).
 - **Centre**: one copy of the motif in the middle; **Size**, **Rotate**, and **Behind it** for a
@@ -138,6 +148,8 @@ a medallion in each corner of the field, and borders running round it. **Rectang
 bar) makes one, long way left to right, in **Proportions** 4:5, 2:3, 3:5, 1:2 or a 1:3 runner.
 Switching to it keeps your layers as the field and adds a medallion, matching corners and three
 borders (or adds the corners to a round-rug design you already have).
+**Default rectangle rug** does the same as for a round rug: field kept, medallion, corners and
+three mitred borders put back, at 3:5 with fringed ends.
 
 The roles (Layer panel > **On the rug**):
 - **Field**, as for a round rug.
@@ -356,6 +368,16 @@ two fills look alike, whichever way the colours were chosen.
   triangles, twisted squares, six-, eight- and twelve-petal rosettes, sunburst, compass rose, seed
   of life, polar chequer, quatrefoil, hexagon flower, and a Voronoi-shattered disc.
 
+**Carpets.** 19 carpet designs (`gen_carpets.py`), in three library groups. **Carpets: Persian**:
+Herati (fish) field, Mina Khani, Shah Abbasi arabesque, garden panels (khesti), the Toranj
+medallion, the Herati main border and the reciprocal-trefoil and pearl guards. **Carpets:
+Kashmiri**: millefleur, chinar leaf trellis, Kashmir boteh, the Kashmiri medallion, Tree of Life and
+a boteh border. **Carpets: Village & Tribal**: Turkmen gul, Caucasian stars, the Heriz medallion,
+running-dog and Kufic borders. On a rug, **Carpet styles** (top of the rug panel) builds a whole
+carpet in one click (field, medallion, corners, borders, colours and pile): Tabriz Herati, Isfahan
+Shah Abbasi, Varamin Mina Khani, Bakhtiari Garden, Kashmir Chinar Silk, Kashmir Paisley, Tree of
+Life, Heriz, Turkmen Bokhara and Kazak Stars. `python -I cells.py --only rug_` rebuilds just these.
+
 **World patterns.** A further 81, from pattern traditions around the world (`gen_world.py`):
 - **Florals**: ditsy print, cherry blossom, chrysanthemums, damask (a mirrored palmette in a
   half-drop), flowering vine scroll, paisley, Mughal buta, floral trellis, and a flower medallion
@@ -545,12 +567,14 @@ swirls and coats that flow around a motif.
 **Animal furs**, a group of their own under the material presets, set the coat of 25 animals
 from how each is built (length, underfur density, guard hairs, gloss, crimp, tipped or banded
 hairs), and also set that animal's natural colours: Ground is the main coat, Ink the dark
-markings, Fill A the pale chest or belly, Fill B a second shade. Markings come from the pattern:
-draw stripes or spots and they grow as fur. Sleek: Mink, Sable, Seal, Sheared beaver, Cowhide,
-Zebra. Soft and dense: Chinchilla, Rex rabbit, Cat. Long with guard hairs: Red fox, Arctic fox,
-Coyote, Grey wolf, Raccoon, Brown bear, Long-haired dog. Spotted and striped: Tiger, Leopard.
-Fluffy: Angora rabbit, Highland cattle. Wool, on Curly locks: Persian lamb (karakul), Mongolian
-lamb, Shearling, Mohair, Suri alpaca. They are starting points: lengths are given for a 30 cm tile.
+markings, Fill A the pale chest or belly, Fill B a second shade. They come in four families, each
+fur with its own Softness and Depth: Sleek and short (Mink, Sable, Seal, Sheared beaver, Rex
+rabbit, Chinchilla); Patterned (Tiger, Leopard, Zebra, Cat, Cowhide), which bring their markings
+with them in the Painter panel (tiger stripes, rosettes, stripes, patches; Seal its spots); Long and
+lofty (Red fox, Arctic fox, Coyote, Grey wolf, Raccoon, Brown bear, Long-haired dog, Highland
+cattle); Wool and curls (Angora rabbit, Persian lamb, Mongolian lamb, Shearling, Mohair, Suri
+alpaca). Seal and Cowhide are crisp and flat, Chinchilla and Angora the softest, Bear, Wolf and
+Highland cattle the deepest. In Painter's Fur list each family has its own heading. They are starting points: lengths are given for a 30 cm tile.
 Each hair takes the colour of the pattern under its root, so on a busy pattern the coat streaks.
 The animal furs (all but the woolly Curly locks ones) are drawn as a real pelt: a woolly underfur
 under long guard hairs that follow one smooth flow, gather into locks with shadowed gaps (each
@@ -572,13 +596,36 @@ white at the tip) maps, as hair-card textures carry them; in Painter they are in
 Motif Loom Fur, to use as masks for strand-to-strand colour variation or root-to-tip changes. Full
 bakes in Painter now also write the Flow and Anisotropy maps (only the full bakes, not the previews). In Painter the fur also gets a stronger Fuzz layer
 (0.85 by default) and an Anisotropy map, so the highlight runs along the groom as on real fur.
-**Stripes follow the hair** (on by default, under Markings angle): on a groomed model the markings
-are laid across the hair everywhere, so stripes run round the body where the hair runs back and
-turn into rings where it runs down a leg, and they carry on over UV seams. The groom view solves two
-coordinates over the model's surface, one along the hair and one across it (a least-squares solve
-over the same network as the flow, about 0.1 s), draws the markings in them live, and Bake to
-Painter sends them with the groom (in groom.json). Markings angle then tilts the stripes: 90° is
-straight across the hair. Re-combing re-aims the stripes.
+Markings always lie as Painter tiles them, in the groom view and in the bake; combing moves only
+the hair. (Stripes that followed the hair were tried and removed.)
+In the Painter panel every number is a slider with a box beside it: drag for quick drafts, or
+type an exact value and press Enter for the full bake.
+The ↺ beside each one puts back the default (the fur preset's value; it lights up only when you
+have changed it), and **Reset fur** puts the whole fur back to its preset: every slider, the
+colours, markings, seed, matting and fuzz. The groom, tiling and resolution stay.
+**Seamless on the model** (in the panel, on for new fur layers): a tile repeated over the UVs lies
+the same way on every island, so where two islands meet at a seam turned against each other, the
+hair points two ways and the cut shows, and no amount of joining can hide it. With this on, a fur
+you have not groomed is combed over the model from its mesh instead: from the head toward the tail
+along the body and down the legs, face and flanks (the comb laid flat on the surface, so it is the
+same on both sides of every seam), drawn as one map over the whole model with Tiling tiles of fur
+across it (Resolution goes to 4096), and the seams are joined as below. Groom… takes over when you
+comb it yourself; Remove groom (or unticking it) goes back to the repeated tile.
+On a groomed or seamless fur the map covers the whole model with Tiling tiles of fur across it,
+so its hairs are that many times smaller in the map than on a tile; the normals' strength and the
+softening blurs (colour, height, AO) are scaled with it, so the light matches the colour as it does
+on the tile (before, the normals came out about twice as steep and crunchy).
+**Seams are taken care of automatically** on a groomed fur (`tools/seams.mjs`). The fur is drawn
+flat on the UV layout, so a hair reaching the edge of a UV island used to stop there and the cut
+showed as a line on the model. From the model's mesh (mesh.obj beside the groom; the panel writes
+it), the baker finds every seam, works out how the island across it lies against this one, and
+gives each pixel just outside an island a portal to the same point on the other side. Before
+drawing, the band outside each island takes the other side's groom (the way the hair lies, length,
+density, clumps) and markings, so hairs grow on over the cut; after drawing, hairs that crossed
+are carried home onto the other island (the higher hair on top, so they overlap the seam as real
+fur does), and the band outside takes the other side, so Painter's sampling and mipmaps show the
+same fur on both sides. It costs about a tenth of a second; `"seams": false` in the settings turns
+it off.
 **Markings tools** in the groom view, for the face and anything the made pattern does not give:
 **Stripe** draws a stripe along your stroke (with lazy mouse), swelling in the middle and tapering
 to points at both ends, as wide as the brush (Alt-draw cuts a gap through the stripes instead);
@@ -706,11 +753,21 @@ turn in quarter turns. **New fur layer** adds a folder with the fur fill; with
 keeps the drawn hairs, so it is interactive: while a slider is dragged it shows quick drafts at
 512 (about 0.7 s each), and letting go bakes the full size (about 4 s for fur, 9 s for curly locks
 at 2048; 1024 is a quarter of that). A colour change only recolours the hairs (under 2 s at 2048).
+A groomed fur is one map over the whole model rather than a tile repeated Tiling times, so the
+panel raises Resolution to the texture set's (up to 4096) when a groom is attached: at 2048 on a
+4096 set it would be several times coarser than the tiled coat and look soft and blocky.
 The animal furs draw their hairs on all but two of the CPU's threads (`tools/fur_worker.mjs`:
 each thread draws one band of rows, with the same result as one thread; `MOTIF_THREADS=1` turns it
 off): a whole groomed model at 2048 went from about 20 s to about 4 s on 16 cores. Every full bake
-first shows a quick 512 preview (about half a second), then the full size, and the status line says
-where the time went (reading your painting, the bake, loading into Painter).
+comes in stages: a quick preview (512, about half a second; 1024 for a 4096 bake, about a second,
+as a groom spread over the whole model needs that much to show), then 2048 for a 4096 bake (about
+4 s), then the full size; the status line says where the time went (reading your painting, the
+bake, loading into Painter). A new change (another preset, a slider) stops a bake still running
+and starts again at once, so flipping presets never waits for an old 4096 bake. Letting go of a slider goes
+straight on from its last draft to the next stage. **Clumps** and **Small clumps** also round each
+lock up and shade the partings between locks (and vary the tone lock to lock), so they show on short,
+sleek coats too, where the underfur used to hide them. The maps are
+compressed on several threads at once, and the baker keeps its full-size noise between bakes.
 **Tiling** and **Fuzz** change at once. The settings are saved in the project per layer:
 select the layer and press **Edit selected** to carry on. It bakes with Motif Loom's own fur through
 `tools/fur_bake.mjs` (needs Node.js) into `exports/_painter_fur/`; the first time it asks where the
@@ -739,13 +796,21 @@ smooth. **Show arrows and lines** (or **H**) hides them all to look at the fur; 
 tool shows them again.
 
 **Hair cards** (in the groom view) give the fur real volume and a broken outline, the way games do:
-thin strips standing off the skin, each textured with a clump of hair on a transparent background
-(a sheet of 8 clumps, drawn in the fur's colours: tufts, strays, darker roots, lighter tips). They
-are made from the groom: each card grows the way the hair lies there, as long as the hair is
-(Length brush), lifted by Fluff and wider where clumped, and long hair gets more cards. Show hair
-cards previews them live; Cards, Length, Width, Lift and Seed set them. **Export cards…** saves a
-zip with the cards as an OBJ in the model's own coordinates, its material and the clump texture:
-use the texture as Base Color and its alpha as opacity (alpha test about 0.4), two-sided. As in ZBrush, **Shift**-drag smooths
+thin strips standing off the skin, each textured with a clump of hair on a transparent background.
+They are built the way game hair is: one sheet of 8 clumps, dense on the left to sparse on the
+right (Base, Volume, Clumps, Thin clumps, Flyaways), and the cards go on in layers that use them in
+turn, each with one width: a dense, short, low base near the skin (34%), volume (30%), distinct
+clumps (20%), thin clumps (9%), then longer, lifted flyaways that break the outline (7%). Each card
+grows the way the hair lies, as long as the hair is (Length brush), lifted by Fluff and wider where
+clumped, and long hair gets more cards. The sheet is drawn neutral grey and each card takes the
+fur's colour at its root through its vertex colour, so stripes, pale areas and painted colours
+carry onto the cards; the vertex colour also darkens cards deep in the coat and toward the root,
+lightens the top and varies a little card to card, so the repeats of one sheet do not show. Show
+hair cards previews them live; Cards, Length, Width, Lift and Seed set them. **Export cards…**
+saves a zip: the cards as an OBJ in the model's own coordinates (vertex colours on the v lines), its
+material, and the sheet's maps: colour with alpha, Normal (OpenGL), Depth, Root and Strand ID, with
+a README. Multiply the vertex colour into Base Color, use the alpha as opacity (alpha test about
+0.4, or dithered), two-sided, and keep the Painter fur textures on the body under them as the cap. As in ZBrush, **Shift**-drag smooths
 with any tool in hand and **Alt**-drag does the opposite of the brush (Comb the other way, Part in
 to the line, Smooth roughens, Clump and Fluff take it out, Length cuts, Density fills in, Freeze
 unfreezes); right-drag turns the model and Shift + right-drag moves the light. **Parting lines** are drawn the
@@ -804,3 +869,81 @@ parameters. Unity gets an editor tool that bakes a recoloured BaseColor.
 Nothing appears in the Studio until approved. Pages 0088 and 0089 (swastika studies) are hidden from
 Review by default. The motif also occurs on other plates and in four-arm whirls, which detection
 cannot recognise, so approvals need a human eye.
+
+
+## Motif Loom Hair (human hair in Painter)
+
+Human hair on skin, kept apart from the fur: its own panel (`tools/substance_painter_motifloom_hair.py`,
+Window > Motif Loom Hair), its own baker (`tools/hair_bake.mjs`) and engine (`app/hair.js`).
+Eyebrows, moustache, beard and stubble, scalp, chest, arm, leg and back hair grow hair by hair
+over the skin, at their real size (the model's scale turns millimetres into pixels everywhere),
+and go on as one layer masked by the hair itself, so the skin shows between hairs.
+
+- **Zones**: tick a zone and press **Paint**: it gets a channel of its own and a white fill on
+  that channel alone, shown through a black mask, under a black "Zone base" (a new channel starts
+  white all over in Painter). Paint the mask white where the hair grows (soft edges thin it);
+  **Update** reads the painting again. Zones from the first version (paint layers, which paint
+  every channel at once) are kept, hidden and renamed, when you press Paint again.
+- **Anatomy** (`app/hair_anatomy.js`): each zone is laid out like the real thing, from the zone
+  itself on the model:
+  - *Eyebrows*: head (inner end, hairs grow up), body (lower hairs rise outward, upper ones lie out
+    and down over them, meeting along a spine), tail (out and down, narrowest and sparsest);
+    shorter and sparser at the ends, flat but for the head.
+  - *Beard and moustache*: the mouth and chin are found from the zones; densest on the
+    moustache and chin, thinning up the cheeks, patchy at the upper cheek and the connectors
+    beside the mouth; down the cheeks and forward, straight down at the sideburns, back toward
+    the throat under the jaw and down the neck; the moustache down and out from the middle.
+  - *Scalp*: a whorl at the crown (clockwise), forward at the front, down the sides, down and
+    in at the nape; a soft hairline.
+  - *Chest*: from a node on the upper sternum (up above it, down below), densest in the middle,
+    a trail down the belly. *Arms*: converge on the elbow from above and below, denser on the
+    outer side. *Legs*: down and out, sparse on the inner thigh and behind the knee. *Back*:
+    down and out at the shoulders, down and in lower.
+- **Kept or natural**: **Groomed** takes a zone from natural (soft, patchy edges with stray hairs
+  past them, uneven lengths) to maintained (a clean line where the zone ends, trimmed even, in
+  line); **Combed** brushes brows up, combs beards and moustaches down, slicks the scalp back;
+  **Patchiness**, **Whorls** (S-curves and swirls in the grain) and **Fade** (a clipper fade down
+  the sides and back) round it off.
+- **Presets** by how the hair is worn: brows natural, fine, bushy, shaped, brushed up; stubble 1,
+  3 and 7 days (about 0.4 mm of growth a day), short boxed (lined), full natural, full groomed;
+  moustache stubble, natural, chevron, walrus; scalp shaved, buzz #1 (3 mm) and #2 (6 mm), crew
+  cut (faded), short textured, short coily; chest sparse to hairy and trimmed; arm, leg and back
+  hair from vellus to hairy, shaved legs. Densities are real: brows about 100 hairs per cm², a
+  beard 50 to 90, scalp about 200, body hair 5 to 35.
+- Every control is a slider with a value box and a reset: density, length and its variation,
+  thickness, groomed, combed, patchiness, whorls, fade, curl and curl size, lift, direction,
+  spread, clumping, opacity, colour and its variation, greys, lighter tips, skin shadow and
+  roughness.
+- **Character height**: hair is grown at its real size, so the model's scale matters. Left at 0
+  it is guessed from the units; a stylised or oddly scaled character gets its height here. The
+  status line says how tall the model reads, and how many hairs each zone grew.
+- Layers: the group "Motif Loom Hair" holds **Hair** (colour, normal, roughness, masked by the
+  hairs themselves) and under it **Skin shadow** (the follicles' tint under short hair: base
+  colour only, so it never makes the skin shinier or bumpier).
+- **Hair Groom view** (`app/hairgroom.html`, like XGen or Ornatrix): **Groom…** beside a zone
+  opens the model in its own window with the hair drawn as real strands, from the same engine
+  Painter bakes with. Brushes: **Comb**, **Part**, **Smooth**, **Length** (Shift: trim), **Density**
+  (Shift: thin, down to none), **Lift**, **Clump**, **Curl**, **Freeze** (protects an area) and
+  **Erase** (back to as it grows), with size, strength, mirror (X), undo and redo; Alt-drag or
+  right-drag turns, middle-drag pans, the wheel zooms, F frames the zone. Each zone's groom is a
+  map over the layout (`groom/<zone>.bin`, see `app/hair_groom_data.js`) laid over the anatomy, so
+  whatever is not brushed keeps growing as that part of the body grows; **Send to Painter** bakes
+  it onto the hair layer (the panel watches `groom/bake.json`). Hairs are stiff in the bake as in
+  the view: each leaves its root the way it is combed and turns only slowly further along. The
+  panel runs its own Motif Loom server for the view, on port 8766.
+- **Guide curves** (as XGen or Ornatrix guides): the **Guide** tool lays a curve along the skin
+  where you drag; the **Shape** tool drags its points, each in the screen's plane at its own depth,
+  so orbiting and pulling lifts the hair off the skin, bends it back or over (a quiff, beard bulk,
+  hair standing up). A selected guide has its own **Reach** (how far its pull spreads) and a
+  **Lift** that turns it up off the skin about its root; Delete removes it, Ctrl+Z undoes. Hairs
+  near a guide take its shape in 3D, blended between guides by distance and turned a little each,
+  with their own curl; further away the brushes and the anatomy have them. Guides are saved per
+  zone (`groom/<zone>.guides.json`); the bake writes them into the groom (direction, length and
+  how far the hair stands up), and exported curves keep their full 3D shape.
+- **Curves out**: Export curves (USD) writes the hair as curves (`groom/hair_<zone>.usda`,
+  BasisCurves with widths and colours, in the model's units) for Maya (XGen and Ornatrix guides),
+  Houdini, Blender or Unreal; a lower density gives guides rather than every hair.
+- Maps: BaseColor, Opacity (the layer's mask), Normal (DirectX), Roughness, Height and Flow, in
+  `exports/_painter_hair/<project>/maps/`. UV seams: hair crossing a seam is laid over the other
+  side (each pixel there taking its share, where the other side has fewer pixels for the same
+  skin), the band outside each island shows the other side under it, and the rest is padded.

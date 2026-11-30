@@ -1,5 +1,5 @@
-import { LAYOUTS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS } from "./engine.js";
-import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf } from "./material.js";
+import { LAYOUTS, LAYOUT_GROUPS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS } from "./engine.js";
+import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf, HAIRY } from "./material.js";
 import { createViewer } from "./viewer3d.js";
 import { SHAPES, shapeSVG } from "./shapes.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
@@ -348,7 +348,14 @@ function paintView() {
   const side = Math.max(120, Math.floor(Math.min(wrap.clientWidth - 32, wrap.clientHeight - 112)));
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const px = Math.round(side * dpr);
-  if (cv.width !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
+  // The 3D view fills the whole stage (the model sits in a room, not a square); the flat and
+  // lit views stay square, since they show the tile itself.
+  const full = gl && state.mode === "3d";
+  cv.classList.toggle("fill", full);
+  if (full) {
+    const fw = Math.round(wrap.clientWidth * dpr), fh = Math.round(wrap.clientHeight * dpr);
+    if (cv.width !== fw || cv.height !== fh) { cv.width = fw; cv.height = fh; cv.style.width = cv.style.height = ""; }
+  } else if (cv.width !== px || cv.height !== px) { cv.width = cv.height = px; cv.style.width = cv.style.height = side + "px"; }
   if (gl) {
     // The model follows what is being made (a rug is always shown as the rug), and changes
     // only once the material for it is baked, so a new model never wears the old picture.
@@ -626,14 +633,82 @@ function toggle(host, label, value, onChange) {
   host.append(el("label", { className: "check" }, input, " " + label));
 }
 
+// ---- Quiet panels: notes behind an "i", sections that fold ----------------------------
+// An "i" that shows its note on hover or focus, so explanations stay out of the way until wanted.
+function info(text) {
+  const b = el("button", { type: "button", className: "info", textContent: "i", ariaLabel: "About this", hidden: !text });
+  b.dataset.tip = text || "";
+  b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
+  return b;
+}
+// Puts a note behind an "i" on the last label (or fold title) in host, where a line of grey
+// text used to sit under the controls.
+function hintTip(host, text) {
+  const spots = host.querySelectorAll(":scope > .field > label, :scope > .slider > label, :scope > .toggles > label, :scope > summary, :scope > .row > h3");
+  (spots[spots.length - 1] || host).append(info(text));
+}
+// Adds an "i" with this note to a label, heading or fold title.
+function tipOn(target, text) {
+  if (target && text) target.append(info(text));
+  return target;
+}
+// One floating note for every [data-tip], placed under (or above) the "i" and kept on screen.
+function wireTips() {
+  const box = el("div", { className: "tipbox", role: "tooltip", hidden: true });
+  document.body.append(box);
+  let cur = null;
+  const show = (t) => {
+    if (!t.dataset.tip) return;
+    cur = t; box.textContent = t.dataset.tip; box.hidden = false;
+    const r = t.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    box.style.top = (r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6) + "px";
+  };
+  const hide = () => { cur = null; box.hidden = true; };
+  document.addEventListener("pointerover", (e) => { const t = e.target.closest?.(".info[data-tip]"); if (t) { if (t !== cur) show(t); } else if (cur) hide(); });
+  document.addEventListener("focusin", (e) => { if (e.target.matches?.(".info[data-tip]")) show(e.target); else if (cur) hide(); });
+  document.addEventListener("scroll", hide, true);
+}
+// Every panel section folds from its title; the title keeps a short note of the current choice,
+// so a folded section still says what it holds. Folded sections are remembered in this browser.
+let folded = new Set();
+function wireSectionFolds() {
+  try { folded = new Set(JSON.parse(localStorage.getItem("motifloom.folded") || "[]")); } catch { /* preference only */ }
+  for (const sec of document.querySelectorAll(".right > section[id]")) {
+    const head = sec.firstElementChild, h2 = head.querySelector("h2");
+    const sh = el("div", { className: "sechead", tabIndex: 0, role: "button" });
+    h2.replaceWith(sh);
+    sh.append(h2, el("span", { className: "secnote" }), info(""));
+    const set = (on) => { sec.classList.toggle("folded", on); sh.ariaExpanded = String(!on); };
+    set(folded.has(sec.id));
+    const flip = () => {
+      const on = !sec.classList.contains("folded");
+      set(on);
+      on ? folded.add(sec.id) : folded.delete(sec.id);
+      try { localStorage.setItem("motifloom.folded", JSON.stringify([...folded])); } catch { /* preference only */ }
+    };
+    sh.onclick = flip;
+    sh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+  }
+}
+// The note beside a section title, and the text behind its "i".
+function secNote(id, text) { const n = $(id)?.querySelector(".secnote"); if (n) n.textContent = text || ""; }
+function secTip(id, text) {
+  const i = $(id)?.querySelector(".sechead .info");
+  if (i) { i.dataset.tip = text || ""; i.hidden = !text; }
+}
+
 function renderLayouts() {
   const host = $("layouts");
-  host.replaceChildren(...Object.entries(LAYOUTS).map(([key, L]) => {
-    const b = el("button", { className: "tile" + (key === project.layout ? " on" : ""), title: `${L.label}: ${L.hint}` },
-      el("img", { src: layoutIcon(key, 96), alt: "" }), el("span", { textContent: L.label }));
-    b.onclick = () => setLayout(key);
-    return b;
-  }));
+  host.replaceChildren(...LAYOUT_GROUPS.flatMap(([group, items]) => [
+    el("div", { className: "grouphead", textContent: group }),
+    ...Object.keys(items).map((key) => {
+      const L = LAYOUTS[key];
+      const b = el("button", { className: "tile" + (key === project.layout ? " on" : ""), title: `${L.name}: ${L.plain} (${L.label})` },
+        el("img", { src: layoutIcon(key, 96), alt: "" }), el("span", { textContent: L.name }));
+      b.onclick = () => setLayout(key);
+      return b;
+    })]));
   const row = $("densityRow");
   row.replaceChildren();
   slider(row, "Density", project.density, 1, 8, 1, (v) => { project.density = v; updateHint(); });
@@ -693,9 +768,11 @@ function renderTrim() {
   const host = $("trimControls");
   host.replaceChildren();
   const kind = makeKind();
-  host.hidden = kind === "tile";
+  $("secMake").classList.toggle("none", kind === "tile");
   if (kind === "tile") return;
-  host.append(el("h2", { textContent: MAKES[kind] }));
+  $("makeTitle").textContent = MAKES[kind];
+  secNote("secMake", "");
+  secTip("secMake", "");
   if (kind === "rug" || kind === "rect") { renderRug(host); return; }
   const pc = { ...PATCH_DEFAULTS, ...project.patch };
   if (kind === "patch") {
@@ -712,7 +789,8 @@ function renderTrim() {
     slider(host, "Border", pc.border, 0, 1, 0.01, setP("border"), (v) => Math.round(v * 100) + "%");
     const t = el("div", { className: "toggles" });
     toggle(t, "Stitch line inside the border", pc.stitchLine, (v) => { project.patch = { ...pc, stitchLine: v }; });
-    host.append(t, el("p", { className: "hint", textContent: "The border uses the Ink colour and stitch. Set Ink to Satin for a merrowed edge." }));
+    host.append(t);
+    secTip("secMake", "A badge with a sewn border. The border uses the Ink colour and stitch: set Ink to Satin for a merrowed edge.");
     return;
   }
   const tr = { ...TRIM_DEFAULTS, ...project.trim };
@@ -744,6 +822,10 @@ function renderRug(host) {
   const set = (key) => (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, [key]: v }; };
   const pct = (v) => Math.round(v * 100) + "%";
   const rect = rg.shape === "rect";
+  const reset = el("button", { className: "ghost wide", textContent: rect ? "Default rectangle rug" : "Default round rug",
+    title: "Start this rug again from the standard layout, keeping your field pattern and colours (Undo brings back the old one)" });
+  reset.onclick = () => { mutate(() => defaultRug(rect), true); setMode(state.mode); };
+  host.append(carpetPicker(rect), reset);
   if (rect) {
     const seg = el("div", { className: "seg" });
     for (const [k, label] of Object.entries(RUG_RATIOS)) {
@@ -779,11 +861,13 @@ function renderRug(host) {
   add.onclick = () => mutate(() => {
     addRugRing(RUG_BANDS[project.layers.filter((l) => l.role === "ring").length % RUG_BANDS.length], DEFAULTS.band);
   }, true);
-  host.append(add, el("p", { className: "hint", textContent: rect
+  host.append(add);
+  secNote("secMake", rect ? RUG_RATIOS[rg.ratio] || "" : rg.braid ? "braided" : "");
+  secTip("secMake", rect
     ? "Each layer is the Field, the Medallion, the Corners or a Border (Layer panel > On the rug). Borders repeat a whole number of times along each side and turn the corners on a mitre or round a corner block. Fringe runs along the short ends. The rug lies across the square texture, transparent round it."
     : rg.braid
     ? "A braided rug ignores the layers: its colours are Ground, Fill A and Fill B, with Ink in the creases."
-    : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close." }));
+    : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close.");
   return true;
 }
 
@@ -880,21 +964,129 @@ function startFrom(st) {
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: st.make === "trim" };
     project.layers = st.layers.map((l) => {
       const { role, ...rest } = l;
-      const layer = { ...DEFAULTS[kindOf(l.id)], ...rest, set: 0 };
+      const layer = { ...DEFAULTS[kindOf(l.id)], ...rest, set: l.set || 0 };
+      if (!layer.set) delete layer.set;
       if (rug) layer.role = role || "field";
       if (layer.centre) layer.centre = { ...CENTRE_DEFAULTS, ...layer.centre };
       return layer;
     });
     if (pal) project.palette = withExtras(pal.slice(1));
+    if (st.colours) project.palette = withExtras(st.colours);
+    ensureSets();
     if (st.material) project.material = applyPreset(project.material || presetMaterial("flat"), st.material);
     if (st.layout) { project.layout = st.layout; project.density = st.density ?? project.density; }
     project.name = st.label.replace(/[^A-Za-z0-9]+/g, "_");
   }, true);
   if (pal) state.paletteName = st.palette;
+  if (st.colours) state.paletteName = st.label;
   state.activeLayer = 0;
   Promise.all(project.layers.map((l) => loadMotif(l.id))).then(() => { renderPanels(); schedule(); });
   if (state.shape === "rug") setShape("cloth");
   setMode(state.mode);
+}
+// Carpet styles: a whole carpet from one tradition, in its own colours, laid out the way such
+// carpets are (field, medallion, corners, then the borders from the outside in). Colours: the
+// ground, then Ink, Fill A and Fill B for each set; the field uses set 1, the medallion and
+// corners set 2, the borders set 3.
+const rugRing = (id, outer, inner, back = "ground") => ({ id, role: "ring", set: 2, ring: { ...RING_DEFAULTS, outer, inner, count: 0, back } });
+const CARPETS = [
+  { label: "Tabriz Herati", group: "Persian", about: "Tabriz, north-west Persia: the Herati (fish) field round a lobed medallion with pendants, quarter medallions in the corners, and a palmette-and-rosette main border between trefoil guards.",
+    colours: ["#7d1a1d", "#1b1626", "#e9dcbf", "#22325e", "#1b1626", "#efe3c6", "#22325e", "#1b1626", "#e7d6ae", "#22325e"],
+    field: { id: "cell_rug_herati", n: 4 }, centre: { id: "gen_rug_toranj", size: 0.62, stretch: 1.25, back: "none" }, corner: { id: "gen_rug_toranj", size: 0.6, back: "none" },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_herati_border", 0.95, 0.8, "ground"], ["band_rug_pearl_guard", 0.8, 0.76, "f2"]] },
+  { label: "Isfahan Shah Abbasi", group: "Persian", about: "Isfahan and Kashan: palmettes and rosettes on a crossing arabesque vine, a starry medallion and a deep Herati border.",
+    colours: ["#efe3c6", "#2a1d1a", "#a3262b", "#24395f", "#2a1d1a", "#e3c47c", "#a3262b", "#2a1d1a", "#e3c47c", "#24395f"],
+    field: { id: "cell_rug_shah_abbasi", n: 3 }, centre: { id: "gen_rug_toranj", size: 0.58, stretch: 1.2, back: "none" }, corner: { id: "gen_rug_toranj", size: 0.6, back: "none" },
+    rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_herati_border", 0.96, 0.8, "f2"], ["band_rug_reciprocal", 0.8, 0.75, "ground"]] },
+  { label: "Varamin Mina Khani", group: "Persian", about: "Varamin, near Tehran: an all-over net of big and small flowers on a dark blue field, with no medallion.",
+    colours: ["#1d2747", "#121018", "#e8d7ad", "#a8302f", "#121018", "#e8d7ad", "#a8302f", "#121018", "#e8d7ad", "#8b1f22"],
+    field: { id: "cell_rug_mina_khani", n: 4 },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_herati_border", 0.95, 0.8, "f2"], ["band_rug_pearl_guard", 0.8, 0.76, "ground"]] },
+  { label: "Bakhtiari Garden", group: "Persian", about: "Bakhtiari, western Persia: the garden carpet (khesti), compartments holding cypresses, flowering trees and vases.",
+    colours: ["#e6d6b0", "#231a14", "#3f6b45", "#9c2f25", "#231a14", "#e6d6b0", "#9c2f25", "#231a14", "#d8b36a", "#3f6b45"],
+    field: { id: "cell_rug_garden", n: 2 },
+    rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_herati_border", 0.96, 0.82, "ground"]] },
+  { label: "Kashmir Chinar Silk", group: "Kashmiri", about: "Srinagar silk: chinar leaves on a vine trellis round a flower medallion in a leaf wreath, with a paisley border.",
+    colours: ["#f0e6cf", "#2b2420", "#8c2a3c", "#2f5a4a", "#2b2420", "#f0e6cf", "#8c2a3c", "#2b2420", "#d9b46a", "#2f5a4a"],
+    field: { id: "cell_rug_chinar", n: 5 }, centre: { id: "gen_rug_kashmir_medallion", size: 0.5, back: "ground" }, corner: { id: "gen_rug_kashmir_medallion", back: "ground" },
+    rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_boteh_border", 0.96, 0.8, "ground"], ["band_rug_pearl_guard", 0.8, 0.76, "f2"]] },
+  { label: "Kashmir Paisley", group: "Kashmiri", about: "The Kashmir boteh (paisley) in rows facing both ways, as on the shawls and carpets of the valley.",
+    colours: ["#7a1c2b", "#1d1418", "#e9d6a9", "#26475a", "#1d1418", "#e9d6a9", "#26475a", "#1d1418", "#e9d6a9", "#c48a3a"],
+    field: { id: "cell_rug_kashmir_boteh", n: 3 },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_boteh_border", 0.95, 0.8, "ground"], ["band_rug_pearl_guard", 0.8, 0.76, "f2"]] },
+  { label: "Tree of Life", group: "Kashmiri", about: "A flowering tree rising from a vase over a field of small flowering plants (millefleur), a Kashmiri and Mughal favourite.",
+    colours: ["#ede1c4", "#2a211b", "#9e2d2c", "#2e4f66", "#2a211b", "#9e2d2c", "#3d6b4a", "#2a211b", "#d6ac5c", "#9e2d2c"],
+    field: { id: "cell_rug_millefleur", n: 3 }, centre: { id: "gen_rug_tree_of_life", size: 0.8, stretch: 1.45, back: "none" },
+    rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_boteh_border", 0.96, 0.82, "ground"]] },
+  { label: "Heriz", group: "Village & Tribal", about: "Heriz, north-west Persia: a bold angular medallion with anchor arms and hooked edges, on a field of stars.",
+    colours: ["#a8392b", "#1e1a22", "#e8dcc0", "#27466b", "#1e1a22", "#e8dcc0", "#27466b", "#1e1a22", "#e8dcc0", "#a8392b"],
+    field: { id: "cell_rug_caucasian_stars", n: 4 }, centre: { id: "gen_rug_heriz", size: 0.6, back: "none" }, corner: { id: "gen_rug_heriz", size: 0.5, back: "none" },
+    rings: [["band_rug_running_dog", 1, 0.93, "ground"], ["band_rug_kufic", 0.93, 0.8, "f2"]] },
+  { label: "Turkmen Bokhara", group: "Village & Tribal", about: "Turkmen (Tekke): rows of quartered octagon guls joined by lines, with minor guls between, on madder red.",
+    colours: ["#8a1f22", "#14101a", "#e7d9bd", "#1c2440", "#14101a", "#e7d9bd", "#1c2440", "#14101a", "#e7d9bd", "#8a1f22"],
+    field: { id: "cell_rug_turkmen_gul", n: 3 },
+    rings: [["band_rug_kufic", 1, 0.88, "ground"], ["band_rug_running_dog", 0.88, 0.82, "ground"]] },
+  { label: "Kazak Stars", group: "Village & Tribal", about: "Kazak, the Caucasus: large hooked stars with latch hooks and a running-dog border, in strong primaries.",
+    colours: ["#a52b25", "#191512", "#ead9b0", "#2a4f78", "#191512", "#ead9b0", "#2a4f78", "#191512", "#e0b84a", "#3b6b3f"],
+    field: { id: "cell_rug_caucasian_stars", n: 2 },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_running_dog", 0.95, 0.83, "ground"]] },
+];
+// A carpet style as a starter, for a rectangle or a round rug (a round rug has no corners).
+function carpetStarter(c, rect) {
+  const layers = [{ ...c.field, role: "field" }];
+  if (c.centre) {
+    const { id, ...cn } = c.centre;
+    layers.push({ id, role: "centre", set: 1, centre: { ...CENTRE_DEFAULTS, ...cn, ...(rect ? {} : { stretch: 1 }) } });
+  }
+  if (c.corner && rect) {
+    const { id, ...cr } = c.corner;
+    layers.push({ id, role: "corner", set: 1, corner: { ...CORNER_DEFAULTS, ...cr } });
+  }
+  for (const [id, outer, inner, back] of c.rings) layers.push(rugRing(id, outer, inner, back));
+  return { label: c.label, make: rect ? "rect" : "rug", ratio: rect ? 0.6 : undefined, colours: c.colours, material: "rug", layers };
+}
+// The carpet styles in the rug panel: a thumbnail, the name and its four main colours.
+function carpetPicker(rect) {
+  const box = foldBox("carpetFold", "Carpet styles", "");
+  tipOn(box.querySelector("summary"), "A whole carpet in one click: field, medallion, borders and colours from Persian, Kashmiri and village traditions. Everything stays editable, and Undo brings your rug back. Hover a style's i for where it comes from.");
+  let group = "";
+  const grid = el("div", { className: "carpets" });
+  for (const c of CARPETS) {
+    if (c.group !== group) { group = c.group; grid.append(el("div", { className: "grouphead", textContent: group })); }
+    const sw = el("span", { className: "cswatch" }, ...c.colours.slice(0, 4).map((col) => { const i = el("i"); i.style.background = col; return i; }));
+    const b = el("button", { className: "tile carpet", type: "button" },
+      el("img", { src: thumbOf(c.centre?.id || c.field.id), alt: "", loading: "lazy" }), el("span", { textContent: c.label }), sw, info(c.about));
+    b.onclick = () => startFrom(carpetStarter(c, rect));
+    grid.append(b);
+  }
+  box.append(grid);
+  return box;
+}
+
+// The standard rug for each shape, so there is always a known layout to come back to. Keeps the
+// field pattern (or puts a trellis there) and the colours; the rug's own settings go back to
+// their defaults.
+//   Round: field, centre medallion and three rings (a guard stripe, the main band, a guard stripe).
+//   Rectangle (3:5, fringed ends): field, medallion, quarter medallions in the corners and the
+//   same three borders, mitred at the corners.
+function defaultRug(rect) {
+  const field = project.layers.find((l) => (l.role || "field") === "field" && !l.hidden) || project.layers.find((l) => state.motifs.get(l.id)?.kind === "cell");
+  const fieldId = field?.id || "cell_diamond_trellis";
+  const fieldKind = state.byId.get(fieldId)?.kind || state.motifs.get(fieldId)?.kind || "cell";
+  const med = state.byId.has("gen_flower_medallion") ? "gen_flower_medallion" : "gen_star12";
+  project.rug = { ...RUG_DEFAULTS, on: true, shape: rect ? "rect" : "round", ...(rect ? { ratio: 0.6, edge: "fringe" } : {}) };
+  const corner = rect ? "mitre" : RING_DEFAULTS.corner;
+  project.layers = [
+    { ...DEFAULTS[fieldKind], ...(field || {}), id: fieldId, role: "field", hidden: false, set: field?.set || 0,
+      ...(fieldKind === "cell" ? { n: Math.max(field?.n || 1, 5) } : {}) },
+    { id: med, ...DEFAULTS.stamp, role: "centre", centre: { ...CENTRE_DEFAULTS, size: rect ? 0.42 : 0.36, back: "f2" }, set: 0 },
+    ...(rect ? [{ id: med, ...DEFAULTS.stamp, role: "corner", corner: { ...CORNER_DEFAULTS, back: "f2" }, set: 0 }] : []),
+    { id: "p0087_029", ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, inner: 0.93, outer: 1, back: "f2", corner }, set: 0 },
+    { id: "p0095_008", ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, inner: 0.76, outer: 0.93, back: "ground", corner }, set: 0 },
+    { id: "p0087_029", ...DEFAULTS.band, role: "ring", ring: { ...RING_DEFAULTS, inner: 0.69, outer: 0.76, back: "f2", corner }, flip: true, set: 0 },
+  ];
+  state.activeLayer = 0;
+  for (const l of project.layers) loadMotif(l.id).then(() => schedule());
 }
 function starterRug() {
   for (const l of project.layers) { l.role = "field"; if (state.motifs.get(l.id)?.kind === "cell") l.n = Math.max(l.n || 1, 5); }
@@ -941,9 +1133,9 @@ function rugLayerControls(host, l, m) {
   host.append(el("div", { className: "field" }, el("label", { textContent: "On the rug" }), seg));
   const pct = (v) => Math.round(v * 100) + "%";
   if (role === "whole") {
-    host.append(el("p", { className: "hint", textContent: rect
+    hintTip(host, rect
       ? "The plate as it is, in its own colours, filling the rug. Ratio sets its proportions; the plate stretches to fit."
-      : "The plate as it is, in its own colours, cut to the circle. Show other layers with the eye to put borders or a medallion over it." }));
+      : "The plate as it is, in its own colours, cut to the circle. Show other layers with the eye to put borders or a medallion over it.");
     return true;
   }
   if (role === "centre") {
@@ -961,8 +1153,8 @@ function rugLayerControls(host, l, m) {
     if (!rect) host.append(el("p", { className: "hint warn", textContent: "Corners show on a rectangular rug only. On a round rug this layer is not drawn." }));
     slider(host, "Size", c.size, 0.05, 1.2, 0.01, setK("size"), pct);
     slider(host, "Rotate", l.rot || 0, -180, 180, 1, (v) => { l.rot = v; }, (v) => v + "°");
-    host.append(colourSelect("cornerBack", "Behind it", c.back, (v) => { l.corner = { ...CORNER_DEFAULTS, ...l.corner, back: v }; }),
-      el("p", { className: "hint", textContent: "Sits in each corner of the field, inside the borders, mirrored so all four match." }));
+    host.append(colourSelect("cornerBack", "Behind it", c.back, (v) => { l.corner = { ...CORNER_DEFAULTS, ...l.corner, back: v }; }));
+    hintTip(host, "Sits in each corner of the field, inside the borders, mirrored so all four match.");
     return true;
   }
   if (role === "ring") {
@@ -991,7 +1183,8 @@ function updateHint() {
   const { L, nx, ny, distortion } = layoutInfo(project.layout, project.density);
   const copies = nx * ny * L.ops.length;
   const d = distortion > 0.001 ? ` · ${(distortion * 100).toFixed(1)}% stretch to stay square` : "";
-  $("layoutHint").textContent = `${L.hint} · ${copies} copies per tile${d}`;
+  secNote("secLayout", L.name + (project.rug?.on ? " · field" : ""));
+  secTip("secLayout", `How the pattern repeats${project.rug?.on ? " in the rug's field" : ""}. ${L.name}: ${L.plain}. ${copies} copies per tile${d}. Density sets how many fit.`);
 }
 
 function setLayout(key) {
@@ -1102,6 +1295,7 @@ function commands() {
   add("Show the shortcuts", "Action", () => $("keysDialog").showModal(), { keys: "?" });
   add("Show the welcome card", "Action", () => { $("welcome").hidden = false; });
   for (const [k, t] of Object.entries(MAKES)) add(`Make a ${t.toLowerCase()}`, "Make", () => setMake(k), { icon: k });
+  for (const c of CARPETS) add(`Carpet: ${c.label}`, "Carpet style", () => startFrom(carpetStarter(c, isRect() || !project.rug?.on)), { icon: "rect" });
   for (const st of STARTERS) add(`Start: ${st.label}`, "Starter", () => startFrom(st), { icon: st.make === "tile" ? "tile" : st.make === "rect" ? "rect" : st.make });
   for (const [k, t] of [["design", "Design"], ["colour", "Colour"], ["material", "Material"]])
     add(`${t} panel`, "Panel", () => $("panelTabs").querySelector(`[data-tab=${k}]`).click(), { icon: k });
@@ -1109,7 +1303,7 @@ function commands() {
     add(t, "View", () => setMode(m), { icon: i });
   for (const [k, t] of [["cloth", "Cloth"], ["sphere", "Sphere"], ["blanket", "Blanket"], ["teddy", "Teddy bear"], ["pillow", "Pillow"]])
     add(`3D model: ${t}`, "View", () => { setMode("3d"); setShape(k); }, { icon: "cube" });
-  for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.label}`, "Layout", () => setLayout(k));
+  for (const [k, L] of Object.entries(LAYOUTS)) add(`Layout: ${L.name} (${L.label})`, "Layout", () => setLayout(k));
   for (const [n, ...cols] of PALETTES) add(`Palette: ${n}`, "Colour", () => usePalette(n, cols), { swatch: cols });
   for (const [k, st] of Object.entries(STYLES)) add(`Style: ${st.label}`, "Randomize", () => $("styles").querySelector(`[data-style="${k}"]`).click());
   for (const [k, p] of Object.entries(MATERIAL_PRESETS)) add(`Material: ${p.label}`, "Material", () => $("presets").querySelector(`[data-key="${k}"]`)?.click());
@@ -1198,6 +1392,7 @@ function renderLayers() {
     }, true); };
     return row;
   }));
+  secNote("secLayers", project.layers.length > 1 ? project.layers.length + " layers" : "");
   renderLayerControls();
 }
 
@@ -1209,6 +1404,8 @@ function renderLayerControls() {
   const m = state.motifs.get(l.id);
   if (!m) return;
   const pct = (v) => Math.round(v * 100) + "%";
+  const lc = state.byId.get(baseId(l.id));
+  host.append(el("div", { className: "editing" }, el("span", { textContent: "Editing" }), el("b", { textContent: lc ? name(lc) : l.id })));
   shapeControls(host, l);
   const onRug = project.rug?.on && (isRect() || !project.rug.braid) && rugLayerControls(host, l, m);
   if (onRug) {
@@ -1228,6 +1425,12 @@ function renderLayerControls() {
     slider(host, "Offset X", l.x, 0, 1, 0.005, (v) => { l.x = v; }, (v) => v.toFixed(2));
     slider(host, "Offset Y", l.y, 0, 1, 0.005, (v) => { l.y = v; }, (v) => v.toFixed(2));
   }
+  // Line, fills and flips are second-pass tweaks: they sit in a fold so the placement stays in view.
+  const lineNote = [l.weight && "weight " + (l.weight > 0 ? "+" : "") + l.weight, l.inkSlot && l.inkSlot !== "ink" && "line colour", l.flip && "flipped", l.swap && "swapped"].filter(Boolean).join(", ");
+  const lineBox = foldBox("lineFold", "Line and fills", lineNote);
+  host.append(lineBox);
+  const placed = host;
+  host = lineBox;
   slider(host, "Line weight", l.weight || 0, -12, 30, 1, (v) => { if (v) l.weight = v; else delete l.weight; },
     (v) => (v > 0 ? "+" + v : v < 0 ? "−" + -v : "As drawn"));
   const slotId = "slot";
@@ -1254,12 +1457,10 @@ function renderLayerControls() {
     }, true);
     host.append(use);
   }
+  host = placed;
   if (m.kind === "stamp" && !(onRug && ["ring", "centre", "corner"].includes(l.role))) scrollControls(host, l);
   const extra = [l.set && "colour set", l.grad?.type && "gradient", l.effect && "finish"].filter(Boolean);
-  const moreBox = el("details", { className: "fold", open: !!state.layerMore });
-  moreBox.ontoggle = () => { state.layerMore = moreBox.open; };
-  moreBox.append(el("summary", {}, el("span", { textContent: "Colour set, gradient and finish" }),
-    el("span", { className: "n", textContent: extra.length ? extra.join(", ") : "" })));
+  const moreBox = foldBox("moreFold", "Colour set, gradient and finish", extra.join(", "));
   host.append(moreBox);
   host = moreBox;
   const sets = el("div", { className: "seg" });
@@ -1270,7 +1471,7 @@ function renderLayerControls() {
   }
   host.append(el("div", { className: "field" }, el("label", { textContent: "Colour set" }), sets));
   if (project.layers.length > 1 || l.set)
-    host.append(el("p", { className: "hint", textContent: "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently." }));
+    hintTip(host, "Each set has its own Ink, Fill A and Fill B colours and materials. Put layers in different sets to colour or stitch them differently.");
   gradientControls(host, l, m);
   if (!(project.rug?.on && ["ring", "centre", "corner"].includes(l.role))) effectControls(host, l);
 }
@@ -1286,7 +1487,7 @@ function scrollControls(host, l) {
   toggle(t, "Join the motifs with a flowing stem", sc.on, (v) => { l.scroll = { ...sc, on: v }; });
   box.append(t);
   if (!sc.on) {
-    box.append(el("p", { className: "hint", textContent: "Chinese scrollwork: the layout places the flowers, a stem winds between them, leaves grow from it and curls, buds and dots fill the gaps." }));
+    hintTip(box, "Chinese scrollwork: the layout places the flowers, a stem winds between them, leaves grow from it and curls, buds and dots fill the gaps.");
     return;
   }
   const pct = (v) => Math.round(v * 100) + "%";
@@ -1524,13 +1725,14 @@ function paletteIcon(pal) {
 function markPresets() {
   const cur = materialOf(project);
   $("presets").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.key === cur.preset));
-  $("presetHint").textContent = MATERIAL_PRESETS[cur.preset]?.hint
-    ?? (cur.preset?.startsWith("saved:") ? `Team preset "${cur.preset.slice(6)}", stored in data/presets.json.` : "Custom material. Pick a preset to start again.");
+  secNote("secMaterial", MATERIAL_PRESETS[cur.preset]?.label ?? (cur.preset?.startsWith("saved:") ? cur.preset.slice(6) : "Custom"));
+  secTip("secMaterial", MATERIAL_PRESETS[cur.preset]?.hint
+    ?? (cur.preset?.startsWith("saved:") ? `Team preset "${cur.preset.slice(6)}", stored in data/presets.json.` : "Custom material. Pick a preset to start again."));
   // Fur takes the pattern's colours hair by hair, which on a busy pattern streaks the coat.
   // Solid coat makes every zone the ground colour, so the fur is one even colour.
   const coat = $("coatRow");
   if (coat) {
-    coat.hidden = !["fur", "shag", "curly"].includes(cur.ground?.type);
+    coat.hidden = !HAIRY.has(cur.ground?.type);
     $("solidCoat").onclick = () => mutate(() => { for (let q = 1; q < project.palette.length; q++) project.palette[q] = project.palette[0]; }, true);
   }
   const c = counts(cur), cm = cur.tileCm ?? 30, zones = Array.from({ length: 3 * setsUsed() }, (_, k) => zoneOf(cur, k));
@@ -1544,7 +1746,8 @@ function markPresets() {
   // The counts are reference, so they sit in a tooltip. Only a problem shows as text: stitches finer
   // than the export can draw (under about 3 pixels each).
   const hint = $("scaleHint");
-  hint.title = hint.textContent + ".";
+  const sizeTip = $("sizeFold")?.querySelector(":scope > summary .info");
+  if (sizeTip) sizeTip.dataset.tip = "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them. " + hint.textContent + ".";
   const A = +$("shape").value || 1, px = (+$("size").value || 2048) / A;
   const finest = Math.max(usesKnit ? c.knit : 0, usesCross ? c.cross : 0, c.satin, c.linen);
   hint.textContent = px / finest < 3
@@ -1657,13 +1860,15 @@ function renderMaterial() {
     return b;
   }));
   renderZoneControls();
+  secTip("secZones", "What each part of the design is made of: the Ground cloth, then each colour (Ink, Fill A, Fill B). Pick a tab, then its stitch or material.");
+  secTip("secFinish", "How big one tile is in real life, how worn it looks, and which way threads and fur lie.");
   const g = $("materialGlobal");
   g.replaceChildren();
   const mat = project.material;
   const box = foldBox("sizeFold", "Stitch and tile size");
   slider(box, "Stitch size", mat.scale ?? 1, 0.7, 2.5, 0.05, (v) => editMaterial((m) => { m.scale = v; }), (v) => v.toFixed(2) + "×");
   slider(box, "Tile size", mat.tileCm ?? 30, 5, 200, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
-  box.append(el("p", { className: "hint", textContent: "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them. Hover the note below for thread counts." }));
+  hintTip(box, "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them.");
   g.append(box);
   renderWear();
   renderBrush();
@@ -1729,7 +1934,7 @@ function renderBrush() {
   else hint = (state.mode === "3d" ? "In 3D, drag on the model to paint; Alt-drag or right-drag turns it. " : "") + (n
     ? `${n} stroke${n > 1 ? "s" : ""}. Threads follow the strokes for satin, crewel wool and couched gold; fur and shag lie the way you drew them. Switch to Edit to reshape one.`
     : "Drag along the way the threads should run (satin, crewel wool, couched gold), or comb fur and shag: they lie the way you drag, so you can paint partings and swirls.");
-  host.append(el("p", { className: "hint", textContent: hint }));
+  tipOn(host.querySelector(":scope > summary"), hint);
   const row = el("div", { className: "btnrow" });
   if (sel) {
     const rev = el("button", { className: "ghost small", textContent: "Reverse direction" });
@@ -1751,12 +1956,12 @@ function renderGroom(host) {
     (v) => { if (len) state.groomLen = v; else state.groomDens = v; }, (v) => (len ? v.toFixed(2) + "×" : Math.round(v * 100) + "%"));
   slider(host, "Brush", state.brushSize, 0.01, 0.15, 0.005, (v) => { state.brushSize = v; }, (v) => Math.round(v * 100) + "%");
   slider(host, "Fade", state.brushSoft, 0, 1, 0.05, (v) => { state.brushSoft = v; }, (v) => Math.round(v * 100) + "%");
-  const fur = ["fur", "shag", "curly"].includes(project.material.ground?.type);
-  host.append(el("p", { className: "hint", textContent: (fur ? "" : "Pick a fur or shag material to see this. ")
+  const fur = HAIRY.has(project.material.ground?.type);
+  tipOn(host.querySelector(":scope > summary"), (fur ? "" : "Pick a fur or shag material to see this. ")
     + (len
       ? "Drag on the model to set how long the fur is there: below 1× shorter (paws, face, inner ears), above 1× longer. Alt-drag or right-drag turns the model."
       : "Drag on the model to thin the fur there: 100% is the full coat, lower keeps fewer strands. Alt-drag or right-drag turns the model.")
-    + ` Painted on this model (${shape}) only; it shapes the 3D preview.` }));
+    + ` Painted on this model (${shape}) only; it shapes the 3D preview.`);
   const clear = el("button", { className: "ghost small", textContent: `Clear ${len ? "length" : "density"} on this model`, disabled: !list.some((g) => g.k === state.groom) });
   clear.onclick = () => mutate(() => { project.material.groom[shape] = list.filter((g) => g.k !== state.groom); }, true);
   host.append(el("div", { className: "btnrow" }, clear));
@@ -2088,7 +2293,7 @@ function renderWear() {
   for (const [key, label] of WEAR) {
     if (key === "tarnish" && !hasMetal) continue;
     // Matting presses fur flat in patches and clumps it, as where it has been sat on or slept on.
-    if (key === "matted" && !["fur", "shag", "curly"].includes(project.material.ground.type)) continue;
+    if (key === "matted" && !HAIRY.has(project.material.ground.type)) continue;
     slider(host, label, key === "fuzz" ? fuzzOf(project.material) : w[key] ?? 0, 0, 1, 0.01, (v) => { project.material.wear = { ...(project.material.wear || {}), [key]: v }; },
       (v) => Math.round(v * 100) + "%");
   }
@@ -2106,7 +2311,7 @@ function renderZoneControls() {
     pickList(host, "Cloth", GROUND_TYPES, z.type, (v) => restructure((m) => { m.ground.type = v; }));
     if (z.type === "glaze")
       slider(host, "Tiles", z.tiles ?? 2, 1, 6, 1, (v) => editMaterial((m) => { m.ground.tiles = v; }), (v) => `${v} × ${v}`);
-    const hairy = ["fur", "shag", "curly"].includes(z.type);
+    const hairy = HAIRY.has(z.type);
     if (hairy) {
       // Comb: the way the strands lie, as an angle on the tile (90° is straight down).
       slider(host, "Comb", z.angle ?? 90, -180, 180, 5, (v) => editMaterial((m) => { m.ground.angle = v; }), (v) => v + "°");
@@ -2142,7 +2347,7 @@ function renderZoneControls() {
   pickList(host, "Stitch", ZONE_TYPES, z.type, (v) => restructure((m) => { m[key].type = v; }));
   const pct = (v) => Math.round(v * 100) + "%";
   const puffLabel = z.type === "raised" ? "Depth" : z.type === "felt" ? "Thickness" : z.type === "pile" ? "Pile height"
-    : ["fur", "shag", "curly"].includes(z.type) ? "Length" : "Padding";
+    : HAIRY.has(z.type) ? "Length" : "Padding";
   for (const c of ZONE_CONTROLS[z.type] || []) {
     if (c === "angle") slider(host, "Angle", z.angle ?? 45, -90, 90, 5, (v) => editMaterial((m) => { m[key].angle = v; }), (v) => v + "°");
     if (c === "density") slider(host, "Density", z.density ?? 1, 0.6, 1.6, 0.05, (v) => editMaterial((m) => { m[key].density = v; }), (v) => v.toFixed(2) + "×");
@@ -2150,11 +2355,11 @@ function renderZoneControls() {
     if (c === "sheen") slider(host, "Sheen", z.sheen ?? 0.7, 0, 1, 0.01, (v) => editMaterial((m) => { m[key].sheen = v; }), pct);
   }
   if (["pile", "fur", "shag", "curly"].includes(z.type))
-    host.append(el("p", { className: "hint", textContent: z.type === "pile"
+    hintTip(host, z.type === "pile"
       ? "Tufts here take this zone's colour. Lower the pile height to carve it in, raise it to stand it up."
-      : "Strands rooted here take this zone's colour, and grow longer or shorter by Length. Needs a Faux fur, Shag or Curly locks ground." }));
+      : "Strands rooted here take this zone's colour, and grow longer or shorter by Length. Needs a Faux fur, Shag or Curly locks ground.");
   if (z.type === "print" || z.type === "none")
-    host.append(el("p", { className: "hint", textContent: z.type === "print" ? "Dyed into the ground cloth, so it takes the ground's weave." : "This zone shows the ground cloth instead." }));
+    hintTip(host, z.type === "print" ? "Dyed into the ground cloth, so it takes the ground's weave." : "This zone shows the ground cloth instead.");
 }
 
 // Rebuilding 2,715 cards on every click is what made clicks slow; normally only the
@@ -3408,6 +3613,10 @@ async function boot() {
   wireCommands();
   wirePanelTabs();
   wireMake();
+  wireTips();
+  wireSectionFolds();
+  secTip("secColour", "The Ground, then Ink, Fill A and Fill B for each colour set. Click a swatch to change it, pick a palette, or Generate one from colour theory.");
+  secTip("secLayers", "Layers stack from the bottom up. Click one to edit it; drag on the view to move it. Pick a pattern in the Library to replace the selected layer.");
   $("exportOpen").onclick = () => $("exportDialog").showModal();
   $("exportClose").onclick = () => $("exportDialog").close();
   $("exportDialog").onclick = (e) => { if (e.target === $("exportDialog")) $("exportDialog").close(); };

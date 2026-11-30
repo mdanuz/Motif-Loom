@@ -61,6 +61,23 @@ export const LAYOUTS = {
   p6m: hex([...C3, ...INV, ...M1, ...M2], 0.3, 0.04, 0.17, "p6m", "6-fold with mirrors"),
 };
 
+// The layouts in plain words, in the groups the picker shows them in. The short code (p4m and so
+// on) is the pattern's name among the 17 wallpaper groups; the picker keeps it in the tooltip.
+export const LAYOUT_GROUPS = [
+  ["Straight repeats", { grid: ["Grid", "the motif in straight rows and columns"], halfdrop: ["Half-drop", "every other column dropped by half"],
+    brick: ["Brick", "every other row shifted by half, like brickwork"], hexgrid: ["Honeycomb", "rows nested like a honeycomb"] }],
+  ["Turned", { p2: ["Half turn", "every other motif upside down"], p4: ["Quarter turn", "four motifs turning round a point"],
+    p3: ["3-way spin", "three motifs turning round a point"], p6: ["6-way spin", "six motifs turning round a point"] }],
+  ["Mirrored", { pm: ["Mirror", "mirrored left and right"], pmm: ["Mirror ×2", "mirrored left-right and up-down"],
+    cm: ["Stagger", "mirrored pairs, every other row shifted"], cmm: ["Stagger ×2", "mirrored both ways, every other row shifted"],
+    pg: ["Steps", "flipped and stepped along, like footprints"], pgg: ["Steps ×2", "footprint steps both ways"],
+    pmg: ["Mirror step", "mirrored one way, footprint steps the other"] }],
+  ["Kaleidoscope", { p4m: ["Square", "eight copies in a square kaleidoscope"], p4g: ["Pinwheel", "a pinwheel of four with mirrors between"],
+    p3m1: ["Triangle", "six copies in a triangle kaleidoscope"], p31m: ["Trefoil", "a triangle kaleidoscope turned to the corners"],
+    p6m: ["Snowflake", "twelve copies, like a snowflake"] }],
+];
+for (const [group, items] of LAYOUT_GROUPS) for (const [k, [name, plain]] of Object.entries(items)) Object.assign(LAYOUTS[k], { name, plain, group });
+
 export function layoutInfo(key, density) {
   const L = LAYOUTS[key];
   const [nx, ny] = L.repeats(density);
@@ -91,6 +108,7 @@ function addContour(path, c, smooth) {
 import { ZONE_KEYS } from "./material.js";
 import { gradientEnd } from "./colour.js";
 import { drawScroll, SCROLL_DEFAULTS } from "./scroll.js";
+import { hex255 } from "./util.js";
 export { SCROLL_DEFAULTS };
 
 const shapeCache = new Map();
@@ -425,13 +443,14 @@ function picFor(motif, pal, ink) {
 
 // ---- Button icons -----------------------------------------------------------------
 // Drawn with the real engine, so each icon shows exactly what the option does. The layout
-// icons use a lopsided glyph, so every mirror and turn in the repeat is visible.
+// icons use a plain square with one dot punched off-centre, so every mirror and turn shows.
 
 const ICONS = new Map();
 const ICON_PAL = { ground: "#1f1c17", ink: "#d9a441", f1: "#8a6a3f", f2: "#5a4a33" };
+const dot = (cx, cy, r) => Array.from({ length: 16 }, (_, i) => [cx + r * Math.cos(i * Math.PI / 8), cy + r * Math.sin(i * Math.PI / 8)]).flat();
 const GLYPH = {
   id: "__glyph", kind: "stamp", w: 1000, h: 1000, geom: true, z: [0, 0],
-  ink: [[-330, -430, 390, -290, 150, -60, 300, 380, -110, 170, -320, 300], [-250, -330, -120, -330, -120, -200, -250, -200]],
+  ink: [[-280, -280, 280, -280, 280, 280, -280, 280], dot(-130, -60, 95)],
 };
 
 export function layoutIcon(key, size = 64) {
@@ -579,11 +598,7 @@ const rugRadius = (W, Ht, rug) => (rug.size * Math.min(W, Ht)) / 2;
 const bodyRadius = (W, Ht, rug) => rugRadius(W, Ht, rug) * (rug.edge === "fringe" ? 1 - Math.min(rug.fringe, 0.25) : 1);
 const colourOf = (pal, key) => (key === "ground" ? pal.ground : pal[key] || pal.ink);
 
-function hexRGB(c) {
-  if (typeof c !== "string" || c[0] !== "#") return [0, 0, 0];
-  const n = parseInt(c.length === 4 ? c.slice(1).split("").map((x) => x + x).join("") : c.slice(1, 7), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
+const hexRGB = (c) => hex255(c, "#000000");
 
 // One ring: the motif repeated across a strip as long as the ring's middle circumference and as
 // tall as the ring is wide, then wrapped round (top of the strip to the outside).

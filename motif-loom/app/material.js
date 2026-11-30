@@ -92,64 +92,71 @@ export const MATERIAL_PRESETS = {
 // Animal furs: each set from how that coat is built (length, underfur density, guard hairs,
 // gloss, crimp, tipped or banded hairs) and carrying its natural colours: ground is the main coat,
 // Ink the dark markings (stripes, spots, tips), Fill A the pale parts (chest, belly), Fill B a
-// second shade. Markings come from the pattern: draw stripes or spots and they grow as fur.
-const AF = (label, hint, ground, palette, zone = "fur") => ({
-  label, hint, group: "animal", palette,
+// second shade. Each sits in a family (sub: sleek, pattern, long, wool), carries its own Softness
+// and Depth, and the patterned ones bring their markings (made in the Painter panel; the groom
+// view's Stripe, Ink and Pale tools shape them further).
+export const ANIMAL_GROUPS = { sleek: "Sleek and short", pattern: "Patterned", long: "Long and lofty", wool: "Wool and curls" };
+const AF = (label, hint, ground, palette, zone = "fur", extra = {}) => ({
+  label, hint, group: "animal", palette, ...extra,
   ground: G(ground.type || zone, ground), ink: Z(zone, { puff: 0.6 }), f1: Z(zone, { puff: 0.6 }), f2: Z(zone, { puff: 0.6 }),
 });
 export const ANIMAL_PRESETS = {
+  // Sleek and short
   a_mink: AF("Mink", "Short, very dense underfur under stiff, glossy guard hairs: the classic sleek fur, deep brown with a high shine.",
-    { pelt: 1, clump2: 0.3, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.28, density: 1.5, guard: 0.8, sheen: 0.6, curl: 0.05, tip: 0.2, tipColour: "#24160f", angle: 90 }, ["#4a2f22", "#22150e", "#6b4a36", "#3a241a"]),
+    { pelt: 1, clump2: 0.3, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.28, density: 1.5, guard: 0.8, sheen: 0.6, curl: 0.05, tip: 0.2, tipColour: "#24160f", angle: 90, soft: 0.45, depth: 0.45 }, ["#4a2f22", "#22150e", "#6b4a36", "#3a241a"], "fur", { sub: "sleek" }),
   a_sable: AF("Sable", "Silky, medium-length fur, lighter and softer than mink, with a few silver-tipped guard hairs.",
-    { pelt: 1, clump2: 0.35, stray: 0.02, thick: 0.7, clump: 0.25, puff: 0.45, density: 1.3, guard: 0.7, sheen: 0.55, curl: 0.1, tip: 0.3, tipColour: "#cdbca4", angle: 90 }, ["#3b2a20", "#1f1510", "#5a4232", "#2b1d15"]),
-  a_redfox: AF("Red fox", "Long, lofty and soft, with long guard hairs: russet coat, dark legs (Ink) and a white chest (Fill A).",
-    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.8, clump: 0.4, puff: 0.85, density: 1.1, guard: 0.75, sheen: 0.35, curl: 0.15, tip: 0.15, tipColour: "#efe2cf", angle: 90 }, ["#b5562a", "#2a1c16", "#efe3d1", "#8a3f1e"]),
-  a_arcticfox: AF("Arctic fox", "Very long, very dense winter coat, soft and matte, nearly all underfur: pure white.",
-    { pelt: 1, clump2: 0.45, stray: 0.04, thick: 0.7, clump: 0.35, puff: 0.9, density: 1.5, guard: 0.35, sheen: 0.2, curl: 0.3, angle: 90 }, ["#f1efe9", "#d6d1c6", "#ffffff", "#e4e0d8"]),
-  a_chinchilla: AF("Chinchilla", "The densest fur of any land animal: short, fine and soft with no guard hairs, slate blue-grey with dark tips.",
-    { pelt: 1, clump2: 0.2, stray: 0.0, clump: 0.1, puff: 0.45, density: 1.6, guard: 0, sheen: 0.25, curl: 0.2, thick: 0.55, tip: 0.6, tipColour: "#3e4044", angle: 90 }, ["#a9adb2", "#3e4044", "#e7e8ea", "#8a8e94"]),
-  a_rex: AF("Rex rabbit", "Rex rabbits have no long guard hairs, so the coat is an even, velvety plush of short hair.",
-    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.14, density: 1.7, guard: 0, sheen: 0.25, curl: 0.3, angle: 90 }, ["#8a7766", "#4b3f35", "#d8cdbf", "#6f5e50"]),
-  a_angora: AF("Angora rabbit", "Long, fine, cloud-like wool with no guard hairs, light and fluffy and every which way.",
-    { pelt: 1, clump2: 0.3, stray: 0.06, clump: 0.3, puff: 0.9, density: 1.3, guard: 0, sheen: 0.15, curl: 0.35, thick: 0.45, tipWidth: 0.2, angle: 90 }, ["#f3efe8", "#cfc8bd", "#ffffff", "#e2dcd2"]),
+    { pelt: 1, clump2: 0.35, stray: 0.02, thick: 0.7, clump: 0.25, puff: 0.45, density: 1.3, guard: 0.7, sheen: 0.55, curl: 0.1, tip: 0.3, tipColour: "#cdbca4", angle: 90, soft: 0.6, depth: 0.5 }, ["#3b2a20", "#1f1510", "#5a4232", "#2b1d15"], "fur", { sub: "sleek" }),
+  a_seal: AF("Seal", "Very short, flat and stiff, with a wet-look gloss: grey with dark spots.",
+    { pelt: 1, clump2: 0.15, stray: 0.0, thick: 0.9, clump: 0.1, puff: 0.06, density: 1.8, guard: 0.5, sheen: 0.75, curl: 0, angle: 90, soft: 0.25, depth: 0.25 }, ["#8b8780", "#3b3833", "#a6a29a", "#5a5650"], "fur", { sub: "sleek", markings: "spots", markScale: 4 }),
   a_beaver: AF("Sheared beaver", "Beaver with the guard hairs plucked and the underfur sheared short: a dense, soft, velvety pile.",
-    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.08, density: 1.8, guard: 0, sheen: 0.4, curl: 0.1, angle: 90 }, ["#5a3e2b", "#2e1f15", "#7d5a40", "#46301f"]),
-  a_seal: AF("Seal", "Very short, flat and stiff, with a wet-look gloss: grey with dark spots (draw them as Ink).",
-    { pelt: 1, clump2: 0.15, stray: 0.0, thick: 0.9, clump: 0.1, puff: 0.06, density: 1.8, guard: 0.5, sheen: 0.75, curl: 0, angle: 90 }, ["#8b8780", "#3b3833", "#a6a29a", "#5a5650"]),
-  a_raccoon: AF("Raccoon", "Long, coarse, thick guard hairs banded light and dark over a woolly underfur: a grizzled silver-brown.",
-    { pelt: 1, clump2: 0.55, stray: 0.05, clump: 0.45, puff: 0.8, density: 1.0, guard: 0.9, sheen: 0.3, curl: 0.2, thick: 1.1, tip: 0.5, tipColour: "#d9d2c5", angle: 90 }, ["#6f675d", "#1e1c1a", "#b9b1a4", "#4a443d"]),
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.08, density: 1.8, guard: 0, sheen: 0.4, curl: 0.1, angle: 90, soft: 0.7, depth: 0.3 }, ["#5a3e2b", "#2e1f15", "#7d5a40", "#46301f"], "fur", { sub: "sleek" }),
+  a_rex: AF("Rex rabbit", "Rex rabbits have no long guard hairs, so the coat is an even, velvety plush of short hair.",
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.6, clump: 0.05, puff: 0.14, density: 1.7, guard: 0, sheen: 0.25, curl: 0.3, angle: 90, soft: 0.75, depth: 0.3 }, ["#8a7766", "#4b3f35", "#d8cdbf", "#6f5e50"], "fur", { sub: "sleek" }),
+  a_chinchilla: AF("Chinchilla", "The densest fur of any land animal: short, fine and soft with no guard hairs, slate blue-grey with dark tips.",
+    { pelt: 1, clump2: 0.2, stray: 0.0, clump: 0.1, puff: 0.45, density: 1.6, guard: 0, sheen: 0.25, curl: 0.2, thick: 0.55, tip: 0.6, tipColour: "#3e4044", angle: 90, soft: 0.75, depth: 0.35 }, ["#a9adb2", "#3e4044", "#e7e8ea", "#8a8e94"], "fur", { sub: "sleek" }),
+  // Patterned
+  a_tiger: AF("Tiger", "Short, sleek and close-lying with a soft sheen: orange with black tiger stripes and a white belly. Shape the stripes with the groom view's Stripe and Ink tools.",
+    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.3, density: 1.2, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90, soft: 0.5, depth: 0.4 }, ["#d98a2b", "#1c1712", "#f4ead8", "#b86e1e"], "fur", { sub: "pattern", markings: "tiger", markScale: 3 }),
+  a_leopard: AF("Leopard", "Short, dense and sleek: golden coat with black rosettes and tawny centres. Add face spots with the groom view's Ink tool.",
+    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.12, puff: 0.25, density: 1.3, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90, soft: 0.5, depth: 0.4 }, ["#d9ad5c", "#1f1a14", "#f2e7cf", "#a8732f"], "fur", { sub: "pattern", markings: "rosettes", markScale: 3 }),
+  a_zebra: AF("Zebra", "Very short, stiff and flat hair with a light sheen, white with black stripes. Shape them with the groom view's Stripe tool.",
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.9, clump: 0.05, puff: 0.12, density: 1.5, guard: 0.3, sheen: 0.35, curl: 0.05, angle: 90, soft: 0.3, depth: 0.25 }, ["#f3f0ea", "#1b1a19", "#ffffff", "#2a2928"], "fur", { sub: "pattern", markings: "stripes", markScale: 4 }),
+  a_cat: AF("Cat", "Short, soft and fine with a few guard hairs: a grey-brown tabby with darker stripes.",
+    { pelt: 1, clump2: 0.3, stray: 0.02, thick: 0.6, clump: 0.15, puff: 0.2, density: 1.4, guard: 0.5, sheen: 0.35, curl: 0.08, angle: 90, soft: 0.65, depth: 0.4 }, ["#9a8a76", "#3a3128", "#e6ddd0", "#6e604f"], "fur", { sub: "pattern", markings: "tiger", markScale: 4 }),
+  a_cowhide: AF("Cowhide", "Hair-on cowhide: very short, flat, smooth hair with a soft shine, white with black patches.",
+    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.8, clump: 0.05, puff: 0.07, density: 1.7, guard: 0.2, sheen: 0.35, curl: 0.05, angle: 90, soft: 0.3, depth: 0.2 }, ["#f2efe8", "#1d1b19", "#7a4a2a", "#3b2a1f"], "fur", { sub: "pattern", markings: "patches", markScale: 3 }),
+  // Long and lofty
+  a_redfox: AF("Red fox", "Long, lofty and soft, with long guard hairs: russet coat, dark legs and a white chest (paint them with Ink and Pale in the groom view).",
+    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.8, clump: 0.4, puff: 0.85, density: 1.1, guard: 0.75, sheen: 0.35, curl: 0.15, tip: 0.15, tipColour: "#efe2cf", angle: 90, soft: 0.7, depth: 0.6 }, ["#b5562a", "#2a1c16", "#efe3d1", "#8a3f1e"], "fur", { sub: "long" }),
+  a_arcticfox: AF("Arctic fox", "Very long, very dense winter coat, soft and matte, nearly all underfur: pure white.",
+    { pelt: 1, clump2: 0.45, stray: 0.04, thick: 0.7, clump: 0.35, puff: 0.9, density: 1.5, guard: 0.35, sheen: 0.2, curl: 0.3, angle: 90, soft: 0.85, depth: 0.55 }, ["#f1efe9", "#d6d1c6", "#ffffff", "#e4e0d8"], "fur", { sub: "long" }),
   a_coyote: AF("Coyote", "Long, full and lofty, with black-tipped guard hairs over a tawny coat and a pale belly.",
-    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.9, clump: 0.4, puff: 0.85, density: 1.0, guard: 0.85, sheen: 0.3, curl: 0.15, tip: 0.55, tipColour: "#2b2622", angle: 90 }, ["#a8906f", "#2b2622", "#e4d7c2", "#7d6a52"]),
+    { pelt: 1, clump2: 0.5, stray: 0.04, thick: 0.9, clump: 0.4, puff: 0.85, density: 1.0, guard: 0.85, sheen: 0.3, curl: 0.15, tip: 0.55, tipColour: "#2b2622", angle: 90, soft: 0.65, depth: 0.65 }, ["#a8906f", "#2b2622", "#e4d7c2", "#7d6a52"], "fur", { sub: "long" }),
   a_wolf: AF("Grey wolf", "A thick double coat: long, coarse, dark-tipped guard hairs over a dense pale underfur.",
-    { pelt: 1, clump2: 0.55, stray: 0.05, thick: 1, clump: 0.45, puff: 0.95, density: 1.1, guard: 0.85, sheen: 0.3, curl: 0.2, tip: 0.5, tipColour: "#2a2826", angle: 90 }, ["#8f8a82", "#2a2826", "#d9d4cb", "#6a645c"]),
+    { pelt: 1, clump2: 0.55, stray: 0.05, thick: 1, clump: 0.45, puff: 0.95, density: 1.1, guard: 0.85, sheen: 0.3, curl: 0.2, tip: 0.5, tipColour: "#2a2826", angle: 90, soft: 0.6, depth: 0.75 }, ["#8f8a82", "#2a2826", "#d9d4cb", "#6a645c"], "fur", { sub: "long" }),
+  a_raccoon: AF("Raccoon", "Long, coarse, thick guard hairs banded light and dark over a woolly underfur: a grizzled silver-brown.",
+    { pelt: 1, clump2: 0.55, stray: 0.05, clump: 0.45, puff: 0.8, density: 1.0, guard: 0.9, sheen: 0.3, curl: 0.2, thick: 1.1, tip: 0.5, tipColour: "#d9d2c5", angle: 90, soft: 0.55, depth: 0.7 }, ["#6f675d", "#1e1c1a", "#b9b1a4", "#4a443d"], "fur", { sub: "long" }),
   // Brown bear: coarse guard hairs 6 to 10 cm, a little wavy, gathered in loose locks over a dense
   // woolly underfur; most guard hairs dark brown with a pale blond tip band (grizzled).
   a_bear: AF("Brown bear", "Long, coarse guard hairs in loose locks over a woolly underfur, dark brown with grizzled pale tips.",
-    { pelt: 1, clump2: 0.6, stray: 0.05, puff: 1, density: 1, guard: 0.8, clump: 0.55, sheen: 0.2, curl: 0.25, thick: 1.3, tip: 0.6, tipColour: "#b8925f", angle: 90 }, ["#5e3d26", "#24160d", "#7a5636", "#45301e"]),
-  a_tiger: AF("Tiger", "Short, sleek and close-lying with a soft sheen: orange, black stripes (Ink) and a white belly (Fill A). Draw the stripes in the pattern.",
-    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.15, puff: 0.3, density: 1.2, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90 }, ["#d98a2b", "#1c1712", "#f4ead8", "#b86e1e"]),
-  a_leopard: AF("Leopard", "Short, dense and sleek: golden coat with black rosettes (Ink) and tawny centres (Fill B). Draw the spots in the pattern.",
-    { pelt: 1, clump2: 0.25, stray: 0.01, thick: 0.8, clump: 0.12, puff: 0.25, density: 1.3, guard: 0.6, sheen: 0.4, curl: 0.05, angle: 90 }, ["#d9ad5c", "#1f1a14", "#f2e7cf", "#a8732f"]),
-  a_zebra: AF("Zebra", "Very short, stiff and flat hair with a light sheen, white with black stripes (Ink).",
-    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.9, clump: 0.05, puff: 0.12, density: 1.5, guard: 0.3, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f3f0ea", "#1b1a19", "#ffffff", "#2a2928"]),
-  a_cowhide: AF("Cowhide", "Hair-on cowhide: very short, flat, smooth hair with a soft shine, in white with black or brown patches.",
-    { pelt: 1, clump2: 0.1, stray: 0.0, thick: 0.8, clump: 0.05, puff: 0.07, density: 1.7, guard: 0.2, sheen: 0.35, curl: 0.05, angle: 90 }, ["#f2efe8", "#1d1b19", "#7a4a2a", "#3b2a1f"]),
-  a_cat: AF("Cat", "Short, soft and fine with a few guard hairs: a tabby in grey-brown, darker stripes as Ink.",
-    { pelt: 1, clump2: 0.3, stray: 0.02, thick: 0.6, clump: 0.15, puff: 0.2, density: 1.4, guard: 0.5, sheen: 0.35, curl: 0.08, angle: 90 }, ["#9a8a76", "#3a3128", "#e6ddd0", "#6e604f"]),
+    { pelt: 1, clump2: 0.6, stray: 0.05, puff: 1, density: 1, guard: 0.8, clump: 0.55, sheen: 0.2, curl: 0.25, thick: 1.3, tip: 0.6, tipColour: "#b8925f", angle: 90, soft: 0.5, depth: 0.8 }, ["#5e3d26", "#24160d", "#7a5636", "#45301e"], "fur", { sub: "long" }),
   a_dog: AF("Long-haired dog", "Long, silky, wavy coat with feathering, like a golden retriever or a setter.",
-    { pelt: 1, clump2: 0.65, stray: 0.03, thick: 0.7, clump: 0.55, puff: 0.75, density: 1.0, guard: 0.6, sheen: 0.45, curl: 0.45, angle: 90 }, ["#c99456", "#7a5227", "#ecd2a6", "#a8743c"]),
+    { pelt: 1, clump2: 0.65, stray: 0.03, thick: 0.7, clump: 0.55, puff: 0.75, density: 1.0, guard: 0.6, sheen: 0.45, curl: 0.45, angle: 90, soft: 0.6, depth: 0.6 }, ["#c99456", "#7a5227", "#ecd2a6", "#a8743c"], "fur", { sub: "long" }),
   a_highland: AF("Highland cattle", "Very long, coarse, wavy hair in thick strands, ginger-red.",
-    { pelt: 1, clump2: 0.7, stray: 0.06, clump: 0.7, puff: 1, density: 0.85, guard: 0.85, sheen: 0.25, curl: 0.6, thick: 1.3, angle: 90 }, ["#b0642e", "#5e2f12", "#d48f55", "#8a4a20"]),
+    { pelt: 1, clump2: 0.7, stray: 0.06, clump: 0.7, puff: 1, density: 0.85, guard: 0.85, sheen: 0.25, curl: 0.6, thick: 1.3, angle: 90, soft: 0.5, depth: 0.8 }, ["#b0642e", "#5e2f12", "#d48f55", "#8a4a20"], "fur", { sub: "long" }),
+  // Wool and curls
+  a_angora: AF("Angora rabbit", "Long, fine, cloud-like wool with no guard hairs, light and fluffy and every which way.",
+    { pelt: 1, clump2: 0.3, stray: 0.06, clump: 0.3, puff: 0.9, density: 1.3, guard: 0, sheen: 0.15, curl: 0.35, thick: 0.45, tipWidth: 0.2, angle: 90, soft: 0.8, depth: 0.5 }, ["#f3efe8", "#cfc8bd", "#ffffff", "#e2dcd2"], "fur", { sub: "wool" }),
   a_persian: AF("Persian lamb", "Karakul (astrakhan): tight, flat, glossy curls very close to the skin, black or grey.",
-    { type: "curly", puff: 0.2, density: 1.4, curl: 1, tipWidth: 0.85, sheen: 0.55, thick: 1.3, angle: 90 }, ["#2e2c2a", "#121110", "#4a4744", "#3a3836"], "curly"),
+    { type: "curly", puff: 0.2, density: 1.4, curl: 1, tipWidth: 0.85, sheen: 0.55, thick: 1.3, angle: 90, soft: 0.4 }, ["#2e2c2a", "#121110", "#4a4744", "#3a3836"], "curly", { sub: "wool" }),
   a_mongolian: AF("Mongolian lamb", "Long, silky, wavy locks with wispy ends, light and loose.",
-    { type: "curly", puff: 1, density: 1.0, curl: 0.55, tipWidth: 0.2, sheen: 0.3, tip: 0.2, tipColour: "#ffffff", angle: 90 }, ["#efe9df", "#cfc5b6", "#ffffff", "#e0d7c8"], "curly"),
+    { type: "curly", puff: 1, density: 1.0, curl: 0.55, tipWidth: 0.2, sheen: 0.3, tip: 0.2, tipColour: "#ffffff", angle: 90, soft: 0.75 }, ["#efe9df", "#cfc5b6", "#ffffff", "#e0d7c8"], "curly", { sub: "wool" }),
   a_shearling: AF("Shearling", "Sheepskin with the wool sheared short and even: a dense, soft, crimped pile.",
-    { type: "curly", puff: 0.3, density: 1.4, curl: 0.75, tipWidth: 0.45, sheen: 0.1, angle: 90 }, ["#e8dcc6", "#b9a888", "#f5eee2", "#d6c6aa"], "curly"),
+    { type: "curly", puff: 0.3, density: 1.4, curl: 0.75, tipWidth: 0.45, sheen: 0.1, angle: 90, soft: 0.7 }, ["#e8dcc6", "#b9a888", "#f5eee2", "#d6c6aa"], "curly", { sub: "wool" }),
   a_mohair: AF("Mohair", "Angora goat: long, lustrous ringlets that catch the light.",
-    { type: "curly", puff: 0.75, density: 1.0, curl: 0.8, tipWidth: 0.6, sheen: 0.65, thick: 0.9, angle: 90 }, ["#efe8dc", "#c9bda9", "#ffffff", "#dcd2c0"], "curly"),
+    { type: "curly", puff: 0.75, density: 1.0, curl: 0.8, tipWidth: 0.6, sheen: 0.65, thick: 0.9, angle: 90, soft: 0.55 }, ["#efe8dc", "#c9bda9", "#ffffff", "#dcd2c0"], "curly", { sub: "wool" }),
   a_alpaca: AF("Suri alpaca", "Long, silky, hanging pencil locks with little crimp and a high lustre.",
-    { type: "curly", puff: 1, density: 1.0, curl: 0.12, tipWidth: 0.55, sheen: 0.55, angle: 90 }, ["#cdb89a", "#8a7255", "#ebdfcb", "#b39c7b"], "curly"),
+    { type: "curly", puff: 1, density: 1.0, curl: 0.12, tipWidth: 0.55, sheen: 0.55, angle: 90, soft: 0.6 }, ["#cdb89a", "#8a7255", "#ebdfcb", "#b39c7b"], "curly", { sub: "wool" }),
 };
 Object.assign(MATERIAL_PRESETS, ANIMAL_PRESETS);
 
@@ -187,8 +194,7 @@ export function counts(mat) {
 
 // ---- Helpers ---------------------------------------------------------------------
 
-const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+import { clamp01, hexRGB } from "./util.js";
 const frac = (v) => v - Math.floor(v);
 
 function boxBlur(src, n, r) {
@@ -266,10 +272,19 @@ function valueNoise(n, cells, seed, out, amp) {
 
 // The worker lives between bakes, so fields that depend only on settings are kept for the next
 // one. Only preview-sized maps are kept, to bound memory; results are treated as read-only.
-function lru(max) {
-  const map = new Map();
+function lru(max, bigMax = 0) {
+  const map = new Map(), big = new Map();
   return (key, n, make) => {
-    if (n > 1024) return make();
+    if (n > 1024) {
+      // Full-size fields are kept too where there is room for them (the Painter baker, which
+      // re-bakes the same size over and over): a few, as each 4096 field is 64 MB.
+      if (!bigMax || n > 4096) return make();
+      if (big.has(key)) { const v = big.get(key); big.delete(key); big.set(key, v); return v; }
+      const v = make();
+      big.set(key, v);
+      if (big.size > bigMax) big.delete(big.keys().next().value);
+      return v;
+    }
     if (map.has(key)) { const v = map.get(key); map.delete(key); map.set(key, v); return v; }
     const v = make();
     map.set(key, v);
@@ -277,7 +292,7 @@ function lru(max) {
     return v;
   };
 }
-const noiseCache = lru(32), groundCache = lru(4), tableCache = new Map();
+const noiseCache = lru(32, typeof process !== "undefined" && process.versions?.node ? 6 : 0), groundCache = lru(4), tableCache = new Map();
 
 export function fbm(n, cells, octaves, seed) {
   return noiseCache(`${n}:${cells}:${octaves}:${seed}`, n, () => fbmRaw(n, cells, octaves, seed));
@@ -484,7 +499,7 @@ export const GROUT = [0.64, 0.62, 0.58];
 // Grounds whose cells (tufts, tesserae) take one colour each, from the pattern at the cell centre.
 const CELLULAR = new Set(["pile", "mosaic", "fur", "shag", "curly"]);
 // Strand grounds. On these a Printed zone dyes the strands instead of lying flat on top.
-const HAIRY = new Set(["fur", "shag", "curly"]);
+export const HAIRY = new Set(["fur", "shag", "curly"]); // grounds drawn as hair
 
 // Comb strokes for fur: like brushField, but keeps which way along the stroke the hair points
 // (fur lies one way; a thread has no head or tail).
@@ -783,7 +798,8 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
     const off = (isG ? 0.08 * (0.4 + 0.6 * loose) : 0.35 * (0.5 + 0.5 * loose)) * hash(f, 7, 493) + (isG ? 0.32 * (0.25 + 0.75 * loose) * hash(ci, cj, 435) : 0) // its own lean, and its lock's
       + (fly ? 0.55 * hash(f, 33, 499) : 0);                            // a flyaway goes its own way
     const wAmp = fly ? 0.05 * L : (isG ? 0.25 + 1.2 * wave * wave : 1.1) * wave * L * 0.12, wN = fly ? 0.25 + 0.2 * rnd(f, 5) : isG ? 0.6 + rnd(f, 5) : 2 + 3 * rnd(f, 5), wPh = rnd(f, 6) * 6.283;
-    const tone = (1 + 0.16 * (0.45 + 0.55 * loose) * hash(f, 11, 495)) * (1 + 0.07 * loose * hash(ci, cj, 497)) * (1 - 0.25 * mt);
+    // Each lock its own shade, more so the more the hair gathers into locks (Clumps).
+    const tone = (1 + 0.16 * (0.45 + 0.55 * loose) * hash(f, 11, 495)) * (1 + (0.03 + 0.1 * ck) * (0.4 + 0.6 * loose) * hash(ci, cj, 497)) * (1 - 0.25 * mt);
     const band = isG ? (0.12 + 0.25 * rnd(f, 12)) * (rnd(f, 14) < 0.85 ? 1 : 0) : 0; // pale tip band, as a share of the length
     const layer = fly ? 0.75 : isG ? 0.4 + 0.12 * rnd(f, 9) : 0.12 + 0.18 * rnd(f, 9);
     const sidF = rnd(f, 13), steps = Math.max(2, Math.ceil(L / step));
@@ -819,9 +835,13 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
       const sm = t * t * (3 - 2 * t), now = lat + shift * sm;
       const axis = isG ? 1 - Math.min(1, Math.abs(now) / (0.5 / LC)) : 0;
       const axis2 = isG ? 1 - Math.min(1, Math.abs(now - latS * (1 - pull * sm)) / (0.5 / LC2)) : 0;
-      const z = (layer + (isG ? 0.6 : 0.1) * Math.sin(1.571 * t) + (isG ? 0.3 * axis + 0.4 * clump2 * axis2 : 0)) * (1 - 0.5 * mt);
-      // Light: darker at the root (shadowed by the hairs above), lighter where exposed.
-      const lit = (isG ? 0.6 + 0.15 * (1 - loose) + (0.55 - 0.2 * (1 - loose)) * t ** 0.7 : 0.55 + 0.15 * (1 - loose) + 0.3 * t) * (1 - 0.4 * depth * (1 - t) ** 2);
+      // Clumps (ck) and Small clumps round each lock up along its axis, so the locks read in the
+      // normals and the depth even on a short coat, where the underfur fills the gaps.
+      const z = (layer + (isG ? 0.6 : 0.1) * Math.sin(1.571 * t) + (isG ? (0.1 + 0.5 * ck) * axis + 0.4 * clump2 * axis2 : 0)) * (1 - 0.5 * mt);
+      // Light: darker at the root (shadowed by the hairs above), lighter where exposed; the edges of
+      // a lock, where it parts from the next, darker the more the hair is clumped.
+      const lit = (isG ? 0.6 + 0.15 * (1 - loose) + (0.55 - 0.2 * (1 - loose)) * t ** 0.7 : 0.55 + 0.15 * (1 - loose) + 0.3 * t) * (1 - 0.4 * depth * (1 - t) ** 2)
+        * (isG ? (1 - 0.3 * ck * (1 - axis) * (1 - 0.5 * t)) * (1 - 0.15 * clump2 * (1 - axis2)) : 1 - 0.12 * clumpK);
       const tp = band > 0 ? Math.min(1, tipAmt * 1.25) * clamp01((t - (1 - band)) / (band * 0.3)) * (1 - 0.35 * clamp01((t - 0.93) / 0.07)) : 0;
       const r = R * (1 - 0.92 * t ** 1.6);                            // tapers to a point
       const rp = r * n, cxp = X * n - 0.5, cyp = Y * n - 0.5, nx = -Math.sin(a), ny = Math.cos(a);
@@ -1707,10 +1727,15 @@ export function bake(masks, n, palette, mat, opt = {}) {
   }
 
   const furry = !!gr.fur;
+  // A groomed (or seamless) fur is one map over the whole model with T tiles of fur across it, so
+  // its hairs are T times smaller in the map than on a tile: every size below that is a fraction of
+  // the map (blurs, the normals' strength) is scaled with it, or the normals come out T times too
+  // steep and the softening T times too wide, and the light no longer matches the colour.
+  const gs = mat.groom ? 1 / Math.max(1, mat.groom.T || 1) : 1;
   if (furry) {
     // Fur is softer than the strands drawn one pixel at a time: real hairs are finer than a pixel
     // and light scatters between them, so neighbouring hairs blend a little.
-    const sig = 0.9 / 1024;
+    const sig = (0.9 / 1024) * gs;
     for (let c = 0; c < 3; c++) {
       const ch = new Float32Array(N);
       for (let i = 0; i < N; i++) ch[i] = A[i * 3 + c];
@@ -1751,7 +1776,7 @@ export function bake(masks, n, palette, mat, opt = {}) {
   let Hn = H, hlock = null;
   if (furry) {
     const sf = gr.fur.soft;
-    const hb = blur(H, n, (1.6 + 2 * sf) / 1024);
+    const hb = blur(H, n, ((1.6 + 2 * sf) / 1024) * gs);
     Hn = new Float32Array(N);
     const kh = (gr.fur.pelt ? 0.55 : 0.35) * (1 - 0.6 * sf);
     // Each hair's height is written whole pixels at a time, so its edges are stairs; a slight
@@ -1760,12 +1785,12 @@ export function bake(masks, n, palette, mat, opt = {}) {
     // Depth: the locks' own relief, from the height blurred to about a lock's width.
     const dp = gr.fur.depth || 0, hl = hlock = dp > 0 ? blur(H, n, Math.max(3 / n, (gr.fur.Lt || 0.05) * 0.2)) : null;
     for (let i = 0; i < N; i++) Hn[i] = kh * hs[i] + (1 - kh) * hb[i] + (hl ? 2.5 * dp * hl[i] : 0);
-    k *= 0.6 * (1 - 0.35 * sf);
+    k *= 0.6 * (1 - 0.35 * sf) * gs;
   }
   const nrm = new Uint8ClampedArray(N * 4), alb = new Uint8ClampedArray(N * 4);
   const dir = new Uint8ClampedArray(N * 4), orm = new Uint8ClampedArray(N * 4);
   const pic = opt.pic || null;
-  const ao1 = blur(H, n, 5 / 2048), ao2 = blur(H, n, 18 / 2048);
+  const ao1 = blur(H, n, (5 / 2048) * (furry ? gs : 1)), ao2 = blur(H, n, (18 / 2048) * (furry ? gs : 1));
   const ao = new Float32Array(N);
   let hmax = 1e-6;
   for (let i = 0; i < N; i++) if (H[i] > hmax) hmax = H[i];

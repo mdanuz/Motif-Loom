@@ -334,6 +334,94 @@ def _hex(c):
     return "#%02x%02x%02x" % (c.red(), c.green(), c.blue())
 
 
+def _draft_key(s):
+    """The settings that decide a bake's look, without its size: to tell a draft already shown."""
+    return json.dumps({k: v for k, v in s.items() if k not in ("size", "quick")}, sort_keys=True, default=str)
+
+
+class SliderBox(QtWidgets.QWidget):
+    """Every number in the panel: a slider to drag, a box to type an exact value, and a reset
+    button that puts back the default (the preset's value), lit only when the value differs.
+    value() and setValue() are in the setting's own units."""
+    valueChanged = QtCore.Signal(float)
+    sliderReleased = QtCore.Signal()
+
+    def __init__(self, lo, hi, step, decimals=2, suffix="", value=None, parent=None):
+        super().__init__(parent)
+        self.lo, self.step, self._sync, self.default = lo, step, False, value
+        self.s = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.s.setRange(0, round((hi - lo) / step))
+        self.b = QtWidgets.QDoubleSpinBox()
+        self.b.setRange(lo, hi)
+        self.b.setDecimals(decimals)
+        self.b.setSingleStep(step)
+        self.b.setSuffix(suffix)
+        self.b.setKeyboardTracking(False)          # typing sends the value on Enter or leaving the box
+        self.b.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+        self.b.setAlignment(QtCore.Qt.AlignRight)
+        self.b.setFixedWidth(58)
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.r = QtWidgets.QToolButton()
+        self.r.setText("\u21ba")
+        self.r.setAutoRaise(True)
+        self.r.setFixedWidth(20)
+        self.r.setToolTip("Reset to the default")
+        self.r.clicked.connect(self.reset)
+        row.addWidget(self.s, 1)
+        row.addWidget(self.b)
+        row.addWidget(self.r)
+        self.s.valueChanged.connect(self._from_slider)
+        self.s.sliderReleased.connect(self.sliderReleased.emit)
+        self.b.valueChanged.connect(self._from_box)
+        if value is not None:
+            self.setValue(value)
+
+    def _from_slider(self, v):
+        if self._sync:
+            return
+        self._sync = True
+        self.b.setValue(self.lo + v * self.step)
+        self._sync = False
+        self._lit()
+        self.valueChanged.emit(self.value())
+
+    def _from_box(self, x):
+        if self._sync:
+            return
+        self._sync = True
+        self.s.setValue(round((x - self.lo) / self.step))
+        self._sync = False
+        self._lit()
+        self.valueChanged.emit(self.value())
+
+    def value(self):
+        return self.b.value()
+
+    def setDefault(self, x):
+        self.default = x
+        self._lit()
+
+    def reset(self):
+        if self.default is not None:
+            self.setValue(self.default)
+
+    def _lit(self):
+        d = self.default
+        self.r.setEnabled(d is not None and abs(self.b.value() - d) > self.step * 0.01)
+
+    def setValue(self, x):
+        self._sync = True
+        self.b.setValue(x)
+        self.s.setValue(round((self.b.value() - self.lo) / self.step))
+        self._sync = False
+        self._lit()
+        self.valueChanged.emit(self.value())
+
+    def isSliderDown(self):
+        return self.s.isSliderDown()
+
+
 class FurPanel(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
@@ -446,16 +534,8 @@ class FurPanel(QtWidgets.QWidget):
         more_lay.addLayout(form2)
         self.sliders = {}
         for key, label, lo, hi, step, types in SLIDERS:
-            s = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-            s.setRange(0, round((hi - lo) / step))
-            v = QtWidgets.QLabel()
-            v.setMinimumWidth(36)
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(s)
-            row.addWidget(v)
-            w = QtWidgets.QWidget()
-            w.setLayout(row)
-            row.setContentsMargins(0, 0, 0, 0)
+            s = SliderBox(lo, hi, step, 0 if step >= 1 else (3 if step < 0.01 else 2), "°" if key == "angle" else "")
+            v, w = None, s
             form2.addRow(label, w)
             self.sliders[key] = (s, v, lo, step, types, form2.labelForField(w), w)
             s.valueChanged.connect(lambda _=0, k=key: self.slider_moved(k))
@@ -474,35 +554,44 @@ class FurPanel(QtWidgets.QWidget):
             self.marks.addItem(t, k)
         self.marks.currentIndexChanged.connect(lambda _=0: self.changed())
         form2.addRow("Markings", self.marks)
-        self.mscale = QtWidgets.QSpinBox(minimum=1, maximum=12, value=3)
-        self.mscale.valueChanged.connect(lambda _=0: self.changed())
+        def num(w, live=False):
+            # dragging gives quick drafts, letting go or typing a value the full bake
+            if live:
+                w.valueChanged.connect(lambda _=0: self.live())
+            else:
+                w.valueChanged.connect(lambda _=0: self.changed(quick=w.isSliderDown()))
+                w.sliderReleased.connect(lambda: self.changed())
+            return w
+        self.mscale = num(SliderBox(1, 12, 1, 0, value=3))
         form2.addRow("Marking size", self.mscale)
-        self.mangle = QtWidgets.QSpinBox(minimum=0, maximum=179, value=0, singleStep=5, suffix="°", wrapping=True)
+        self.mangle = num(SliderBox(0, 179, 1, 0, "°", value=0))
         self.mangle.setToolTip("Turns the markings across the UVs. Tiger stripes turn to any angle; the other markings "
                                "turn in quarter turns (0° or 90°). On a tiger the stripes run round the body.")
-        self.mangle.valueChanged.connect(lambda _=0: self.changed())
         form2.addRow("Markings angle", self.mangle)
-        self.mfollow = QtWidgets.QCheckBox("Stripes follow the hair", checked=True)
+        self.mfollow = QtWidgets.QCheckBox("Stripes follow the hair", checked=False)
         self.mfollow.setToolTip("On a groomed model, the markings are laid across the hair everywhere, so stripes turn\n"
                                 "into rings where the hair runs down a leg, and carry on over UV seams. Markings angle\n"
                                 "then tilts them (90° is straight across the hair). Groom… and Bake to Painter once first.")
         self.mfollow.toggled.connect(lambda _=0: self.changed())
         form2.addRow("", self.mfollow)
-        self.seed = QtWidgets.QSpinBox(minimum=1, maximum=9999, value=1)
-        self.seed.valueChanged.connect(lambda _=0: self.changed())
+        self.mfollow.setVisible(False)
+        self.seed = num(SliderBox(1, 999, 1, 0, value=1))
         form2.addRow("Seed", self.seed)
-        self.colour_rows += [form2.labelForField(w) for w in (self.marks, self.mscale, self.mangle, self.mfollow, self.seed)]
-        self.colour_rows += [self.marks, self.mscale, self.mangle, self.mfollow, self.seed] + [self.colours[k][0] for k in self.colours]
-        self.matted = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=0, maximum=100)
-        self.matted.valueChanged.connect(lambda _=0: self.changed(quick=self.matted.isSliderDown()))
-        self.matted.sliderReleased.connect(lambda: self.changed())
+        self.colour_rows += [form2.labelForField(w) for w in (self.marks, self.mscale, self.mangle, self.seed)]
+        self.colour_rows += [self.marks, self.mscale, self.mangle, self.seed] + [self.colours[k][0] for k in self.colours]
+        self.matted = num(SliderBox(0, 1, 0.01, value=0))
         form2.addRow("Matting", self.matted)
         # Live controls: no re-bake.
-        self.tiling = QtWidgets.QDoubleSpinBox(minimum=0.25, maximum=32, value=1, singleStep=0.25)
-        self.tiling.valueChanged.connect(self.live)
+        self.tiling = num(SliderBox(0.25, 32, 0.25, value=1), live=True)
         form2.addRow("Tiling", self.tiling)
-        self.fuzz = QtWidgets.QSlider(QtCore.Qt.Horizontal, minimum=0, maximum=100, value=85)
-        self.fuzz.valueChanged.connect(self.live)
+        self.seamless = QtWidgets.QCheckBox("Seamless on the model", checked=True)
+        self.seamless.setToolTip("Comb the coat over the model (nose to tail, down the legs) instead of repeating a flat\n"
+                                 "tile over the UVs, so the hair lies the same way on both sides of every UV seam and\n"
+                                 "the seams are joined. One map over the whole model (Resolution goes to 4096).\n"
+                                 "Groom… takes over from it when you comb the fur yourself.")
+        self.seamless.toggled.connect(self.seamless_toggled)
+        form2.addRow("", self.seamless)
+        self.fuzz = num(SliderBox(0, 1, 0.01, value=0.85), live=True)
         form2.addRow("Fuzz", self.fuzz)
         self.size = QtWidgets.QComboBox()
         for s in ("1024", "2048", "4096"):
@@ -518,6 +607,11 @@ class FurPanel(QtWidgets.QWidget):
         self.ungroom_btn = QtWidgets.QPushButton("Remove groom")
         self.ungroom_btn.clicked.connect(self.remove_groom)
         self.ungroom_btn.setEnabled(False)
+        self.reset_btn = QtWidgets.QPushButton("Reset fur")
+        self.reset_btn.setToolTip("Put every setting back to this fur's preset: sliders, colours, markings,\n"
+                                  "seed, matting and fuzz (the groom, tiling and resolution stay).")
+        self.reset_btn.clicked.connect(self.reset_fur)
+        mb.addWidget(self.reset_btn)
         mb.addWidget(self.edit_btn)
         mb.addWidget(self.ungroom_btn)
         more_lay.addLayout(mb)
@@ -547,11 +641,18 @@ class FurPanel(QtWidgets.QWidget):
         self.fur.clear()
         last = None
         for k, p in self.presets.items():
-            g = "Animal furs" if p["group"] == "animal" else "Fur"
-            if g != last and last is not None:
-                self.fur.insertSeparator(self.fur.count())
+            g = p.get("sub") or ("Animal furs" if p["group"] == "animal" else "Fur")
+            if g != last:
+                if last is not None:
+                    self.fur.insertSeparator(self.fur.count())
+                if p["group"] == "animal":
+                    # a family header: shown, not pickable
+                    self.fur.addItem(g.upper(), None)
+                    it = self.fur.model().item(self.fur.count() - 1)
+                    if it is not None:
+                        it.setEnabled(False)
             last = g
-            self.fur.addItem(p["label"], k)
+            self.fur.addItem(("    " if p["group"] == "animal" else "") + p["label"], k)
         self.preset_changed()
 
     def preset_changed(self):
@@ -566,7 +667,8 @@ class FurPanel(QtWidgets.QWidget):
                     "clump": 0.5, "clump2": 0.5, "stray": 0.03, "depth": 0.5}
         for key, (s, v, lo, step, types, lab, w) in self.sliders.items():
             val = g.get(key, defaults[key])
-            s.setValue(round((val - lo) / step))
+            s.setDefault(val)
+            s.setValue(val)
             show = t in types.split() or ("pelt" in types.split() and bool(g.get("pelt")))
             lab.setVisible(show)
             w.setVisible(show)
@@ -576,14 +678,30 @@ class FurPanel(QtWidgets.QWidget):
         for key, c in zip(("coat", "marks", "pale"), pal):
             self.set_colour(key, c)
         self.set_colour("tipColour", g.get("tipColour", "#f2eee4"))
+        # The animal furs bring their markings (a leopard its rosettes); the others keep yours.
+        if p["group"] == "animal" and not (self.groom or {}).get("below"):
+            self.marks.setCurrentIndex(max(0, self.marks.findData(p.get("markings") or "none")))
+            self.mscale.setDefault(int(p.get("markScale") or 3))
+            self.mscale.setValue(int(p.get("markScale") or 3))
         self.hint.setText(p.get("hint", ""))
         self.loading = was
         self.changed()
 
+    def reset_fur(self):
+        p = self.presets.get(self.fur.currentData())
+        if not p:
+            return
+        was, self.loading = self.loading, True
+        for w in (self.mangle, self.seed, self.matted, self.fuzz):
+            w.reset()
+        if p["group"] == "animal":
+            self.marks.setCurrentIndex(max(0, self.marks.findData(p.get("markings") or "none")))
+        self.loading = was
+        self.preset_changed()           # sliders, colours, tips, markings and size; then one bake
+        self.status.setText(f"{p['label']}: back to the preset.")
+
     def _show(self, key):
-        s, v, lo, step, *_ = self.sliders[key]
-        val = lo + s.value() * step
-        v.setText(f"{val:.0f}°" if key == "angle" else f"{val:.2f}")
+        pass            # the value box beside each slider shows the value
 
     def set_colour(self, key, hexc):
         b = self.colours[key][0]
@@ -601,14 +719,14 @@ class FurPanel(QtWidgets.QWidget):
     def settings(self):
         g = {}
         for key, (s, v, lo, step, types, *_ ) in self.sliders.items():
-            g[key] = round(lo + s.value() * step, 4)
+            g[key] = round(s.value(), 4)
         g["tipColour"] = self.colours["tipColour"][1]
         c = [self.colours[k][1] for k in ("coat", "marks", "pale")]
         return {"preset": self.fur.currentData(), "size": int(self.size.currentText()), "ground": g,
-                "colours": c + [c[0]], "markings": self.marks.currentData(), "markScale": self.mscale.value(), "markAngle": self.mangle.value(),
-                "markFollow": self.mfollow.isChecked(),
-                "seed": self.seed.value(), "matted": self.matted.value() / 100,
-                "tiling": self.tiling.value(), "fuzz": self.fuzz.value() / 100,
+                "colours": c + [c[0]], "markings": self.marks.currentData(), "markScale": int(self.mscale.value()), "markAngle": int(self.mangle.value()),
+                "markFollow": False,          # markings lie as Painter tiles them (following the hair is removed)
+                "seed": int(self.seed.value()), "matted": round(self.matted.value(), 3),
+                "tiling": self.tiling.value(), "fuzz": round(self.fuzz.value(), 3), "seamless": self.seamless.isChecked(),
                 **({"groom": dict(self.groom)} if self.groom else {})}
 
     def apply_settings(self, s):
@@ -619,7 +737,7 @@ class FurPanel(QtWidgets.QWidget):
             self.preset_changed()
         for key, (sl, v, lo, step, *_ ) in self.sliders.items():
             if key in s.get("ground", {}):
-                sl.setValue(round((s["ground"][key] - lo) / step))
+                sl.setValue(s["ground"][key])
         cols = s.get("colours") or []
         for key, c in zip(("coat", "marks", "pale"), cols):
             self.set_colour(key, c)
@@ -628,11 +746,14 @@ class FurPanel(QtWidgets.QWidget):
         self.marks.setCurrentIndex(max(0, self.marks.findData(s.get("markings", "none"))))
         self.mscale.setValue(s.get("markScale", 3))
         self.mangle.setValue(int(s.get("markAngle", 90 if s.get("markTurn") == 90 else 0)) % 180)
-        self.mfollow.setChecked(bool(s.get("markFollow", True)))
+        self.mfollow.setChecked(bool(s.get("markFollow", False)))
         self.seed.setValue(s.get("seed", 1))
-        self.matted.setValue(round(100 * s.get("matted", 0)))
+        self.matted.setValue(s.get("matted", 0))
         self.tiling.setValue(s.get("tiling", 1))
-        self.fuzz.setValue(round(100 * s.get("fuzz", 0.85)))
+        self.seamless.blockSignals(True)
+        self.seamless.setChecked(bool(s.get("seamless", False)))     # layers made before it: as they were
+        self.seamless.blockSignals(False)
+        self.fuzz.setValue(s.get("fuzz", 0.85))
         self.size.setCurrentText(str(s.get("size", 2048)))
         self.set_groom(s.get("groom"))
         self.loading = False
@@ -686,6 +807,12 @@ class FurPanel(QtWidgets.QWidget):
         if f is None:
             return
         s = self.settings()
+        if self.groom and self.groom.get("auto") and not os.path.exists(os.path.join(self.groom.get("dir", ""), "groom.bin")):
+            T = max(1, round(self.tiling.value()))
+            if self.groom.get("T") != T:
+                self.groom["T"] = T
+                self.changed()
+                return
         _tile(f, 1 if self.groom else s["tiling"])
         self._fuzz(f, s)
         _meta_set(f.uid(), s)
@@ -709,7 +836,7 @@ class FurPanel(QtWidgets.QWidget):
     def server(self):
         root = _root()
         # Motif Loom updated (the baker's code changed on disk): start a fresh baker with it.
-        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
+        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("tools", "seams.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
                      if os.path.exists(os.path.join(root, *p)))
         if self.srv is not None and self.srv.state() != QtCore.QProcess.NotRunning:
             if code == getattr(self, "srv_code", code):
@@ -734,19 +861,46 @@ class FurPanel(QtWidgets.QWidget):
             self.layer_uid = None
             self.make_new = True
             self.set_groom(None)         # a new layer starts as the plain tiling coat
+        if not getattr(self, "make_new", False) and self.seamless.isChecked() and not self.groom:
+            self.ensure_auto()
         quick = bool(getattr(self, "want_quick", False)) and not getattr(self, "make_new", False)
         self.want_quick = False
         s = self.settings()
-        # Every full bake shows a quick 512 preview first (under a second), then the full size.
-        full_next, self.full_next = getattr(self, "full_next", False), False
-        if not quick and not full_next and not getattr(self, "make_new", False) and s["size"] > 512 and self.busy is None:
-            quick, self.paint_full = True, True
+        stage, self.stage_next = getattr(self, "stage_next", None), None
+        if stage is None:
+            # A new change: a bake still running (a full size, not a quick preview) is out of date, so
+            # stop it rather than wait for it; the baker restarts in a moment.
+            if self.busy is not None and not self.busy[1].get("quick"):
+                self.stop_baker()
+            # Every full bake comes in stages: a quick preview (512, or 1024 for a 4096 bake: a
+            # groom spread over the whole model needs that to show anything), then 2048 for a 4096
+            # bake, then the full size. A newer change stops the stages.
+            if not quick and not getattr(self, "make_new", False) and s["size"] > 512:
+                quick, self.paint_full = True, True
+            self.stages = ([2048] if s["size"] >= 4096 else []) + [s["size"]] if quick and self.paint_full else []
+            # Letting go of a slider: its last draft is already in the viewport, so go straight on
+            # to the next stage rather than make the same preview again.
+            if quick and self.paint_full and self.stages and getattr(self, "last_draft", None) == _draft_key(s) and self.busy is None:
+                quick, s = False, dict(s, size=self.stages.pop(0))
+        elif stage < s["size"]:
+            s = dict(s, size=stage)
         if quick:
-            s = dict(s, size=min(512, s["size"]), quick=True)
+            s = dict(s, size=min(1024 if s["size"] >= 4096 else 512, s["size"]), quick=True)
         if self.busy is not None:
             self.queued = s          # sent when the current bake is back; older ones are dropped
             return
         self.send(s)
+
+    def stop_baker(self):
+        """Stop the bake in progress (it is out of date); the next request starts a fresh baker."""
+        try:
+            if self.srv is not None:
+                self.srv.readyReadStandardOutput.disconnect()
+                self.srv.kill()
+                self.srv.waitForFinished(2000)
+        except Exception:
+            pass
+        self.srv, self.busy, self.queued, self.buf, self.stages, self.paint_full = None, None, None, b"", [], False
 
     def send(self, s):
         try:
@@ -783,21 +937,25 @@ class FurPanel(QtWidgets.QWidget):
                 if not res.get("ok"):
                     raise RuntimeError((res.get("error") or "the bake failed").splitlines()[0])
                 if queued is None or not s.get("quick"):
+                    self.last_draft = _draft_key(s) if s.get("quick") else None
                     was_new = self.make_new
                     ta = time.time()
                     self.apply(res["maps"], s)
                     ta = time.time() - ta
                     self.make_new = False
+                    if was_new and self.seamless.isChecked() and not self.groom:
+                        QtCore.QTimer.singleShot(0, lambda: self.ensure_auto() and self.bake())
                     if was_new and self.mine.isChecked() and not self.below.isChecked():
                         QtCore.QTimer.singleShot(0, lambda: self.below.setChecked(True))
                     what = "Preview" if s.get("quick") else f"{s['size']} px"
-                    more = s.get("quick") and self.paint_full and queued is None
+                    more = bool(getattr(self, "stages", None)) and queued is None
                     # Where the time went: reading your painting (Update), the bake, loading into Painter.
                     read = getattr(self, "read_secs", 0) if not s.get("quick") or more else 0
                     parts = ([f"reading painting {read:.1f} s"] if read else []) + [f"bake {baked:.1f} s", f"Painter {ta:.1f} s"]
                     if not s.get("quick"):
                         self.read_secs = 0
-                    self.say(f"Fur updated: {what} in {time.time() - t0:.1f} s ({', '.join(parts)})" + (". Now the full bake…" if more else "."),
+                    nxt = f". Now {self.stages[0]} px…" if more else "."
+                    self.say(f"Fur updated: {what} in {time.time() - t0:.1f} s ({', '.join(parts)})" + nxt,
                              busy=bool(more), hold=6000)
                     if s.get("groom") and not s.get("quick"):
                         self.groom_report(s, True, size=s["size"], seconds=round(time.time() - t0, 1))
@@ -807,12 +965,11 @@ class FurPanel(QtWidgets.QWidget):
                     self.groom_report(s, False, error=str(e))
             if queued is not None:
                 self.send(queued)
-            elif s.get("quick") and self.paint_full:
-                self.paint_full = False
+            elif getattr(self, "stages", None):
+                self.stage_next = self.stages.pop(0)   # the next stage: 2048, then the full size
                 self.want_quick = False
-                self.full_next = True          # the full bake after its preview: no second preview
                 self.bake()
-            elif not s.get("quick"):
+            else:
                 self.paint_full = False
 
     def apply(self, maps, s):
@@ -935,11 +1092,35 @@ class FurPanel(QtWidgets.QWidget):
     def set_groom(self, g):
         """Follow a groom folder (or none): watch it so the groom view's Bake reaches this layer."""
         self.groom = dict(g) if g else None
+        # The baker takes care of UV seams from the model (hairs grow over the cut and are carried
+        # home): it needs the mesh beside the groom. Groom… writes it; painted grooms get it here.
+        if self.groom and self.groom.get("dir") and not os.path.exists(os.path.join(self.groom["dir"], "mesh.obj")):
+            try:
+                import substance_painter.export as ex
+                os.makedirs(self.groom["dir"], exist_ok=True)
+                opt = ex.MeshExportOption.BaseMesh if ex.scene_is_triangulated() else ex.MeshExportOption.TriangulatedMesh
+                ex.export_mesh(os.path.join(self.groom["dir"], "mesh.obj"), opt)
+            except Exception:
+                pass
+        # A groomed fur is one map over the whole model (not a tile repeated Tiling times), so it
+        # needs the texture set's resolution: at 2048 on a 4096 set it would be 5 times coarser
+        # than the tiled coat and look soft and blocky. Raise Resolution to the set's (up to 4096).
+        if self.groom:
+            try:
+                fill = self.layer()
+                stack = fill.get_stack() if fill is not None and hasattr(fill, "get_stack") else ts.get_active_stack()
+                want = min(4096, int(stack.material().get_resolution().width))
+                if int(self.size.currentText()) < want and self.size.findText(str(want)) >= 0:
+                    was, self.loading = self.loading, True
+                    self.size.setCurrentText(str(want))
+                    self.loading = was
+            except Exception:
+                pass
         if self.watcher.directories():
             self.watcher.removePaths(self.watcher.directories())
         if self.groom and os.path.isdir(self.groom["dir"]):
             self.watcher.addPath(self.groom["dir"])
-        self.groom_btn.setText("Groom… (groomed)" if self.groom else "Groom…")
+        self.groom_btn.setText("Groom… (groomed)" if self.groom and not self.groom.get("auto") or (self.groom and os.path.exists(os.path.join(self.groom.get("dir", ""), "groom.bin"))) else "Groom…")
         self.below.blockSignals(True)
         self.below.setChecked(bool(self.groom and self.groom.get("below")))
         self.below.blockSignals(False)
@@ -1530,7 +1711,40 @@ class FurPanel(QtWidgets.QWidget):
         self.want_quick = True
         self.bake()
 
+    def ensure_auto(self):
+        """Seamless on the model: with no groom yet, the baker combs the coat over the model from
+        its mesh (written beside the groom by set_groom). Returns True when it was turned on."""
+        fill = self.layer()
+        if fill is None or self.groom:
+            return False
+        try:
+            tset = str(fill.get_stack().material().name())
+        except Exception:
+            tset = ""
+        g = self.groom_id(fill)
+        self.set_groom({"g": g, "dir": self.groom_dir(g), "T": max(1, round(self.tiling.value())), "auto": True,
+                        "bakeId": 0, "textureSet": tset})
+        return True
+
+    def seamless_toggled(self, on):
+        if self.loading:
+            return
+        fill = self.layer()
+        if on:
+            if self.ensure_auto():
+                self.bake()
+        elif self.groom and self.groom.get("auto") and not os.path.exists(os.path.join(self.groom.get("dir", ""), "groom.bin")) \
+                and not self.groom.get("paint") and not self.groom.get("below"):
+            self.set_groom(None)
+            if fill is not None:
+                self.bake()
+        if fill is not None:
+            _meta_set(fill.uid(), self.settings())
+
     def remove_groom(self):
+        self.seamless.blockSignals(True)
+        self.seamless.setChecked(False)      # back to the tiling coat, and it stays so
+        self.seamless.blockSignals(False)
         fill = self.layer()
         self.below.blockSignals(True)
         self.below.setChecked(False)

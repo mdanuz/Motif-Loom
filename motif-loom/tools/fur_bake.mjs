@@ -17,19 +17,22 @@
 //   folder (amounts painted in Painter's Fur groom channels) is laid on top; either can be alone.
 // Anything left out keeps the preset's value. Maps are written as T_Fur_<Map>.png: BaseColor,
 // Normal (DirectX), Roughness, AO, Height, FurLength, plus FurFlow for engine fur shaders.
+// zlib compresses on libuv's thread pool: room for all the maps at once.
+process.env.UV_THREADPOOL_SIZE ||= "12";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { bake, presetMaterial, MATERIAL_PRESETS, setPeltParallel } from "../app/material.js";
+import { bake, presetMaterial, MATERIAL_PRESETS, ANIMAL_GROUPS, setPeltParallel, HAIRY } from "../app/material.js";
 import { marksFn, decodeGroom, markAngle, followMask } from "../app/furmarks.js";
 import { Worker } from "node:worker_threads";
+import { seamPortals, seamGroom, seamMask, seamMaps, autoGroom } from "./seams.mjs";
 import os from "node:os";
 
-const HAIRY = new Set(["fur", "shag", "curly"]);
 const furPresets = () => Object.fromEntries(Object.entries(MATERIAL_PRESETS)
   .filter(([, p]) => HAIRY.has(p.ground.type))
   .map(([k, p]) => [k, { label: p.label, hint: p.hint, group: p.group || "fur", type: p.ground.type, ground: p.ground,
-    palette: p.palette || ["#8a7a68", "#2b231c", "#e6dccd", "#6b5a48"] }]));
+    palette: p.palette || ["#8a7a68", "#2b231c", "#e6dccd", "#6b5a48"],
+    sub: p.sub ? ANIMAL_GROUPS[p.sub] : undefined, markings: p.markings, markScale: p.markScale }]));
 
 if (process.argv[2] === "--list") {
   process.stdout.write(JSON.stringify(furPresets()));
@@ -76,7 +79,7 @@ if (THREADS > 1) setPeltParallel(({ mat, n, s, F, Z, labels }) => {
 
 const masks = new Map();
 function maskOf(S, n, T = 1, GR = null) {
-  const follow = GR && GR.su && S.markings && S.markings !== "none" && S.markFollow !== false;
+  const follow = false;   // markings lie as Painter tiles them (following the hair was removed)
   // Markings painted in the groom view (not when the fur takes your own painted colours).
   const paint = GR && GR.marks && !(S.groom && S.groom.below) ? GR.marks : null;
   const key = `${S.markings}|${S.markScale ?? 3}|${S.seed ?? 1}|${markAngle(S)}|${n}|${T}|${follow || paint ? GR.key : ""}`;
@@ -117,6 +120,9 @@ function addPainted(mask, n, P) {
 const CRC = new Int32Array(256).map((_, k) => { let c = k; for (let j = 0; j < 8; j++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c; });
 const crc = (b) => { let c = ~0; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
 const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+// Each map is compressed on its own thread (zlib's async deflate), all at once; writes resolve
+// to the file name.
+const deflate = (b) => new Promise((res, rej) => zlib.deflate(b, { level: 1 }, (e, d) => (e ? rej(e) : res(d))));
 function png(file, n, rgba, ch, pick) {
   const row = n * ch + 1, raw = Buffer.alloc(row * n);
   for (let y = 0; y < n; y++) {
@@ -127,8 +133,10 @@ function png(file, n, rgba, ch, pick) {
     }
   }
   const ih = Buffer.alloc(13); ih.writeUInt32BE(n, 0); ih.writeUInt32BE(n, 4); ih[8] = 8; ih[9] = ch === 3 ? 2 : 0;
-  fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", zlib.deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]));
-  return file;
+  return deflate(raw).then((z) => {
+    fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", z), chunk("IEND", Buffer.alloc(0))]));
+    return file;
+  });
 }
 
 const hairCache = { key: "", store: new Map(), max: 4 };
@@ -174,13 +182,15 @@ function groomOf(G) {
   const bin = path.join(G.dir, "groom.bin"), pn = path.join(G.dir, "painted.png");
   const hasBin = fs.existsSync(bin), hasPaint = G.paint && fs.existsSync(pn);
   const hasColour = (G.paint || G.below) && fs.existsSync(path.join(G.dir, "painted_colour.png"));
-  if (!hasBin && !hasPaint && !hasColour) return null;
+  const mesh = path.join(G.dir, "mesh.obj"), hasMesh = fs.existsSync(mesh);
+  // auto: no groom yet, the coat combed over the model from its mesh (seamless on it).
+  if (!hasBin && !hasPaint && !hasColour && !(G.auto && hasMesh)) return null;
   let meta = { S: 512, T: 4 };
   try { meta = JSON.parse(fs.readFileSync(path.join(G.dir, "groom.json"), "utf8")); } catch { /* painted only */ }
   const T = Math.max(1, Math.min(16, +G.T || meta.T || 4));
   const pf = path.join(G.dir, "painted_fluff.png"), hasFluff = hasPaint && fs.existsSync(pf);
   const gj = path.join(G.dir, "groom.json");
-  const key = `${G.dir}|${hasBin ? fs.statSync(bin).mtimeMs : 0}|${fs.existsSync(gj) ? fs.statSync(gj).mtimeMs : 0}|${hasPaint ? fs.statSync(pn).mtimeMs : 0}|${hasFluff ? fs.statSync(pf).mtimeMs : 0}|${T}`;
+  const key = `${G.dir}|${hasMesh ? fs.statSync(mesh).mtimeMs : 0}|${hasBin ? fs.statSync(bin).mtimeMs : 0}|${fs.existsSync(gj) ? fs.statSync(gj).mtimeMs : 0}|${hasPaint ? fs.statSync(pn).mtimeMs : 0}|${hasFluff ? fs.statSync(pf).mtimeMs : 0}|${T}`;
   if (groomLoaded?.key === key) return groomLoaded;
   let bytes;
   if (hasBin) bytes = fs.readFileSync(bin);
@@ -190,6 +200,15 @@ function groomOf(G) {
     for (let i = 0; i < meta.S * meta.S; i++) { bytes[i * 8 + 3] = 128; bytes[i * 8 + 4] = 255; bytes[i * 8 + 7] = 255; }
   }
   const GR = decodeGroom(bytes, meta.S, T, key);
+  if (!hasBin && hasMesh) {
+    // Not combed in the groom view: comb the coat over the model, so it lies the same way on both
+    // sides of every UV seam (a flat comb turns with each UV island).
+    try {
+      const A = autoGroom(mesh, meta.S, G.textureSet || "");
+      for (const k of ["dx", "dy", "w", "cover"]) GR[k].set(A[k]);
+    } catch (e) { process.stderr.write(`auto groom: ${e && e.stack || e}
+`); }
+  }
   if (hasBin && meta.marks) {
     try { GR.marks = readPNG(Buffer.from(meta.marks, "base64")); } catch { /* unreadable: no painted marks */ }
   }
@@ -216,6 +235,15 @@ function groomOf(G) {
   }
   return (groomLoaded = GR);
 }
+// The groom with the seams' bands filled in, kept while the groom and the map size stay.
+let seamGroomLoaded = null;
+function seamGroomOf(GR, SP) {
+  const key = `${GR.key}|seams${SP.n}|${SP.W}`;
+  if (seamGroomLoaded?.key === key) return seamGroomLoaded;
+  const G = seamGroom(GR, SP);
+  G.key = key;
+  return (seamGroomLoaded = G);
+}
 // Fur colours painted in Painter (painted_colour.png, RGB): each hair takes the colour at its root.
 // Kept apart from the groom, so changing only colours recolours the drawn hairs instead of
 // drawing them again.
@@ -234,7 +262,7 @@ function colourOf(G) {
   return (colourLoaded = { key, S: S0, rgb });
 }
 
-function bakeOne(S, outDir, full) {
+async function bakeOne(S, outDir, full) {
   const t0 = Date.now(), presets = furPresets();
   const P = presets[S.preset] ? S.preset : "fur";
   const n = Math.max(256, Math.min(4096, S.size | 0 || 2048));
@@ -243,15 +271,30 @@ function bakeOne(S, outDir, full) {
   if (S.type && HAIRY.has(S.type)) mat.ground.type = S.type;
   mat.wear = { seed: S.seed ?? 1, matted: S.matted ?? 0 };
   if (S.quick) mat.quick = true;
-  const GR = groomOf(S.groom);
+  let GR = groomOf(S.groom);
+  // Seams: from the groom's mesh, the band outside each UV island is the surface across the seam,
+  // so hairs grow over the cut and are carried home (tools/seams.mjs). seams: false turns it off.
+  let SP = null;
+  const obj = GR && S.seams !== false && S.groom.dir ? path.join(S.groom.dir, "mesh.obj") : null;
+  if (obj && fs.existsSync(obj)) {
+    try {
+      const Lg = (0.015 + 0.13 * (mat.ground.puff ?? 0.6)) / GR.T;
+      SP = seamPortals(obj, n, Math.max(6, Math.min(n / 10, Math.ceil(1.3 * Lg * n) + 4)), S.groom.textureSet || "");
+      if (!SP.pairs.length) SP = null;
+      else GR = seamGroomOf(GR, SP);
+    } catch (e) { SP = null; process.stderr.write(`seams: ${e && e.stack || e}
+`); }
+  }
   if (GR) { mat.groom = GR; mat.strokes = []; }
   const FC = GR ? colourOf(S.groom) : null;
   if (FC) mat.furColour = FC;
   const pal = (S.colours && S.colours.length ? S.colours : presets[P].palette).slice(0, 4);
   while (pal.length < 4) pal.push(pal[0]);
   const [mask, mkey] = maskOf(S, n, GR ? GR.T : 1, GR);
-  hairCache.key = mkey;
+  if (SP) seamMask(mask, SP);
+  hairCache.key = mkey + (SP ? "|seams" : "");
   const r = bake([mask], n, pal, mat, { full, furMaps: !S.quick, hairCache });
+  if (SP) seamMaps(r, SP);
   const baked = Date.now() - t0;
   fs.mkdirSync(outDir, { recursive: true });
   const out = {}, at = (m) => path.join(outDir, `T_Fur_${m}.png`);
@@ -265,6 +308,8 @@ function bakeOne(S, outDir, full) {
   if (r.aniso) out.Anisotropy = png(at("Anisotropy"), n, r.aniso, 1, 0);
   if (r.strandId) out.StrandID = png(at("StrandID"), n, r.strandId, 1, 0);
   if (r.rootMap) out.Root = png(at("Root"), n, r.rootMap, 1, 0);
+  const names = Object.keys(out), files = await Promise.all(Object.values(out));
+  names.forEach((k, i) => { out[k] = files[i]; });
   fs.writeFileSync(path.join(outDir, "fur.json"), JSON.stringify({ preset: P, size: n, settings: S, material: mat, palette: pal,
     normal: "directx", lengthTiles: r.furLen || 0, groomed: !!GR, bakeMs: baked, ms: Date.now() - t0 }, (k, v) => ((k === "groom" && v && v.S) || k === "furColour" ? undefined : v), 1));
   return { ok: true, maps: out, bakeMs: baked, ms: Date.now() - t0 };
@@ -279,7 +324,7 @@ if (process.argv[2] === "--serve") {
     let req = {};
     try {
       req = JSON.parse(line);
-      const res = bakeOne(req.settings, req.out, false);
+      const res = await bakeOne(req.settings, req.out, false);
       process.stdout.write(JSON.stringify({ id: req.id, ...res }) + "\n");
     } catch (e) {
       process.stdout.write(JSON.stringify({ id: req.id, ok: false, error: String(e && e.stack || e) }) + "\n");
@@ -287,6 +332,6 @@ if (process.argv[2] === "--serve") {
   }
 } else {
   const [, , settingsFile, outDir] = process.argv;
-  const res = bakeOne(JSON.parse(fs.readFileSync(settingsFile, "utf8")), outDir, true);
+  const res = await bakeOne(JSON.parse(fs.readFileSync(settingsFile, "utf8")), outDir, true);
   process.stdout.write(JSON.stringify(res));
 }

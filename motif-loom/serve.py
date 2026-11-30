@@ -7,6 +7,7 @@ and writes exported texture sets to exports/<name>/.
 """
 import json
 import os
+import time
 import re
 import sys
 import threading
@@ -27,6 +28,40 @@ ROOT = _root()
 if not getattr(sys, "frozen", False) and ROOT not in sys.path:  # python -I leaves the script folder off the path; the importer lives here
     sys.path.insert(0, ROOT)
 DATA = os.path.join(ROOT, "data")
+
+
+# Library thumbnails. Each motif's shapes are in data/motifs/<id>.json; its thumbnail is drawn
+# from them when asked for, so the library does not keep a second copy of every motif. A file in
+# data/svg/ is still served as it is (picture thumbnails of plate pieces, and older motifs).
+THUMB_INK, THUMB_FILL = "#1b1612", {1: "#a8693a", 2: "#d8b582"}
+
+
+def motif_svg(m):
+    w, h = m["w"], m["h"]
+
+    def d(cs):
+        return "".join("M" + "L".join(f"{c[i]:.1f} {c[i + 1]:.1f}" for i in range(0, len(c), 2)) + "Z" for c in cs)
+
+    def path(colour, cs, rule="evenodd"):
+        s = d(cs)
+        return f'<path fill="{colour}" fill-rule="{rule}" d="{s}"/>' if s else ""
+
+    parts = []
+    col = m.get("colours")
+    if col:  # a piece from a plate: in the plate's own colours, on its ground
+        parts.append(f'<rect x="{-w / 2:.1f}" y="{-h / 2:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{col["ground"]}"/>')
+        for z, cs in m.get("fx", []):
+            parts.append(path(col.get("f1" if z == 1 else "f2", "#888888"), cs))
+        parts.append(path(col.get("ink", THUMB_INK), m["ink"]))
+    else:  # fills under the ink, so fill-only patterns still show
+        for zone in (1, 2):
+            # Your own imports show their colour areas; the book motifs show as line work.
+            own = [c for c, z in zip(m["ink"], m.get("z", [])) if z == zone] if str(m.get("id", "")).startswith("u_") else []
+            extra = [c for zz, cs in m.get("fx", []) if zz == zone for c in cs]
+            parts.append(path(THUMB_FILL[zone], own + extra, "evenodd" if extra else "nonzero"))
+        parts.append(path(THUMB_INK, m["ink"]))  # holes in the ink show the fills beneath
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-w / 2:.1f} {-h / 2:.1f} {w:.1f} {h:.1f}">'
+            + "".join(parts) + "</svg>")
 EXPORTS = os.path.join(ROOT, "exports")
 REVIEW = os.path.join(DATA, "review.json")
 PRESETS = os.path.join(DATA, "presets.json")  # team material presets; share this file to share them
@@ -96,6 +131,20 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/gen":
             self._gen(parse_qs(urlparse(self.path).query))
             return
+        if path.startswith("/data/svg/") and path.endswith(".svg"):
+            mid = unquote(path[10:-4])
+            if SAFE.match(mid) and not os.path.exists(os.path.join(DATA, "svg", mid + ".svg")):
+                src = os.path.join(DATA, "motifs", mid + ".json")
+                if os.path.exists(src):
+                    with open(src, encoding="utf-8") as f:
+                        body = motif_svg(json.load(f)).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "max-age=86400")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
         super().do_GET()
 
     def _gen(self, q):
@@ -218,7 +267,49 @@ class Handler(SimpleHTTPRequestHandler):
             tmp = os.path.join(d, name + ".part")
             with open(tmp, "wb") as f:
                 f.write(body)
-            os.replace(tmp, os.path.join(d, name))
+            # Painter and the baker read these files; on Windows a file open for reading cannot be
+            # replaced, so try again for a moment rather than drop the connection.
+            for k in range(40):
+                try:
+                    os.replace(tmp, os.path.join(d, name))
+                    break
+                except PermissionError:
+                    if k == 39:
+                        self._json({"error": f"{name} is busy"}, 503)
+                        return
+                    time.sleep(0.05)
+            self._json({"ok": True})
+            return
+        if url.path == "/api/hairgroom":
+            # The Hair Groom view: a zone's groom (<zone>.bin), Send to Painter (bake.json, which
+            # the Motif Loom Hair panel watches), or the hair as curves (hair_*.usda).
+            q = parse_qs(url.query)
+            d, name = q.get("d", [""])[0], q.get("file", [""])[0]
+            limit = 900_000_000 if name.endswith(".usda") else 64_000_000
+            if not SAFE.match(d) or not re.match(r"^([a-z]{2,16}\.bin|[a-z]{2,16}\.guides\.json|bake\.json|hair_[a-z_]{1,24}\.usda)$", name) or len(body) > limit:
+                self._json({"error": "bad name"}, 400)
+                return
+            folder = os.path.join(EXPORTS, "_painter_hair", d)
+            if not os.path.isdir(folder):
+                self._json({"error": "no such model"}, 404)
+                return
+            g = os.path.join(folder, "groom")
+            os.makedirs(g, exist_ok=True)
+            tmp = os.path.join(g, name + ".part")
+            with open(tmp, "wb") as f:
+                f.write(body)
+            for k in range(40):
+                try:
+                    os.replace(tmp, os.path.join(g, name))
+                    break
+                except PermissionError:
+                    if k == 39:
+                        self._json({"error": f"{name} is busy"}, 503)
+                        return
+                    time.sleep(0.05)
+            self._json({"ok": True})
+            return
+        if url.path == "/api/hairgroom/ping":
             self._json({"ok": True})
             return
         if url.path == "/api/export":

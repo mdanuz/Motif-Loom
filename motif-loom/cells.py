@@ -329,10 +329,13 @@ def gen_params(key):
 
 
 def main():
+    # --only PREFIX rebuilds just the generated patterns whose key starts with PREFIX (rug_ for the
+    # carpets) and keeps every other entry already in cells.json.
+    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
     os.makedirs(os.path.join(DATA, "motifs"), exist_ok=True)
     os.makedirs(os.path.join(DATA, "svg"), exist_ok=True)
     catalog = []
-    for key, fn, name, page, geom in CELLS:
+    for key, fn, name, page, geom in ([] if only else CELLS):
         idx = fn()
         h, w = idx.shape
         eps = 0.45
@@ -355,6 +358,8 @@ def main():
         print(mid, len(ink["ink"]), "contours", catalog[-1]["points"], "points")
     for kind, entries in (("cell", gen.CELLS), ("stamp", gen.STAMPS), ("band", gen.BANDS)):
         for key, fn, name, family, geom in entries:
+            if only and not key.startswith(only):
+                continue
             idx = fn()
             h, w = idx.shape
             ink, fx = build(idx, kind)
@@ -375,6 +380,11 @@ def main():
                             "flags": ["generated"], "sym": 0, "points": pts, "name": name,
                             "note": "Generated in code", "gen": key, "params": gen_params(key)})
             print(mid, len(ink["ink"]), "ink contours", pts, "points")
+    if only:
+        with open(os.path.join(DATA, "cells.json")) as f:
+            old = json.load(f)
+        fresh = {c["id"] for c in catalog}
+        catalog = [c for c in old if c["id"] not in fresh] + catalog
     with open(os.path.join(DATA, "cells.json"), "w") as f:
         json.dump(catalog, f, separators=(",", ":"))
     path = os.path.join(DATA, "review.json")

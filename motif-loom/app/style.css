@@ -57,7 +57,7 @@ button.primary:disabled { opacity: .55; cursor: progress; }
 
 .lib { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; align-content: start; padding-right: 2px; }
 .card { position: relative; aspect-ratio: 1; background: var(--paper); border: 2px solid transparent; border-radius: 6px; padding: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.card img { max-width: 100%; max-height: 100%; }
+.card img { max-width: 100%; max-height: 100%; min-width: 0; overflow: hidden; font-size: 0; } /* a failed image keeps the card's size */
 .card.on { border-color: var(--accent); }
 .card:hover { filter: brightness(1.06); }
 .card .tag { position: absolute; right: 3px; top: 3px; font-size: 9px; background: #0007; color: #fff; padding: 0 4px; border-radius: 3px; }
@@ -127,7 +127,7 @@ button.primary:disabled { opacity: .55; cursor: progress; }
 
 .wear { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .wear .row { margin: 0 0 4px; }
-.trim { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.trim { margin-top: 2px; }
 .trim .seg { display: flex; margin: 6px 0 4px; }
 .trim .seg button { flex: 1; }
 .importform { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
@@ -292,7 +292,7 @@ details.menu[open] > summary { border-color: var(--line-strong); }
 .libgroup[open] > summary::before, details.fold[open] > summary::before { transform: rotate(45deg); }
 .libgroup > summary .n, details.fold > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
 .libgroup > summary:hover, details.fold > summary:hover { color: var(--accent); }
-.libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 2px 0 10px; }
+.libgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding: 2px 0 10px; }
 .libgrid .card { padding: 7px; border-radius: 8px; }
 .libmore { margin: 0 0 10px; }
 
@@ -409,4 +409,36 @@ button.primary { display: inline-flex; align-items: center; gap: 6px; border-rad
 .labgrid .card.live { padding: 0; overflow: hidden; }
 .labgrid .card.live img { width: 100%; height: 100%; object-fit: cover; }
 .labhead .hint { max-width: 70ch; }
-.presets .grouphead { grid-column: 1 / -1; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 2px; }
+.presets .grouphead, .layouts .grouphead, .carpets .grouphead { grid-column: 1 / -1; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 2px; }
+
+/* Folding panel sections: the title folds the section; its note says what is chosen. */
+.right section.none { display: none; }
+.sechead { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; padding: 4px 0; border-radius: 4px; }
+.sechead::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); transition: transform .15s; flex: none; margin: 0 2px 3px 1px; }
+.right section.folded .sechead::before { transform: rotate(-45deg); margin-bottom: 0; }
+.sechead:hover h2, .sechead:focus-visible h2 { color: var(--text); }
+.sechead:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.secnote { color: var(--accent); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.right section.folded > :not(:first-child) { display: none !important; }
+.right section.folded { padding-bottom: 6px; margin-bottom: 8px; }
+.right section.folded > .row:first-child { margin-bottom: 0; }
+.right section.folded > .row:first-child > :not(.sechead) { display: none; }
+
+/* The "i": its note shows on hover or keyboard focus. */
+.info { flex: none; width: 15px; height: 15px; padding: 0; margin-left: 5px; border-radius: 50%; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); font: italic 600 10px/13px Georgia, serif; text-transform: none; letter-spacing: 0; cursor: help; vertical-align: middle; display: inline-grid; place-items: center; }
+.info:hover, .info:focus-visible { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); outline: none; }
+.sechead .info { margin-left: 0; }
+.tipbox { position: fixed; z-index: 1000; max-width: 280px; padding: 8px 10px; border-radius: 7px; background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px var(--shadow); font-size: 12px; line-height: 1.45; pointer-events: none; }
+.editing { display: flex; gap: 6px; align-items: baseline; margin: 10px 0 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.editing b { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The 3D view fills the stage; the view bar and corner controls float over it. */
+.canvaswrap canvas.fill { position: absolute; inset: 0; width: 100%; height: 100%; box-shadow: none; }
+/* Carpet styles: thumbnail, name, the four main colours and an "i" for where it comes from. */
+.carpets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+.carpets .grouphead { grid-column: 1 / -1; }
+.tile.carpet { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px 5px; min-width: 0; }
+.tile.carpet img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--paper); border-radius: 5px; }
+.tile.carpet span { font-size: 11.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cswatch { display: flex; gap: 2px; }
+.cswatch i { width: 12px; height: 7px; border-radius: 2px; border: 1px solid var(--line); }
+.tile.carpet .info { position: absolute; top: 9px; right: 9px; margin: 0; background: var(--panel); }

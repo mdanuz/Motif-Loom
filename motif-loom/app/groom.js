@@ -12,7 +12,8 @@
 // settings, rewritten by the panel when they change). Without ?g, Open OBJ loads a mesh.
 import { presetMaterial, MATERIAL_PRESETS, fbm } from "./material.js";
 import { marksFn, decodeGroom, followMask } from "./furmarks.js";
-import { makeAtlas, buildCards, exportCards } from "./groomcards.js";
+import { makeAtlas, buildCards, exportCards, KINDS } from "./groomcards.js";
+import { hexRGB } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
 const G = new URLSearchParams(location.search).get("g") || "";
@@ -488,7 +489,7 @@ function stripeField() {
   }
   stripeKey = "";
 }
-const following = () => fur.markings && fur.markings !== "none" && fur.markFollow !== false;
+const following = () => false;   // markings lie as Painter tiles them (following the hair was removed)
 function scheduleStripes(now = false) {
   if (!following() || !graph) return;
   clearTimeout(stripeTimer);
@@ -716,6 +717,7 @@ function applyFur(S0) {
   makeMarks();
   makeMats();
   upload();
+  if (cardOpt.show) scheduleCards();
 }
 
 // ---- WebGL ------------------------------------------------------------------------------
@@ -848,13 +850,13 @@ const prog = program(VS, FS), pickProg = program(VS, FS_PICK);
 
 // ---- Hair cards ---------------------------------------------------------------------------
 const VS_CARD = `#version 300 es
-in vec3 aP; in vec3 aN; in vec2 aUV;
+in vec3 aP; in vec3 aN; in vec2 aUV; in vec3 aC;
 uniform mat4 uMVP;
-out vec3 vN; out vec2 vUV;
-void main() { vN = aN; vUV = aUV; gl_Position = uMVP * vec4(aP, 1.0); }`;
+out vec3 vN; out vec2 vUV; out vec3 vC;
+void main() { vN = aN; vUV = aUV; vC = aC; gl_Position = uMVP * vec4(aP, 1.0); }`;
 const FS_CARD = `#version 300 es
 precision highp float;
-in vec3 vN; in vec2 vUV;
+in vec3 vN; in vec2 vUV; in vec3 vC;
 uniform sampler2D tAtlas; uniform vec3 uL; uniform mat4 uModel;
 out vec4 o;
 void main() {
@@ -862,7 +864,7 @@ void main() {
   if (c.a < 0.08) discard;
   vec3 N = normalize(mat3(uModel) * vN);
   float wrap = max((dot(N, normalize(uL)) + 0.5) / 1.5, 0.0);
-  vec3 lin = pow(c.rgb, vec3(2.2)) * (0.18 + 1.0 * wrap);
+  vec3 lin = pow(c.rgb * vC, vec3(2.2)) * (0.18 + 1.0 * wrap);   // vertex colour: depth in the coat
   lin = lin / (1.0 + lin);
   o = vec4(pow(lin * 1.25, vec3(1.0 / 2.2)), clamp((c.a - 0.08) / 0.5, 0.0, 1.0));
 }`;
@@ -879,22 +881,26 @@ const tAtlas = (() => {
 })();
 // The hair's length on the model (the same tile length the baker uses, over the tiles across).
 const furLen = () => ((0.015 + 0.13 * (mat.ground.puff ?? 0.6)) / tiles) * (mesh ? mesh.worldPerUV : 1);
+const cardText = () => `${cards.cards} cards, ${cards.idx.length / 3} triangles: ${KINDS.map((K, k) => `${K.name.toLowerCase()} ${cards.layers[k]}`).join(", ")}.`;
 function scheduleCards() { if (cardOpt.show) { clearTimeout(cardTimer); cardTimer = setTimeout(makeCards, 250); } }
 function makeCards() {
   if (!mesh || !surf) return;
-  const g = mat.ground, ak = [palette[0], g.tipColour, g.tip].join("|");
+  // The sheet is drawn neutral (light grey, as game hair sheets are), and each card takes the fur's
+  // colour at its root through its vertex colour, so cards keep the stripes and painted colours.
+  const g = mat.ground, ak = `sheet|${g.tip ?? 0.3}`;
   if (ak !== atlasKey) {
     atlasKey = ak;
-    atlas = makeAtlas({ coat: palette[0], tipColour: g.tipColour || "#e8dcc6", tip: g.tip ?? 0.3 });
+    atlas = makeAtlas({ coat: "#d0d0d0", tipColour: "#ffffff", tip: g.tip ?? 0.3 });
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tAtlas);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
     gl.generateMipmap(gl.TEXTURE_2D);
   }
-  cards = buildCards({ surf, S, effDir, normalAt, groom, amounts, furLen: furLen() }, cardOpt);
-  if (!cardVao) cardVao = { vao: gl.createVertexArray(), b: [gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer()] };
+  cards = buildCards({ surf, S, effDir, normalAt, groom, amounts, furLen: furLen(), colourAt }, cardOpt);
+  if (!cardVao) cardVao = { vao: gl.createVertexArray(), b: [gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer()] };
   gl.bindVertexArray(cardVao.vao);
-  [["aP", cards.pos, 3], ["aN", cards.nrm, 3], ["aUV", cards.uv, 2]].forEach(([name, data, size], k) => {
+  [["aP", cards.pos, 3], ["aN", cards.nrm, 3], ["aUV", cards.uv, 2], ["aC", cards.col, 3]].forEach(([name, data, size], k) => {
+    if (k === 3) k = 4;
     gl.bindBuffer(gl.ARRAY_BUFFER, cardVao.b[k]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(cardProg, name);
     if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); }
@@ -902,7 +908,7 @@ function makeCards() {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cardVao.b[3]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cards.idx, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   const cc = $("cardCount");
-  if (cc) cc.textContent = `${cards.cards} cards, ${cards.idx.length / 3} triangles.`;
+  if (cc) cc.textContent = cardText();
   frame();
 }
 
@@ -970,6 +976,7 @@ function uploadMarks() {
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, MP, MP, 0, gl.RGB, gl.UNSIGNED_BYTE, markPaint);
   marksChanged = false;
+  scheduleCards();
   frame();
 }
 const marksPainted = () => { for (let i = 0; i < markPaint.length; i++) if (markPaint[i]) return true; return false; };
@@ -996,6 +1003,21 @@ async function readMarksPNG(b64s) {
   uploadMarks();
 }
 
+let tileMarks = null, paintedRGB = null;
+// The fur's colour at a groom pixel, as the coat shows it there: Painter's painted colour (Paint in
+// Painter) or the coat, then the markings (made and painted) over it: what a card rooted there takes.
+function colourAt(i) {
+  const x = i % S, y = (i / S) | 0, u = (x + 0.5) / S, v = (y + 0.5) / S;
+  let m0 = 0, m2 = 0;
+  if (followOn && stripeU) { const j = (Math.min(MU - 1, Math.floor(v * MU)) * MU + Math.min(MU - 1, Math.floor(u * MU))) * 4; m0 = bufMU[j] / 255; m2 = bufMU[j + 2] / 255; }
+  else if (tileMarks) { const j = (Math.floor((((v * tiles) % 1) * 256)) * 256 + Math.floor((((u * tiles) % 1) * 256))) * 4; m0 = tileMarks[j] / 255; m2 = tileMarks[j + 2] / 255; }
+  const k = (Math.min(MP - 1, Math.floor(v * MP)) * MP + Math.min(MP - 1, Math.floor(u * MP))) * 3, pi = markPaint[k] / 255, pc = markPaint[k + 1] / 255, pp = markPaint[k + 2] / 255;
+  const ink = Math.max(m0 * (1 - pc), pi), pale = Math.max(m2 * (1 - pc), pp) * (1 - ink);
+  const coat = hasColour && paintedRGB ? [paintedRGB[i * 4] / 255, paintedRGB[i * 4 + 1] / 255, paintedRGB[i * 4 + 2] / 255] : hexRGB(palette[0]);
+  const C1 = hexRGB(palette[1]), C2 = hexRGB(palette[2]);
+  return coat.map((c, q) => (c * (1 - ink) + C1[q] * ink) * (1 - pale) + C2[q] * pale);
+}
+
 // The markings drawn in stripe coordinates, over the UV layout (texture unit 5).
 const MU = 1024, bufMU = new Uint8ClampedArray(MU * MU * 4);
 let tMU = null, followOn = false;
@@ -1015,6 +1037,7 @@ function makeMarks() {
     return;
   }
   const M = 256, f = marksFn(fur), d = new Uint8Array(M * M * 4);
+  tileMarks = d;
   for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
     const m = f ? f((x + 0.5) / M, (y + 0.5) / M) : [0, 0, 0], i = (y * M + x) * 4;
     d[i] = m[0] * 255; d[i + 2] = m[2] * 255; d[i + 3] = 255;
@@ -1093,7 +1116,6 @@ function furParams() {
     curl: type === "curly" ? 0.6 + (g.curl ?? 0.8) : (g.curl ?? 0.3) * 0.4,
   };
 }
-const hexRGB = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ""); const n = m ? parseInt(m[1], 16) : 0x888888; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
 
 let raf = 0;
 function frame() { if (!raf) raf = requestAnimationFrame(draw); }
@@ -1946,16 +1968,20 @@ $("bake").onclick = async () => {
   if (!G) { status("Open this from Painter (Motif Loom fur panel → Groom…) to bake onto a fur layer."); return; }
   $("bake").disabled = true;
   try {
-    const put = (file, body) => fetch(`/api/groom?g=${encodeURIComponent(G)}&file=${file}`, { method: "POST", body }).then((r) => { if (!r.ok) throw new Error(`Could not save ${file}.`); });
+    // Painter reads these files as they change; if one is busy for a moment, try again.
+    const put = async (file, body) => {
+      for (let k = 0; ; k++) {
+        try {
+          const r = await fetch(`/api/groom?g=${encodeURIComponent(G)}&file=${file}`, { method: "POST", body });
+          if (r.ok) return;
+          if (k >= 5) throw new Error(`Could not save ${file}.`);
+        } catch (err) { if (k >= 5) throw new Error(`Could not save ${file} (is Motif Loom still running?).`); }
+        await new Promise((res) => setTimeout(res, 300));
+      }
+    };
     bakeId = Date.now();
     await put("groom.bin", encodeExport());
-    // Stripe coordinates (su then sv, float32, NaN off the model), for markings that follow the hair.
-    let stripes;
-    if (graph && surf) {
-      clearTimeout(stripeTimer); stripeField(); makeMarks();
-      const sb = new Float32Array(N * 2); sb.set(stripeU); sb.set(stripeV, N);
-      stripes = b64(new Uint8Array(sb.buffer));
-    }
+    const stripes = undefined;   // markings lie as Painter tiles them, so no stripe coordinates
     await put("groom.json", JSON.stringify({ S, T: tiles, bakeId, arrows, partings, edit: arrows.length ? editLayer() : undefined, freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, stripes, marks: await marksPNG() }));
     dirty = false;
     status("Sent. Painter is baking…");
@@ -2006,6 +2032,7 @@ async function loadPainted() {
     const [rgb, fl, pc] = await Promise.all([read("painted.png"), read("painted_fluff.png"), read("painted_colour.png")]);
     if (!rgb) return;
     hasColour = !!pc;
+    paintedRGB = pc || null;
     if (pc) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, tC); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pc.buffer)); }
     for (let i = 0; i < N; i++) rgb[i * 4 + 3] = fl ? fl[i * 4] : 0;
     amounts = rgb;
@@ -2028,8 +2055,8 @@ function renderCards() {
   slider(host, "Width", cardOpt.width, 0.2, 3, 0.05, (v) => { cardOpt.width = v; again(); }, (v) => `${v.toFixed(2)}×`);
   slider(host, "Lift", cardOpt.lift, 0, 80, 1, (v) => { cardOpt.lift = v; again(); }, (v) => `${v}°`);
   slider(host, "Seed", cardOpt.seed, 1, 99, 1, (v) => { cardOpt.seed = v; again(); }, (v) => `${v}`);
-  host.append(Object.assign(document.createElement("p"), { className: "hint", id: "cardCount", textContent: cards ? `${cards.cards} cards, ${cards.idx.length / 3} triangles.` : "" }));
-  host.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "Cards grow the way the hair lies, as long as it is (Length brush), lifted by Fluff and wider where clumped. Long hair gets more cards, so they break the outline there." }));
+  host.append(Object.assign(document.createElement("p"), { className: "hint", id: "cardCount", textContent: cards ? cardText() : "" }));
+  host.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "Cards grow the way the hair lies, as long as it is (Length brush), lifted by Fluff and wider where clumped, in layers as game hair is built: a dense base near the skin, volume, clumps, thin clumps, then flyaways that break the outline. Long hair gets more cards." }));
   const b = Object.assign(document.createElement("button"), { textContent: "Export cards…" });
   b.onclick = async () => {
     if (!cards || !cards.cards) { status("No cards to export yet."); return; }

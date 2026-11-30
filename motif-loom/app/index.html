@@ -116,20 +116,22 @@
     <nav class="ptabs" id="panelTabs" role="tablist">
       <button data-tab="design" role="tab">Design</button><button data-tab="colour" role="tab">Colour</button><button data-tab="material" role="tab">Material</button>
     </nav>
-    <section data-tab="design">
-      <div class="row" id="layoutHead"><h2>Layout</h2></div>
-      <div id="layouts" class="layouts"></div>
-      <div id="densityRow"></div>
-      <p id="layoutHint" class="hint"></p>
+    <section data-tab="design" id="secMake">
+      <div class="row"><h2 id="makeTitle">Rug</h2></div>
       <div id="trimControls" class="trim"></div>
     </section>
-    <section data-tab="design">
+    <section data-tab="design" id="secLayers">
       <div class="row"><h2>Layers</h2><button id="addLayer" class="ghost small">Add layer</button></div>
       <div id="layers"></div>
       <div id="layerControls"></div>
     </section>
-    <section data-tab="colour">
-      <h2>Colour</h2>
+    <section data-tab="design" id="secLayout">
+      <div class="row" id="layoutHead"><h2>Repeat</h2></div>
+      <div id="layouts" class="layouts"></div>
+      <div id="densityRow"></div>
+    </section>
+    <section data-tab="colour" id="secColour">
+      <div class="row"><h2>Colour</h2></div>
       <div id="swatches" class="swatches"></div>
       <div id="palettes" class="palettes"></div>
       <div class="row wrap">
@@ -148,16 +150,19 @@
       </div>
       <p id="paletteNote" class="hint" role="status"></p>
     </section>
-    <section data-tab="material">
+    <section data-tab="material" id="secMaterial">
       <div class="row" id="materialHead"><h2>Material</h2></div>
       <div id="presetTarget" hidden></div>
       <div id="presets" class="presets"></div>
-      <p id="presetHint" class="hint"></p>
       <div class="btnrow" id="coatRow" hidden><button id="solidCoat" class="ghost small" type="button" title="Colour Ink and every Fill like the ground, so the pattern no longer dyes the fur: one even coat. Undo brings the colours back.">Solid coat</button></div>
-      <div class="seg zonetabs" id="zoneTabs">
-        
-      </div>
+    </section>
+    <section data-tab="material" id="secZones">
+      <div class="row"><h2>Each colour</h2></div>
+      <div class="seg zonetabs" id="zoneTabs"></div>
       <div id="zoneControls"></div>
+    </section>
+    <section data-tab="material" id="secFinish">
+      <div class="row"><h2>Size, wear and direction</h2></div>
       <div id="materialGlobal"></div>
       <div id="wearControls" class="wear"></div>
       <div id="brushControls" class="wear"></div>

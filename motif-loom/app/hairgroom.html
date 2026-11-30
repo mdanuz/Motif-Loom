@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hair Groom</title>
+<link rel="icon" href="icons/fur.png">
+<style>
+  :root {
+    --bg: #101114; --panel: #17191d; --line: #2a2d33; --text: #e7e4de; --dim: #9a968e; --accent: #d9a35b; --on: #2f3440;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: 290px 1fr; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 14px; overflow-y: auto; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--dim); margin: 0 0 10px; word-break: break-all; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 16px 0 6px; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  button { background: #22252b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 6px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #444a55; }
+  button.on { background: var(--on); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1408; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: grid; grid-template-columns: 78px 1fr 44px; gap: 8px; align-items: center; margin: 6px 0; }
+  .row span:last-child { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { width: 100%; background: #22252b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; font: inherit; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .btns button { flex: 1; }
+  .hint { color: var(--dim); margin: 8px 0 0; }
+  .check { display: flex; gap: 6px; align-items: center; margin: 6px 0; color: var(--dim); }
+  #status { margin-top: 10px; min-height: 2.8em; color: var(--accent); }
+  main { position: relative; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #ring { position: absolute; border: 1.5px solid rgba(255,255,255,.75); border-radius: 50%; pointer-events: none; display: none; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  #msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 20px; pointer-events: none; }
+  kbd { background: #26292f; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Hair groom</h1>
+  <p class="sub" id="sub">Loading…</p>
+
+  <label class="row"><span>Zone</span><select id="zone" style="grid-column: span 2"></select></label>
+
+  <h2>Brush</h2>
+  <div class="tools" id="tools"></div>
+  <label class="row"><span>Size</span><input type="range" id="size" min="4" max="300" value="60"><span id="sizeV">60</span></label>
+  <label class="row"><span>Strength</span><input type="range" id="strength" min="1" max="100" value="45"><span id="strengthV">45</span></label>
+  <label class="check"><input type="checkbox" id="mirror" checked> Mirror left and right (X)</label>
+  <p class="hint" id="toolHint"></p>
+
+  <h2>Guide curves</h2>
+  <label class="row"><span>Reach</span><input type="range" id="reach" min="2" max="80" value="15"><span id="reachV">15 mm</span></label>
+  <label class="check"><input type="checkbox" id="showGuides" checked> Show guides</label>
+  <div id="guideBox" style="display:none">
+    <p class="hint" style="margin-top:2px">Selected guide (<kbd>Delete</kbd> removes it):</p>
+    <label class="row"><span>Its reach</span><input type="range" id="greach" min="2" max="80" value="15"><span id="greachV">15 mm</span></label>
+    <label class="row"><span>Lift</span><input type="range" id="glift" min="-30" max="90" value="0"><span id="gliftV">0°</span></label>
+    <div class="btns"><button id="gdelete">Delete guide</button></div>
+  </div>
+
+  <h2>View</h2>
+  <label class="row"><span>Shown</span><input type="range" id="shown" min="5" max="100" value="60"><span id="shownV">60%</span></label>
+  <label class="check"><input type="checkbox" id="others" checked> Show the other zones</label>
+  <label class="check"><input type="checkbox" id="showZone"> Tint the painted zone</label>
+  <p class="hint"><kbd>Alt</kbd>+drag or right-drag: turn. Middle-drag: pan. Wheel: zoom. <kbd>F</kbd>: frame the zone.
+    <kbd>[</kbd> <kbd>]</kbd>: brush size. <kbd>Shift</kbd>: the brush's opposite. <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>: undo, redo.</p>
+
+  <h2>Painter</h2>
+  <div class="btns"><button class="primary" id="send">Send to Painter</button></div>
+  <label class="check"><input type="checkbox" id="auto"> Send after every stroke</label>
+  <div class="btns"><button id="resetZone">Reset this zone's groom</button></div>
+
+  <h2>Curves</h2>
+  <label class="row"><span>Zones</span><select id="expZones" style="grid-column: span 2"><option value="one">This zone</option><option value="all">All zones</option></select></label>
+  <label class="row"><span>Density</span><input type="range" id="expDens" min="1" max="100" value="100"><span id="expDensV">100%</span></label>
+  <label class="row"><span>Points</span><input type="range" id="expPts" min="3" max="16" value="8"><span id="expPtsV">8</span></label>
+  <div class="btns"><button id="export">Export curves (USD)</button></div>
+  <p class="hint">Every hair as a curve, for Maya (XGen, Ornatrix guides), Houdini, Blender or Unreal. A lower density gives guides.</p>
+  <div id="status"></div>
+</aside>
+<main>
+  <canvas id="c"></canvas>
+  <div id="ring"></div>
+  <div id="msg">Loading the model…</div>
+</main>
+<script type="module" src="hairgroom.js"></script>
+</body>
+</html>

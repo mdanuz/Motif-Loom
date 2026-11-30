@@ -938,6 +938,11 @@ import gen_seasons as _seasons  # noqa: E402
 CELL_SPECS += _seasons.CELL_SPECS
 STAMP_SPECS += _seasons.STAMP_SPECS
 BAND_SPECS = list(_seasons.BAND_SPECS)
+# Carpet fields, medallions and borders (Persian, Kashmiri, village and tribal) live in gen_carpets.
+import gen_carpets as _carpets  # noqa: E402
+CELL_SPECS += _carpets.CELL_SPECS
+STAMP_SPECS += _carpets.STAMP_SPECS
+BAND_SPECS += _carpets.BAND_SPECS
 SPECS = {sp["key"]: dict(sp, kind=kind) for kind, specs in (("cell", CELL_SPECS), ("stamp", STAMP_SPECS), ("band", BAND_SPECS)) for sp in specs}
 
 
