@@ -20862,5 +20862,81 @@
 "band_rug_kufic": {
 "status": "approved",
 "name": "Kufic Border"
+},
+"cell_rug_clouds": {
+"status": "approved",
+"name": "Auspicious Clouds"
+},
+"cell_rug_tiger": {
+"status": "approved",
+"name": "Tibetan Tiger Stripes"
+},
+"cell_rug_beni_ourain": {
+"status": "approved",
+"name": "Beni Ourain Lozenges"
+},
+"cell_rug_lotto": {
+"status": "approved",
+"name": "Lotto Arabesque"
+},
+"cell_rug_kilim": {
+"status": "approved",
+"name": "Kilim Stepped Diamonds"
+},
+"cell_rug_qashqai_field": {
+"status": "approved",
+"name": "Qashqai Small Motifs"
+},
+"cell_rug_gabbeh": {
+"status": "approved",
+"name": "Gabbeh Abrash"
+},
+"cell_rug_flower_sprays": {
+"status": "approved",
+"name": "Aubusson Flower Sprays"
+},
+"cell_rug_dhurrie": {
+"status": "approved",
+"name": "Dhurrie Stripes"
+},
+"gen_rug_shou": {
+"status": "approved",
+"name": "Shou Roundel"
+},
+"gen_rug_dorje": {
+"status": "approved",
+"name": "Double Vajra (Dorje)"
+},
+"gen_rug_ushak_star": {
+"status": "approved",
+"name": "Star Ushak Medallion"
+},
+"gen_rug_qashqai": {
+"status": "approved",
+"name": "Qashqai Lozenges"
+},
+"gen_rug_aubusson": {
+"status": "approved",
+"name": "Aubusson Cartouche"
+},
+"band_rug_key_fret": {
+"status": "approved",
+"name": "Chinese Key Fret"
+},
+"band_rug_waves": {
+"status": "approved",
+"name": "Waves and Clouds Border"
+},
+"band_rug_berber": {
+"status": "approved",
+"name": "Berber Diamond Band"
+},
+"band_rug_kilim_band": {
+"status": "approved",
+"name": "Kilim Zigzag Band"
+},
+"band_rug_ribbon": {
+"status": "approved",
+"name": "Rose and Ribbon Border"
 }
 }

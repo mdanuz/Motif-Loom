@@ -943,6 +943,10 @@ import gen_carpets as _carpets  # noqa: E402
 CELL_SPECS += _carpets.CELL_SPECS
 STAMP_SPECS += _carpets.STAMP_SPECS
 BAND_SPECS += _carpets.BAND_SPECS
+import gen_carpets_world as _carpets2  # noqa: E402
+CELL_SPECS += _carpets2.CELL_SPECS
+STAMP_SPECS += _carpets2.STAMP_SPECS
+BAND_SPECS += _carpets2.BAND_SPECS
 SPECS = {sp["key"]: dict(sp, kind=kind) for kind, specs in (("cell", CELL_SPECS), ("stamp", STAMP_SPECS), ("band", BAND_SPECS)) for sp in specs}
 
 

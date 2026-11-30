@@ -376,7 +376,21 @@ a boteh border. **Carpets: Village & Tribal**: Turkmen gul, Caucasian stars, the
 running-dog and Kufic borders. On a rug, **Carpet styles** (top of the rug panel) builds a whole
 carpet in one click (field, medallion, corners, borders, colours and pile): Tabriz Herati, Isfahan
 Shah Abbasi, Varamin Mina Khani, Bakhtiari Garden, Kashmir Chinar Silk, Kashmir Paisley, Tree of
-Life, Heriz, Turkmen Bokhara and Kazak Stars. `python -I cells.py --only rug_` rebuilds just these.
+Life, Heriz, Turkmen Bokhara and Kazak Stars.
+
+A second set (`gen_carpets_world.py`) adds **Carpets: Chinese & Tibetan** (shou roundel, auspicious
+clouds, key fret, waves border, tiger stripes, double vajra), **Carpets: Moroccan & Anatolian** (Beni
+Ourain lozenges, Berber band, Star Ushak medallion, Lotto arabesque, kilim diamonds and zigzag band),
+**Carpets: European** (Aubusson cartouche, flower sprays, rose-and-ribbon border), and Qashqai,
+Gabbeh and dhurrie designs, with ten more styles: Peking, Tibetan Tiger, Tibetan Dorje, Beni Ourain
+(shag), Star Ushak, Lotto, Anatolian Kilim, Qashqai, Gabbeh, Aubusson and Dhurrie. Kilim, dhurrie and
+Aubusson use the new **Flat-weave** material. `python -I cells.py --only rug_` rebuilds all the
+carpet designs.
+
+Every carpet style is laid out for both shapes. Round and rectangle rugs keep their own settings:
+the rug's size and edge, and each layer's place on it (ring widths, medallion size, field density,
+which layers show). Switching between Round rug and Rectangle rug stores one shape's settings and
+brings back the other's, so each can be adjusted on its own; the motifs and colours are shared.
 
 **World patterns.** A further 81, from pattern traditions around the world (`gen_world.py`):
 - **Florals**: ditsy print, cherry blossom, chrysanthemums, damask (a mirrored palmette in a

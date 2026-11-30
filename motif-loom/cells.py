@@ -397,7 +397,7 @@ def main():
     for c in catalog:
         review.setdefault(c["id"], {"status": "approved", "name": c["name"]})
     with open(path, "w") as f:
-        json.dump(review, f, indent=1)
+        json.dump(review, f, indent=0)  # the same layout the server writes
     print("approved seeds", len(review))
 
 

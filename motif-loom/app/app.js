@@ -726,11 +726,39 @@ function makeKind() {
   if (project.trim?.on) return "trim";
   return "tile";
 }
+// Round and rectangle rugs keep their own settings: the rug's size and edge, and each layer's
+// place on it (ring widths, medallion size, field density, which layers show). Leaving a shape
+// stores them under byShape; coming back to it puts them back. The design itself (motifs,
+// colours, materials) is shared.
+const RUG_SHAPE_KEYS = ["size", "edge", "edgeWidth", "edgeColour", "fringe", "mirror"];
+const LAYER_SHAPE_KEYS = ["ring", "centre", "corner", "n", "scale", "rot", "x", "y", "hidden"];
+const shapeOfKind = (k) => (k === "rect" ? "rect" : k === "rug" ? "round" : null);
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, clone(o[k])]));
+function rememberShape(shape) {
+  if (!shape || !project.rug) return;
+  project.rug.byShape = { ...project.rug.byShape, [shape]: pick(project.rug, RUG_SHAPE_KEYS) };
+  for (const l of project.layers) l.byShape = { ...l.byShape, [shape]: pick(l, LAYER_SHAPE_KEYS) };
+}
+function recallShape(shape) {
+  if (!shape) return;
+  const r = project.rug.byShape?.[shape];
+  if (r) Object.assign(project.rug, clone(r));
+  for (const l of project.layers) {
+    const g = l.byShape?.[shape];
+    if (!g) continue;
+    // Placement keys come back only when stored; hidden is cleared when not, so a layer hidden on
+    // one shape shows again on the other.
+    for (const key of LAYER_SHAPE_KEYS) { if (key in g) l[key] = clone(g[key]); else if (key === "hidden") delete l[key]; }
+  }
+}
+
 function setMake(k) {
   if (k === makeKind()) return;
   mutate(() => {
     const rug = k === "rug" || k === "rect";
+    rememberShape(shapeOfKind(makeKind()));
     project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: k === "rect" ? "rect" : "round" };
+    recallShape(shapeOfKind(k));
     project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: k === "patch" };
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: k === "trim" };
     if (rug && !project.layers.some((l) => l.role)) starterRug();
@@ -867,7 +895,7 @@ function renderRug(host) {
     ? "Each layer is the Field, the Medallion, the Corners or a Border (Layer panel > On the rug). Borders repeat a whole number of times along each side and turn the corners on a mitre or round a corner block. Fringe runs along the short ends. The rug lies across the square texture, transparent round it."
     : rg.braid
     ? "A braided rug ignores the layers: its colours are Ground, Fill A and Fill B, with Ink in the creases."
-    : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close.");
+    : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close. Round and rectangle rugs keep their own sizes, borders and edges.");
   return true;
 }
 
@@ -959,7 +987,8 @@ function startFrom(st) {
   const pal = PALETTES.find((p) => p[0] === st.palette);
   mutate(() => {
     const rug = st.make === "rug" || st.make === "rect";
-    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: st.make === "rect" ? "rect" : "round", braid: false, ...(st.ratio ? { ratio: st.ratio } : {}) };
+    project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: st.make === "rect" ? "rect" : "round", braid: false, ...(st.ratio ? { ratio: st.ratio } : {}), ...(st.rug || {}) };
+    if (st.rugByShape) project.rug.byShape = clone(st.rugByShape); else delete project.rug.byShape;
     project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: st.make === "patch" };
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: st.make === "trim" };
     project.layers = st.layers.map((l) => {
@@ -1018,6 +1047,10 @@ const CARPETS = [
     colours: ["#ede1c4", "#2a211b", "#9e2d2c", "#2e4f66", "#2a211b", "#9e2d2c", "#3d6b4a", "#2a211b", "#d6ac5c", "#9e2d2c"],
     field: { id: "cell_rug_millefleur", n: 3 }, centre: { id: "gen_rug_tree_of_life", size: 0.8, stretch: 1.45, back: "none" },
     rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_boteh_border", 0.96, 0.82, "ground"]] },
+  { label: "Dhurrie", group: "Indian", about: "The Indian dhurrie, a cotton flat-weave: broad stripes in indigo, madder and white, some carrying rows of small diamonds or arrows.",
+    colours: ["#efe6d2", "#1e2238", "#2d4f8a", "#b23a2e", "#1e2238", "#2d4f8a", "#e1a43a", "#1e2238", "#2d4f8a", "#b23a2e"],
+    field: { id: "cell_rug_dhurrie", n: 3 }, material: "flatweave", rect: { mirror: false }, roundRug: { mirror: false },
+    rings: [["band_rug_kilim_band", 1, 0.92, "ground"]] },
   { label: "Heriz", group: "Village & Tribal", about: "Heriz, north-west Persia: a bold angular medallion with anchor arms and hooked edges, on a field of stars.",
     colours: ["#a8392b", "#1e1a22", "#e8dcc0", "#27466b", "#1e1a22", "#e8dcc0", "#27466b", "#1e1a22", "#e8dcc0", "#a8392b"],
     field: { id: "cell_rug_caucasian_stars", n: 4 }, centre: { id: "gen_rug_heriz", size: 0.6, back: "none" }, corner: { id: "gen_rug_heriz", size: 0.5, back: "none" },
@@ -1030,25 +1063,83 @@ const CARPETS = [
     colours: ["#a52b25", "#191512", "#ead9b0", "#2a4f78", "#191512", "#ead9b0", "#2a4f78", "#191512", "#e0b84a", "#3b6b3f"],
     field: { id: "cell_rug_caucasian_stars", n: 2 },
     rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_running_dog", 0.95, 0.83, "ground"]] },
+  { label: "Qashqai", group: "Village & Tribal", about: "Qashqai nomads of Fars: lozenge medallions stacked on a pole, hooked along their sides, on a field crowded with small stars, botehs, combs and birds.",
+    colours: ["#9b2b26", "#1a1416", "#ead8b2", "#24406a", "#1a1416", "#ead8b2", "#24406a", "#1a1416", "#e6b54d", "#24406a"],
+    field: { id: "cell_rug_qashqai_field", n: 2 }, centre: { id: "gen_rug_qashqai", size: 0.62, stretch: 1.7, back: "none" },
+    round: { centre: 0.5 },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_berber", 0.95, 0.83, "ground"]] },
+  { label: "Gabbeh", group: "Village & Tribal", about: "Gabbeh, the thick pile rug of the Zagros: an open field of softly streaked wool (abrash) with a few small trees, bound simply.",
+    colours: ["#b04a2c", "#2a1a14", "#e2c27a", "#a2412a", "#2a1a14", "#e2c27a", "#3c5a3c", "#2a1a14", "#e2c27a", "#7a2e1e"],
+    field: { id: "cell_rug_gabbeh", n: 1 },
+    rings: [["band_rug_kilim_band", 1, 0.93, "ground"]] },
+  { label: "Peking", group: "Chinese & Tibetan", about: "Peking and Ningxia: a shou (long life) roundel in a ring of cloud heads, auspicious clouds over the field, a key-fret border and waves.",
+    colours: ["#25406e", "#14182a", "#ead9b4", "#d39a4a", "#14182a", "#ead9b4", "#d39a4a", "#14182a", "#ead9b4", "#25406e"],
+    field: { id: "cell_rug_clouds", n: 3 }, centre: { id: "gen_rug_shou", size: 0.5, back: "none" }, corner: { id: "gen_rug_shou", size: 0.42, back: "none" },
+    rings: [["band_rug_key_fret", 1, 0.93, "ground"], ["band_rug_waves", 0.93, 0.8, "ground"]] },
+  { label: "Tibetan Tiger", group: "Chinese & Tibetan", about: "The Tibetan tiger rug: the coat as the whole field, tapered broken stripes on saffron, a narrow fret border.",
+    colours: ["#cc7a2b", "#1a120c", "#f1dcb0", "#8f4d1e", "#1a120c", "#f1dcb0", "#8f4d1e", "#1a120c", "#f1dcb0", "#8f4d1e"],
+    field: { id: "cell_rug_tiger", n: 1 },
+    rings: [["band_rug_key_fret", 1, 0.95, "f2"]] },
+  { label: "Tibetan Dorje", group: "Chinese & Tibetan", about: "A Tibetan meditation rug: the double vajra (dorje) on a field of clouds, waves along the border.",
+    colours: ["#7d2023", "#16110f", "#e8c66c", "#24406a", "#16110f", "#e8c66c", "#24406a", "#16110f", "#e8c66c", "#24406a"],
+    field: { id: "cell_rug_clouds", n: 4 }, centre: { id: "gen_rug_dorje", size: 0.85, back: "none" }, round: { centre: 0.75 },
+    rings: [["band_rug_waves", 1, 0.84, "ground"]] },
+  { label: "Beni Ourain", group: "Moroccan & Anatolian", about: "Beni Ourain, Middle Atlas: undyed ivory wool in a deep shag, crossed by thin dark lines in an uneven lozenge lattice.",
+    colours: ["#efe7d6", "#2b2622", "#d9cdb5", "#c9bda5", "#2b2622", "#d9cdb5", "#c9bda5", "#2b2622", "#d9cdb5", "#c9bda5"],
+    field: { id: "cell_rug_beni_ourain", n: 2 }, material: "shag",
+    rings: [] },
+  { label: "Star Ushak", group: "Moroccan & Anatolian", about: "Ushak, western Anatolia (16th century): large eight-lobed star medallions on red with a yellow arabesque, a Kufic border.",
+    colours: ["#a3262b", "#1a1418", "#e3b84a", "#1f3765", "#1a1418", "#e3b84a", "#1f3765", "#1a1418", "#e3b84a", "#1f3765"],
+    field: { id: "cell_rug_lotto", n: 3 }, centre: { id: "gen_rug_ushak_star", size: 0.6, stretch: 1.15, back: "none" }, corner: { id: "gen_rug_ushak_star", size: 0.5, back: "none" },
+    rings: [["band_rug_reciprocal", 1, 0.95, "f2"], ["band_rug_kufic", 0.95, 0.82, "ground"]] },
+  { label: "Lotto", group: "Moroccan & Anatolian", about: "The Lotto carpet of Ushak: an angular yellow arabesque lattice on red, named after the painter Lorenzo Lotto, who showed one.",
+    colours: ["#a52a24", "#1a1416", "#e5bb48", "#24406a", "#1a1416", "#e5bb48", "#24406a", "#1a1416", "#e5bb48", "#24406a"],
+    field: { id: "cell_rug_lotto", n: 3 },
+    rings: [["band_rug_kufic", 1, 0.86, "f2"], ["band_rug_pearl_guard", 0.86, 0.82, "ground"]] },
+  { label: "Anatolian Kilim", group: "Moroccan & Anatolian", about: "An Anatolian kilim, flat-woven: rows of stepped, hooked diamonds between bands of small triangles, a zigzag border.",
+    colours: ["#b2332a", "#1d1816", "#e9d8b0", "#2c4a78", "#1d1816", "#e9d8b0", "#2c4a78", "#1d1816", "#e3b34c", "#2c4a78"],
+    field: { id: "cell_rug_kilim", n: 1 }, material: "flatweave",
+    rings: [["band_rug_kilim_band", 1, 0.9, "ground"]] },
+  { label: "Aubusson", group: "European", about: "Aubusson, France: a flat-woven tapestry carpet in soft colours, a rococo cartouche of C-scrolls round a bouquet, scattered sprays and a rose-and-ribbon border.",
+    colours: ["#efe3cf", "#5a4434", "#c97a7d", "#7f9b7c", "#5a4434", "#c97a7d", "#7f9b7c", "#5a4434", "#d9a3a0", "#7f9b7c"],
+    field: { id: "cell_rug_flower_sprays", n: 2 }, centre: { id: "gen_rug_aubusson", size: 0.62, stretch: 1.2, back: "none" }, corner: { id: "gen_rug_aubusson", size: 0.45, back: "none" },
+    material: "flatweave",
+    rings: [["band_rug_pearl_guard", 1, 0.96, "f2"], ["band_rug_ribbon", 0.96, 0.82, "ground"]] },
 ];
-// A carpet style as a starter, for a rectangle or a round rug (a round rug has no corners).
-function carpetStarter(c, rect) {
-  const layers = [{ ...c.field, role: "field" }];
+// A carpet style's layers for one shape. A round rug has no corners (the corner layer stays,
+// hidden, for when the rug turns rectangular), a medallion that is round and a little smaller,
+// and may have its own field density and borders (c.round).
+function carpetLayers(c, rect) {
+  const R = rect ? {} : c.round || {};
+  const layers = [{ ...c.field, ...(R.n ? { n: R.n } : {}), role: "field" }];
   if (c.centre) {
     const { id, ...cn } = c.centre;
-    layers.push({ id, role: "centre", set: 1, centre: { ...CENTRE_DEFAULTS, ...cn, ...(rect ? {} : { stretch: 1 }) } });
+    layers.push({ id, role: "centre", set: 1, centre: { ...CENTRE_DEFAULTS, ...cn, ...(rect ? {} : { stretch: 1, size: R.centre ?? Math.min(0.6, cn.size * 0.9) }) } });
   }
-  if (c.corner && rect) {
+  if (c.corner) {
     const { id, ...cr } = c.corner;
-    layers.push({ id, role: "corner", set: 1, corner: { ...CORNER_DEFAULTS, ...cr } });
+    layers.push({ id, role: "corner", set: 1, corner: { ...CORNER_DEFAULTS, ...cr }, ...(rect ? {} : { hidden: true }) });
   }
-  for (const [id, outer, inner, back] of c.rings) layers.push(rugRing(id, outer, inner, back));
-  return { label: c.label, make: rect ? "rect" : "rug", ratio: rect ? 0.6 : undefined, colours: c.colours, material: "rug", layers };
+  for (const [id, outer, inner, back] of R.rings || c.rings) layers.push(rugRing(id, outer, inner, back));
+  return layers;
+}
+// The rug's own settings for each shape: fringed ends on a rectangle, a bound edge on a round rug.
+const carpetRug = (c, rect) => (rect ? { edge: "fringe", fringe: 0.12, size: 0.96, ...c.rect } : { edge: "binding", edgeWidth: 0.35, size: 0.96, ...c.roundRug });
+// A carpet style as a starter. Both shapes are laid out at once: the one being made now, and the
+// other kept in byShape, so switching between Round rug and Rectangle rug keeps each one's own
+// layout and any changes made to it.
+function carpetStarter(c, rect) {
+  const here = carpetLayers(c, rect), other = carpetLayers(c, !rect);
+  const cur = rect ? "rect" : "round", alt = rect ? "round" : "rect";
+  const same = here.length === other.length;
+  const layers = here.map((l, i) => ({ ...l, byShape: { [cur]: pick(l, LAYER_SHAPE_KEYS), ...(same ? { [alt]: pick(other[i], LAYER_SHAPE_KEYS) } : {}) } }));
+  return { label: c.label, make: rect ? "rect" : "rug", ratio: rect ? c.ratio || 0.6 : undefined, colours: c.colours, material: c.material || "rug",
+    rug: carpetRug(c, rect), rugByShape: { [cur]: carpetRug(c, rect), [alt]: carpetRug(c, !rect) }, layers };
 }
 // The carpet styles in the rug panel: a thumbnail, the name and its four main colours.
 function carpetPicker(rect) {
   const box = foldBox("carpetFold", "Carpet styles", "");
-  tipOn(box.querySelector("summary"), "A whole carpet in one click: field, medallion, borders and colours from Persian, Kashmiri and village traditions. Everything stays editable, and Undo brings your rug back. Hover a style's i for where it comes from.");
+  tipOn(box.querySelector("summary"), "A whole carpet in one click: field, medallion, borders and colours from Persian, Kashmiri and village traditions. Each style is laid out for both Round rug and Rectangle rug, and the two keep their own settings, so you can adjust each without changing the other. Everything stays editable, and Undo brings your rug back. Hover a style's i for where it comes from.");
   let group = "";
   const grid = el("div", { className: "carpets" });
   for (const c of CARPETS) {
