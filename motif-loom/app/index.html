@@ -49,7 +49,7 @@
 
 <main id="studio" class="studio">
   <aside class="panel left">
-    <div class="row"><h2>Library</h2><button id="importToggle" class="ghost small" aria-expanded="false">Import artwork</button></div>
+    <div class="row"><h2>Pattern book</h2><button id="importToggle" class="ghost small" aria-expanded="false">Import artwork</button></div>
     <form id="importForm" class="importform" hidden>
       <label class="drop" id="dropZone"><input id="importFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"><span id="dropText">Choose or drop a PNG, JPG or SVG</span></label>
       <div class="field"><label for="importName">Name</label><input id="importName" maxlength="60" placeholder="My motif"></div>
@@ -66,6 +66,7 @@
     <div class="seg" id="kindFilter">
       <button data-kind="cell" class="on" title="Seamless patterns: generated and rebuilt tiles">Patterns</button><button data-kind="stamp" title="Single motifs the layout repeats">Motifs</button><button data-kind="band" title="Border strips">Borders</button><button data-kind="mine" title="Artwork you imported">Mine</button>
     </div>
+    <nav id="chapters" class="chapters" aria-label="Chapters of the pattern book"></nav>
     <div id="library" class="lib"></div>
   </aside>
 
@@ -75,7 +76,7 @@
         <h3>Welcome to Motif Loom</h3>
         <ol>
           <li>Pick what you're making at the top: <b>Tile</b>, <b>Patch</b>, <b>Trim</b> or <b>Round rug</b>.</li>
-          <li>Choose a pattern or motif from the <b>Library</b>, or press <b>Randomize</b>.</li>
+          <li>Choose a pattern or motif from the <b>Pattern book</b>, or press <b>Randomize</b>.</li>
           <li>Set the look in <b>Colour</b> and <b>Material</b>, then check it in <b>3D</b>.</li>
           <li><b>Export</b> when it's ready.</li>
         </ol>
@@ -84,7 +85,7 @@
       </div>
       <div class="float tc">
         <div class="seg pillseg" id="viewMode">
-          <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
+          <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button><button data-mode="cartoon" title="The knot chart weavers work from: one square per knot, at the size and knot count on the job card">Cartoon</button>
         </div>
         <details id="mapsMenu" class="menu">
           <summary class="ghost pillbtn" title="The texture maps one at a time"><span id="mapsName">Maps</span> &#x25BE;</summary>
@@ -94,6 +95,7 @@
         </details>
         <button id="dragHint" class="icon help" type="button" aria-label="Mouse and keyboard shortcuts">?</button>
       </div>
+      <div id="cartoonCard" class="float tl cartooncard" hidden></div>
       <div class="float bl">
         <div class="seg" id="previewRepeat" title="Preview repeats">
           <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
@@ -110,9 +112,11 @@
         </div>
       </div>
     </div>
+    <div id="yarnRail" class="yarnrail" aria-label="Yarns: the colours in use"></div>
   </section>
 
   <aside class="panel right">
+    <details id="jobCard" class="jobcard" open></details>
     <nav class="ptabs" id="panelTabs" role="tablist">
       <button data-tab="design" role="tab">Design</button><button data-tab="colour" role="tab">Colour</button><button data-tab="material" role="tab">Material</button>
     </nav>
@@ -209,6 +213,10 @@
     <div><span>Resize it</span><span>Scroll</span></div>
     <div><span>Turn it</span><span><kbd>Shift</kbd> scroll</span></div>
     <div><span>Line weight</span><span><kbd>Alt</kbd> scroll</span></div>
+    <h3>On a rug (flat view)</h3>
+    <div><span>Pick a part (field, medallion, border)</span><span>Click it</span></div>
+    <div><span>Resize a border, medallion or corners</span><span>Drag its edge</span></div>
+    <div><span>Dye a part</span><span>Drop a yarn skein on it</span></div>
     <h3>Lit and 3D views</h3>
     <div><span>Move the light (Lit)</span><span>Drag</span></div>
     <div><span>Turn the model (3D)</span><span>Drag</span></div>

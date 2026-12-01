@@ -1,10 +1,10 @@
 import { bake } from "./material.js";
 
 self.onmessage = (e) => {
-  const { id, masks, n, pic, palette, material, strength, full } = e.data;
+  const { id, masks, n, pic, palette, material, strength, full, real } = e.data;
   const t0 = performance.now();
   try {
-    const out = bake(masks.map((b) => new Uint8ClampedArray(b)), n, palette, material, { strength, full, pic: pic && new Uint8ClampedArray(pic) });
+    const out = bake(masks.map((b) => new Uint8ClampedArray(b)), n, palette, material, { strength, full, real, pic: pic && new Uint8ClampedArray(pic) });
     out.ms = Math.round(performance.now() - t0);
     const transfer = ["alb", "nrm", "dir", "orm", "height", "rough", "ao", "metal", "opacity", "wear", "variation", "colormask", "colormask2", "colormask3", "shade", "loft", "furView", "flow", "strands"].filter((k) => out[k]).map((k) => out[k].buffer);
     self.postMessage({ id, ok: true, out }, transfer);

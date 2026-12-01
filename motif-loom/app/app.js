@@ -1,6 +1,7 @@
-import { LAYOUTS, LAYOUT_GROUPS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS } from "./engine.js";
+import { LAYOUTS, LAYOUT_GROUPS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS, rugGeom } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf, HAIRY } from "./material.js";
 import { createViewer } from "./viewer3d.js";
+import { REAL_DEFAULTS, realOf, knotGrid, knotify, handmade, realColour } from "./rugreal.js";
 import { SHAPES, shapeSVG } from "./shapes.js";
 import { generate, checkPalette, companions, tonal } from "./colour.js";
 
@@ -91,6 +92,20 @@ const US_PALETTES = [
 ];
 const US_PALETTE_START = PALETTES.length;
 PALETTES.push(...US_PALETTES);
+// Natural dyes, as old carpets were coloured: madder reds and pinks, indigo blues, weld yellows,
+// walnut browns, greens from indigo over weld, cochineal crimson, and undyed wool. Never pure,
+// a little warm and a little grey. Ground, ink, fill A, fill B.
+const DYE_PALETTE_START = PALETTES.length;
+PALETTES.push(
+  ["Madder and Indigo", "#9b2d24", "#2a1c16", "#e8dcc0", "#26385e"],
+  ["Indigo Field", "#1f2f52", "#241a16", "#e6d7b5", "#a3392c"],
+  ["Weld and Madder", "#c4973f", "#2b1f17", "#9e3027", "#33485e"],
+  ["Walnut and Ivory", "#e6dac0", "#3a2a1f", "#8a5a33", "#5f6f4f"],
+  ["Cochineal Silk", "#8e1f3f", "#1d1520", "#ecdcc3", "#2e4a6b"],
+  ["Undyed Wools", "#e9e0cd", "#3b2f27", "#a08c72", "#6e5d4c"],
+  ["Madder Rose", "#c4706a", "#2a1c1a", "#efe3cc", "#3c4f70"],
+  ["Indigo over Weld", "#e7dcc2", "#2b241d", "#56704a", "#b8862e"],
+);
 
 const DEFAULTS = {
   stamp: { x: 0.5, y: 0.5, scale: 0.8, rot: 0, flip: false, swap: false, clean: false, inkSlot: "ink" },
@@ -251,11 +266,54 @@ function draw() {
       previewBake(true);
     }
   } else {
-    state.tile = renderTile(1024, state.mode, project, state.motifs);
+    state.tile = state.mode === "cartoon" ? renderTile(1024, "color", project, state.motifs) // the chart is drawn clean
+      : state.liveDrag ? renderTile(1024, state.mode, project, state.motifs) // made by hand once you let go
+      : realise(renderTile(1024, state.mode, project, state.motifs), 1024, state.mode);
   }
   paintView();
+  renderJobCard();
+  renderRail();
   clearTimeout(seamTimer);
   seamTimer = setTimeout(updateSeam, 400);
+}
+
+// ---- Rug realism ------------------------------------------------------------------------
+// What the rug's realism settings need (null when off, or not a rug): the settings, the rug's
+// geometry as fractions of the texture, and the knot count. See rugreal.js.
+function realInfo(proj = project) {
+  if (!proj.rug?.on || (proj.rug.braid && proj.rug.shape !== "rect")) return null;
+  const real = realOf(proj.rug);
+  if (!real.on) return null;
+  const R = { ...RUG_DEFAULTS, ...proj.rug }, g = rugGeom(1, 1, R);
+  return { real, geom: { rect: g.rect, cx: g.cx, cy: g.cy, bx: g.bx, by: g.by }, kpsi: R.kpsi ?? 100, tileCm: proj.material?.tileCm ?? 30 };
+}
+// Apply it to a render, in place. Masks and pictures take the shape only (the worker adds the
+// colour); a colour render takes everything.
+function realise(canvas, n, mode, proj = project) {
+  const info = realInfo(proj);
+  if (!info) return canvas;
+  const g = canvas.getContext("2d"), img = g.getImageData(0, 0, n, n), d = img.data;
+  const grid = knotGrid(n, info.geom, info.kpsi, info.tileCm);
+  if (info.real.knots) knotify(d, n, grid, info.real);
+  handmade(d, n, info.geom, info.real);
+  if (mode === "color") {
+    // Each pixel's dye: the nearest colour in the palette.
+    const pal = proj.palette.slice(0, 1 + 3 * setsUsed(proj)).map((h) => [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16)));
+    const memo = new Map();
+    realColour(d, n, info.geom, info.real.knots ? grid : null, info.real, (i) => {
+      const o = i * 4, k = (d[o] << 16) | (d[o + 1] << 8) | d[o + 2];
+      let z = memo.get(k);
+      if (z === undefined) {
+        let bd = Infinity;
+        z = 0;
+        pal.forEach((c, j) => { const e = (c[0] - d[o]) ** 2 + (c[1] - d[o + 1]) ** 2 + (c[2] - d[o + 2]) ** 2; if (e < bd) { bd = e; z = j; } });
+        memo.set(k, z);
+      }
+      return z;
+    });
+  }
+  g.putImageData(img, 0, 0);
+  return canvas;
 }
 
 // ---- Material bake (runs in a worker) ---------------------------------------------
@@ -271,12 +329,12 @@ function bakeKey() {
 function runBake(worker, n, full = false, proj = project) {
   // One colour mask per colour set in use.
   const masks = [];
-  for (let s = 0; s < setsUsed(proj); s++) masks.push(renderTile(n, "mask", proj, state.motifs, s).getContext("2d").getImageData(0, 0, n, n).data.buffer);
+  for (let s = 0; s < setsUsed(proj); s++) masks.push(realise(renderTile(n, "mask", proj, state.motifs, s), n, "mask", proj).getContext("2d").getImageData(0, 0, n, n).data.buffer);
   // Plate pictures keep their own colours: their colour, and where they show, go along too.
   let pic = null;
   if (proj.layers.some((l) => !l.hidden && state.motifs.get(l.id)?.pic)) {
-    const col = renderTile(n, "color", proj, state.motifs).getContext("2d").getImageData(0, 0, n, n).data;
-    const cov = renderTile(n, "picmask", proj, state.motifs).getContext("2d").getImageData(0, 0, n, n).data;
+    const col = realise(renderTile(n, "color", proj, state.motifs), n, "shape", proj).getContext("2d").getImageData(0, 0, n, n).data;
+    const cov = realise(renderTile(n, "picmask", proj, state.motifs), n, "shape", proj).getContext("2d").getImageData(0, 0, n, n).data;
     for (let i = 3; i < col.length; i += 4) col[i] = Math.min(col[i], cov[i - 3]);
     pic = col.buffer;
   }
@@ -292,7 +350,7 @@ function runBake(worker, n, full = false, proj = project) {
     worker.addEventListener("message", on);
     worker.addEventListener("error", fail);
     worker.postMessage({ id, n, masks, pic, palette: proj.palette, material: materialOf(proj),
-      strength: proj.normalStrength ?? 1, full }, pic ? [...masks, pic] : masks);
+      strength: proj.normalStrength ?? 1, full, real: realInfo(proj) }, pic ? [...masks, pic] : masks);
   });
 }
 
@@ -330,7 +388,9 @@ function setMode(m) {
   // A rug previews as the rug being made; only tiles, patches and trims pick a model.
   $("shape3d").hidden = m !== "3d" || !!project.rug?.on;
   $("backdrop").hidden = !gl;
-  $("seamsLabel").hidden = gl;
+  $("seamsLabel").hidden = gl || m === "cartoon";
+  $("cartoonCard").hidden = m !== "cartoon";
+  $("viewMode").closest(".canvaswrap").classList.toggle("cartooning", m === "cartoon");
   $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom"
     : "Drag to move\nScroll to resize\nShift-scroll turns\nAlt-scroll line weight\nDouble-click or S: new seed\nR: Randomize\n[ and ]: pick a layer\nCtrl+Z / Ctrl+Y: undo, redo";
   if (state.brush) renderBrush(); // the brush hint differs between Lit and 3D
@@ -350,7 +410,7 @@ function paintView() {
   const px = Math.round(side * dpr);
   // The 3D view fills the whole stage (the model sits in a room, not a square); the flat and
   // lit views stay square, since they show the tile itself.
-  const full = gl && state.mode === "3d";
+  const full = (gl && state.mode === "3d") || state.mode === "cartoon";
   cv.classList.toggle("fill", full);
   if (full) {
     const fw = Math.round(wrap.clientWidth * dpr), fh = Math.round(wrap.clientHeight * dpr);
@@ -363,7 +423,9 @@ function paintView() {
     const rug = kind !== "tile", rect = kind === "rect", R = { ...RUG_DEFAULTS, ...project.rug };
     const shape = rug ? "rug" : !state.shape || state.shape === "rug" ? "cloth" : state.shape;
     if (state.viewer.view.shape !== shape) state.viewer.setShape(shape);
-    Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: rect && R.edge === "fringe" ? R.fringe ?? RUG_DEFAULTS.fringe : 0 });
+    const rl = rug ? realInfo()?.real : null;
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: rect && R.edge === "fringe" ? R.fringe ?? RUG_DEFAULTS.fringe : 0,
+      floor: !!rl?.floor, rugWave: rl ? rl.wave : 0, rugCurl: rl && rect ? rl.curl : 0 });
     applyGroom();
     state.viewer.render();
     drawBrush();
@@ -371,13 +433,19 @@ function paintView() {
   }
   if (!state.tile) return;
   const ctx = cv.getContext("2d");
+  if (state.mode === "cartoon") { cv.classList.remove("loom"); paintCartoon(ctx, cv.width, cv.height, dpr); return; }
   ctx.clearRect(0, 0, px, px); // trims are transparent outside the strip
-  const r = isDecal() ? 1 : state.repeat, t = px / r;
+  // A rug is shown on its loom: drawn a little smaller, so the beams and warp fit round it.
+  const k = viewScale(), off = (px * (1 - k)) / 2;
+  cv.classList.toggle("loom", k < 1);
+  if (k < 1) drawLoom(ctx, px, k, dpr);
+  const r = isDecal() ? 1 : state.repeat, t = (px * k) / r;
   ctx.imageSmoothingQuality = "high";
   for (let j = 0; j < r; j++) for (let i = 0; i < r; i++) {
-    const x0 = Math.round(i * t), y0 = Math.round(j * t);
-    ctx.drawImage(state.tile, x0, y0, Math.round((i + 1) * t) - x0, Math.round((j + 1) * t) - y0);
+    const x0 = Math.round(off + i * t), y0 = Math.round(off + j * t);
+    ctx.drawImage(state.tile, x0, y0, Math.round(off + (i + 1) * t) - x0, Math.round(off + (j + 1) * t) - y0);
   }
+  if (state.hoverPart && rugLive()) drawRugPart(ctx, px, state.hoverPart);
   if (state.showSeams && r > 1) {
     ctx.strokeStyle = "#ffffffb0";
     ctx.lineWidth = Math.max(1, dpr);
@@ -390,6 +458,338 @@ function paintView() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+}
+
+// The loom round a rug in the flat view: two beams at the warp ends and the warp running
+// between them, behind the rug. Only the flat view; Lit and 3D show the rug as an object.
+const LOOM_SCALE = 0.84;
+const viewScale = () => (project.rug?.on ? LOOM_SCALE : 1);
+function drawLoom(ctx, px, k, dpr) {
+  const css = getComputedStyle(document.documentElement);
+  const wood = css.getPropertyValue("--wood").trim() || "#8a6a45", edge = css.getPropertyValue("--wood-edge").trim() || "#6b5034";
+  const warp = css.getPropertyValue("--warp").trim() || "#f3ead6";
+  const R = { ...RUG_DEFAULTS, ...project.rug };
+  const hx = (R.size * px * k) / 2, hy = isRect() ? hx * Math.min(1, Math.max(0.2, R.ratio)) : hx;
+  const c = px / 2, gap = px * 0.055, beam = Math.max(6 * dpr, px * 0.028);
+  const top = c - hy - px * 0.045, bot = c + hy + px * 0.045;
+  const xl = c - hx - gap, xr = c + hx + gap;
+  ctx.save();
+  // Warp: fine threads from beam to beam.
+  ctx.strokeStyle = warp;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = Math.max(1, dpr * 0.8);
+  ctx.beginPath();
+  const step = Math.max(4 * dpr, px * 0.007);
+  for (let y = top + step; y < bot - step / 2; y += step) { ctx.moveTo(xl, Math.round(y) + 0.5); ctx.lineTo(xr, Math.round(y) + 0.5); }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // Beams, with pegs at the ends.
+  for (const x of [xl - beam / 2, xr - beam / 2]) {
+    ctx.fillStyle = wood;
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(1, dpr);
+    ctx.beginPath();
+    ctx.roundRect(x, top - beam * 0.9, beam, bot - top + beam * 1.8, beam / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = edge;
+    for (const y of [top - beam * 0.35, bot + beam * 0.35]) { ctx.beginPath(); ctx.arc(x + beam / 2, y, beam * 0.22, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+// ---- Cartoon: the knot chart ---------------------------------------------------------
+// The chart a weaver works from (the naqsha; in Kashmir the talim is read from it): one square
+// per knot, each square one of the yarns. The knot count comes from the job card: the rug's
+// body (inside any fringe) at its real width, with the knots per square inch taken as the same
+// number of knots each way. Every square takes the nearest yarn, as a dyer would match it.
+const CARTOON_SYMBOLS = ["·", "X", "O", "/", "+", "=", "#", "\\", "^", "%"];
+const cartoon = { zoom: 1, panX: 0, panY: 0, symbols: false, data: null, hover: null };
+function yarnsInUse() {
+  const labels = ["Ground", ...ZONE_LABELS], seen = new Map();
+  project.palette.slice(0, 1 + 3 * setsUsed()).forEach((c, i) => {
+    const k = c.toLowerCase();
+    if (!seen.has(k)) seen.set(k, { hex: k, label: labels[i], rgb: [1, 3, 5].map((o) => parseInt(k.slice(o, o + 2), 16)) });
+  });
+  return [...seen.values()].map((y, i) => ({ ...y, symbol: CARTOON_SYMBOLS[i % CARTOON_SYMBOLS.length] }));
+}
+function cartoonData() {
+  const tile = state.tile;
+  if (!tile) return null;
+  const R = { ...RUG_DEFAULTS, ...project.rug }, rug = !!project.rug?.on, tileCm = project.material?.tileCm ?? 30;
+  const kpsi = R.kpsi ?? 100, per = Math.sqrt(kpsi); // knots per inch, each way
+  const key = [kpsi, tileCm, project.palette.join(), setsUsed()].join("|");
+  if (cartoon.data?.tile === tile && cartoon.data.key === key) return cartoon.data;
+  let x0 = 0, y0 = 0, wpx = RN, hpx = RN;
+  if (rug) { const G = rugGeom(RN, RN, R); x0 = G.cx - G.bx; y0 = G.cy - G.by; wpx = 2 * G.bx; hpx = 2 * G.by; }
+  const wcm = (wpx / RN) * tileCm, hcm = (hpx / RN) * tileCm;
+  let cols = Math.max(1, Math.round((wcm / 2.54) * per)), rows = Math.max(1, Math.round((hcm / 2.54) * per));
+  const cap = 2400; // past this a chart is unreadable on screen and slow to build
+  if (cols > cap || rows > cap) { const f = cap / Math.max(cols, rows); cols = Math.round(cols * f); rows = Math.round(rows * f); }
+  const yarns = yarnsInUse();
+  const src = tile.getContext("2d").getImageData(0, 0, RN, RN).data;
+  const idx = new Uint8Array(cols * rows), counts = new Array(yarns.length).fill(0), memo = new Map();
+  const img = new ImageData(cols, rows), d = img.data;
+  for (let r = 0; r < rows; r++) {
+    const sy = Math.min(RN - 1, Math.floor(y0 + ((r + 0.5) / rows) * hpx));
+    for (let c = 0; c < cols; c++) {
+      const sx = Math.min(RN - 1, Math.floor(x0 + ((c + 0.5) / cols) * wpx)), o = (sy * RN + sx) * 4, q = r * cols + c;
+      if (src[o + 3] < 128) { idx[q] = 255; continue; } // off the rug: no knot
+      const pk = (src[o] << 16) | (src[o + 1] << 8) | src[o + 2];
+      let best = memo.get(pk);
+      if (best === undefined) {
+        let bd = Infinity;
+        best = 0;
+        yarns.forEach((y, i) => { const dd = (y.rgb[0] - src[o]) ** 2 + (y.rgb[1] - src[o + 1]) ** 2 + (y.rgb[2] - src[o + 2]) ** 2; if (dd < bd) { bd = dd; best = i; } });
+        memo.set(pk, best);
+      }
+      idx[q] = best;
+      counts[best]++;
+      const [cr, cg, cb] = yarns[best].rgb, e = q * 4;
+      d[e] = cr; d[e + 1] = cg; d[e + 2] = cb; d[e + 3] = 255;
+    }
+  }
+  const pic = newCanvas(cols, rows);
+  pic.getContext("2d").putImageData(img, 0, 0);
+  cartoon.data = { tile, key, cols, rows, idx, counts, yarns, pic, wcm, hcm, kpsi, rug, total: counts.reduce((a, b) => a + b, 0) };
+  renderCartoonCard();
+  return cartoon.data;
+}
+// Where the chart sits on the canvas, in device pixels.
+function cartoonFrame(W, H, D) {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  // Leave the yarn list its own strip on the left when the stage is wide enough.
+  const card = $("cartoonCard"), side = card && !card.hidden && W / dpr > 760 ? (card.offsetWidth + 28) * dpr : 0;
+  const fit = Math.min(((W - side) * 0.94) / D.cols, (H * 0.84) / D.rows), cell = fit * cartoon.zoom;
+  return { cell, ox: side + (W - side - D.cols * cell) / 2 + cartoon.panX * dpr, oy: (H - D.rows * cell) / 2 + cartoon.panY * dpr };
+}
+function drawChart(ctx, D, ox, oy, cell, W, H, opts = {}) {
+  const css = getComputedStyle(document.documentElement);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(D.pic, ox, oy, D.cols * cell, D.rows * cell);
+  const c0 = Math.max(0, Math.floor(-ox / cell)), c1 = Math.min(D.cols, Math.ceil((W - ox) / cell));
+  const r0 = Math.max(0, Math.floor(-oy / cell)), r1 = Math.min(D.rows, Math.ceil((H - oy) / cell));
+  const lines = (every, style, lw) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    for (let c = Math.ceil(c0 / every) * every; c <= c1; c += every) { const x = Math.round(ox + c * cell) + 0.5; ctx.moveTo(x, oy + r0 * cell); ctx.lineTo(x, oy + r1 * cell); }
+    for (let r = Math.ceil(r0 / every) * every; r <= r1; r += every) { const y = Math.round(oy + r * cell) + 0.5; ctx.moveTo(ox + c0 * cell, y); ctx.lineTo(ox + c1 * cell, y); }
+    ctx.stroke();
+  };
+  if (cell >= 4) lines(1, "rgba(0,0,0,.2)", 1);
+  if (cell * 10 >= 8) lines(10, "rgba(0,0,0,.55)", Math.max(1, cell >= 6 ? 1.5 : 1));
+  // Symbols, so the chart still reads in black and white.
+  if (opts.symbols && cell >= 11) {
+    ctx.font = `${Math.round(cell * 0.62)}px ui-monospace, Consolas, monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+      const i = D.idx[r * D.cols + c];
+      if (i === 255) continue;
+      const [cr, cg, cb] = D.yarns[i].rgb;
+      ctx.fillStyle = cr * 0.3 + cg * 0.59 + cb * 0.11 > 140 ? "rgba(0,0,0,.75)" : "rgba(255,255,255,.85)";
+      ctx.fillText(D.yarns[i].symbol, ox + (c + 0.5) * cell, oy + (r + 0.55) * cell);
+    }
+  }
+  // Rulers: every tenth knot and row counted along the top and left.
+  if (cell * 10 >= 14) {
+    const fs = opts.rulerPx || 11 * Math.min(devicePixelRatio || 1, 2);
+    ctx.font = `${fs}px ${css.getPropertyValue("--serif") || "serif"}`;
+    ctx.fillStyle = opts.ink || css.getPropertyValue("--muted").trim();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    const step = cell * 10 >= 40 ? 10 : cell * 10 >= 20 ? 20 : 50;
+    for (let c = Math.ceil(Math.max(1, c0) / step) * step; c <= c1; c += step) ctx.fillText(String(c), ox + c * cell, Math.max(fs + 2, oy - 4));
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let r = Math.ceil(Math.max(1, r0) / step) * step; r <= r1; r += step) ctx.fillText(String(r), Math.max(fs * 2.5, ox - 5), oy + r * cell);
+  }
+  ctx.strokeStyle = "rgba(0,0,0,.6)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(ox, oy, D.cols * cell, D.rows * cell);
+}
+function paintCartoon(ctx, W, H) {
+  const D = cartoonData();
+  const css = getComputedStyle(document.documentElement);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = css.getPropertyValue("--card").trim() || "#fbf7ee";
+  ctx.fillRect(0, 0, W, H);
+  if (!D) return;
+  const { cell, ox, oy } = cartoonFrame(W, H, D);
+  drawChart(ctx, D, ox, oy, cell, W, H, { symbols: cartoon.symbols });
+  const h = cartoon.hover;
+  if (h) {
+    ctx.strokeStyle = css.getPropertyValue("--accent").trim();
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox + h.c * cell, oy + h.r * cell, Math.max(2, cell), Math.max(2, cell));
+  }
+}
+const fmtInt = (n) => Math.round(n).toLocaleString();
+// The yarn list beside the chart: each yarn's knots and share, and a rough weight of pile wool.
+function renderCartoonCard() {
+  const D = cartoon.data, box = $("cartoonCard");
+  if (!D) return;
+  const areaM2 = D.rug ? (D.wcm / 100) * (D.hcm / 100) * (D.total / (D.cols * D.rows)) : (D.wcm / 100) * (D.hcm / 100);
+  const kg = areaM2 * 2.2 * Math.sqrt(D.kpsi / 100); // pile wool, roughly 2.2 kg per m² at 100 knots per in²
+  const rows = D.yarns.map((y, i) => D.counts[i] ? el("div", { className: "yrow" },
+    el("i", { className: "ysw", style: `background:${y.hex}` }), el("b", { className: "ysym", textContent: y.symbol }),
+    el("span", { textContent: y.label }), el("span", { className: "num", textContent: fmtInt(D.counts[i]) }),
+    el("span", { className: "num", textContent: ((100 * D.counts[i]) / D.total).toFixed(1) + "%" }),
+    el("span", { className: "num", textContent: "≈ " + fmtInt((kg * 1000 * D.counts[i]) / D.total) + " g" })) : null).filter(Boolean);
+  const sym = el("label", { className: "check" }, el("input", { type: "checkbox", checked: cartoon.symbols }), " Symbols");
+  sym.querySelector("input").onchange = (e) => { cartoon.symbols = e.target.checked; paintView(); };
+  const fit = el("button", { className: "ghost small", type: "button", textContent: "Fit" });
+  fit.onclick = () => { cartoon.zoom = 1; cartoon.panX = cartoon.panY = 0; paintView(); };
+  const save = el("button", { className: "primary small", type: "button", textContent: "Save chart" });
+  save.onclick = saveCartoon;
+  box.replaceChildren(
+    el("div", { className: "chead" }, el("b", { textContent: "Cartoon" }), info("One square is one knot. The size and knots per square inch come from the job card; change them there. Scroll to zoom, drag to move, and hover a square for its row and knot. Wool weights are a rough guide for buying yarn.")),
+    el("p", { className: "cmeta", textContent: `${fmtInt(D.cols)} knots × ${fmtInt(D.rows)} rows · ${fmtInt(D.total)} knots` }),
+    el("div", { className: "ylist" }, ...rows),
+    el("p", { className: "cmeta", textContent: `About ${kg < 10 ? kg.toFixed(1) : Math.round(kg)} kg of pile wool` }),
+    el("p", { className: "cmeta", id: "cartoonAt", textContent: "Hover the chart for a square's row and knot" }),
+    el("div", { className: "btnrow" }, sym, fit, save));
+}
+// The whole chart as a PNG to print or send: rulers, grid, symbols and the yarn list below.
+function saveCartoon() {
+  const D = cartoon.data;
+  if (!D) return;
+  const cell = Math.max(4, Math.min(cartoon.symbols ? 14 : 10, Math.floor(12000 / Math.max(D.cols, D.rows))));
+  const m = 60, W = D.cols * cell + 2 * m, legendH = 70 + D.yarns.length * 30, H = D.rows * cell + 2 * m + legendH;
+  const c = newCanvas(W, H), g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+  drawChart(g, D, m, m, cell, W, H, { symbols: cartoon.symbols, rulerPx: 14, ink: "#444" });
+  let y = D.rows * cell + m + 44;
+  g.fillStyle = "#222"; g.textAlign = "left"; g.textBaseline = "middle";
+  g.font = "600 20px Georgia, serif";
+  const sizeTxt = `${(+D.wcm.toFixed(1))} × ${(+D.hcm.toFixed(1))} cm`;
+  g.fillText(`${project.name || "Design"} · ${sizeTxt} · ${D.kpsi} knots per in² · ${fmtInt(D.cols)} × ${fmtInt(D.rows)} knots`, m, y);
+  y += 34;
+  g.font = "15px Consolas, monospace";
+  D.yarns.forEach((yn, i) => {
+    if (!D.counts[i]) return;
+    g.fillStyle = yn.hex; g.fillRect(m, y - 11, 34, 22); g.strokeStyle = "#999"; g.strokeRect(m + 0.5, y - 10.5, 33, 21);
+    g.fillStyle = "#222";
+    g.fillText(`${yn.symbol}  ${yn.label.padEnd(9)} ${yn.hex}  ${fmtInt(D.counts[i]).padStart(10)} knots  ${((100 * D.counts[i]) / D.total).toFixed(1).padStart(5)}%`, m + 46, y);
+    y += 30;
+  });
+  c.toBlob((b) => {
+    const a = el("a", { href: URL.createObjectURL(b), download: `${safeName(project.name)}_cartoon.png` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/png");
+}
+// Zoom about the pointer, drag to move, and the row and knot under the pointer.
+function cartoonPointer(cv, e, kind) {
+  const D = cartoon.data;
+  if (!D) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * dpr, my = (e.clientY - r.top) * dpr;
+  if (kind === "wheel") {
+    const f = Math.exp(-Math.sign(e.deltaY) * 0.18), before = cartoonFrame(cv.width, cv.height, D);
+    cartoon.zoom = Math.max(0.5, Math.min(80, cartoon.zoom * f));
+    const after = cartoonFrame(cv.width, cv.height, D);
+    // Keep the square under the pointer where it was.
+    const u = (mx - before.ox) / before.cell, v = (my - before.oy) / before.cell;
+    cartoon.panX += (mx - (after.ox + u * after.cell)) / dpr;
+    cartoon.panY += (my - (after.oy + v * after.cell)) / dpr;
+    paintView();
+    return;
+  }
+  if (kind === "move" && cartoon.drag) {
+    cartoon.panX += e.clientX - cartoon.drag[0];
+    cartoon.panY += e.clientY - cartoon.drag[1];
+    cartoon.drag = [e.clientX, e.clientY];
+    paintView();
+    return;
+  }
+  const { cell, ox, oy } = cartoonFrame(cv.width, cv.height, D);
+  const c = Math.floor((mx - ox) / cell), rr = Math.floor((my - oy) / cell);
+  const inside = c >= 0 && rr >= 0 && c < D.cols && rr < D.rows;
+  const h = inside ? { c, r: rr } : null;
+  if ((h?.c ?? -1) !== (cartoon.hover?.c ?? -1) || (h?.r ?? -1) !== (cartoon.hover?.r ?? -1)) {
+    cartoon.hover = h;
+    const at = $("cartoonAt"), i = h ? D.idx[rr * D.cols + c] : 255;
+    if (at) at.textContent = h ? `Row ${rr + 1}, knot ${c + 1} · ${i === 255 ? "no knot" : D.yarns[i].label}` : "Hover the chart for a square's row and knot";
+    paintView();
+  }
+}
+
+// ---- Job card and yarn rail ---------------------------------------------------------
+// The job card: what a workshop needs to know about the piece, at a glance, with the size and
+// knot count editable here. The yarn rail: the colours in use as skeins under the loom; click one
+// to re-dye it. Both rebuild only when what they show changes.
+let jobKey = "", railKey = "";
+const fmtCm = (v) => (v >= 100 ? Math.round(v) : +v.toFixed(1)) + " cm";
+function knotWords(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " million knots";
+  return Math.round(n / 1000) * 1000 >= 1000 ? Math.round(n / 1000).toLocaleString() + " thousand knots" : Math.round(n) + " knots";
+}
+function goTab(t) { $("panelTabs").querySelector(`[data-tab=${t}]`)?.click(); }
+function renderJobCard() {
+  const box = $("jobCard");
+  const kind = makeKind(), rug = !!project.rug?.on, rect = isRect(), R = { ...RUG_DEFAULTS, ...project.rug };
+  const mat = materialOf(project), tileCm = project.material?.tileCm ?? 30;
+  const yarns = new Set(project.palette.slice(0, 1 + 3 * setsUsed()).map((c) => c.toLowerCase())).size;
+  const w = rug ? R.size * tileCm : tileCm, h = rect ? w * Math.min(1, Math.max(0.2, R.ratio)) : w;
+  const kpsi = R.kpsi ?? 100;
+  const key = JSON.stringify([kind, w, h, kpsi, mat.preset, R.edge, R.braid, yarns, state.paletteName, project.name]);
+  if (key === jobKey) return;
+  jobKey = key;
+  const label = MATERIAL_PRESETS[mat.preset]?.label ?? (mat.preset?.startsWith("saved:") ? mat.preset.slice(6) : "Custom");
+  const sizeText = rug ? (rect ? `${fmtCm(w)} × ${fmtCm(h)}` : `${fmtCm(w)} across`) : fmtCm(w);
+  const num = (value, min, max, step, onset, title) => {
+    const i = el("input", { type: "number", value: +(+value).toFixed(1), min, max, step, title });
+    i.onchange = () => { const v = +i.value; if (v >= min && v <= max) mutate(() => onset(v), true); else i.value = +(+value).toFixed(1); };
+    return i;
+  };
+  const rows = [];
+  const row = (k, ...v) => rows.push(el("dt", { textContent: k }), el("dd", {}, ...v));
+  row("Making", MAKES[kind]);
+  row(rug ? "Width" : "Tile", num(w, 5, rug ? Math.round(400 * R.size) : 400, 1, (v) => { project.material = { ...project.material, tileCm: rug ? v / R.size : v }; }, rug ? "Width of the rug in cm" : "Width of one tile in cm"), " cm",
+    rect ? el("span", { className: "sub", textContent: `by ${fmtCm(h)}` }) : "");
+  if (rug) {
+    // Knots are counted on the body, inside any fringe, as the cartoon counts them.
+    const G = rugGeom(RN, RN, R), bw = ((2 * G.bx) / RN) * tileCm, bh = ((2 * G.by) / RN) * tileCm;
+    const area = rect ? (bw / 2.54) * (bh / 2.54) : Math.PI * (bw / 2 / 2.54) ** 2; // square inches
+    row("Knots", num(kpsi, 16, 1600, 4, (v) => { project.rug = { ...project.rug, kpsi: v }; }, "Knots per square inch: about 60 for a village rug, 120–200 for a city rug, 400 and up for fine silk"), " / in²",
+      el("span", { className: "sub", textContent: "≈ " + knotWords(area * kpsi) }));
+  }
+  const matBtn = el("button", { className: "lnk", type: "button", textContent: label, title: "Change it under Material" });
+  matBtn.onclick = () => goTab("material");
+  row(rug ? "Pile" : "Material", matBtn);
+  if (rug) row("Edge", R.braid && !rect ? "Braided" : { fringe: "Fringe", binding: "Bound", none: "Cut" }[R.edge] || R.edge);
+  const yarnBtn = el("button", { className: "lnk", type: "button", textContent: `${yarns} colour${yarns === 1 ? "" : "s"}`, title: "Change them under Colour" });
+  yarnBtn.onclick = () => goTab("colour");
+  row("Yarns", yarnBtn);
+  box.replaceChildren(el("summary", {}, el("b", { textContent: "Job card" }), el("span", { textContent: state.paletteName || sizeText })), el("dl", {}, ...rows));
+}
+function renderRail() {
+  const host = $("yarnRail");
+  const n = 1 + 3 * setsUsed(), pal = project.palette.slice(0, n);
+  const key = pal.join() + state.mode;
+  if (key === railKey) return;
+  railKey = key;
+  const labels = ["Ground", ...ZONE_LABELS];
+  const skein = (i) => {
+    const b = el("button", { className: "skein", type: "button", title: `${labels[i]} · ${pal[i]} · click to re-dye`, ariaLabel: `Re-dye ${labels[i]}` });
+    b.style.setProperty("--c", pal[i]);
+    b.draggable = true;
+    b.ondragstart = (e) => { e.dataTransfer.setData("text/x-yarn", String(i)); e.dataTransfer.effectAllowed = "copy"; };
+    b.onclick = () => {
+      goTab("colour");
+      const input = $("swatches").querySelectorAll("input[type=color]")[i];
+      if (input) { input.scrollIntoView({ block: "nearest" }); input.click(); }
+    };
+    return b;
+  };
+  const parts = [el("span", { className: "raillabel", textContent: "Yarn" }), el("div", { className: "set" }, el("span", { className: "setname", textContent: "Ground" }), skein(0))];
+  for (let s = 0; s < setsUsed(); s++) {
+    parts.push(el("div", { className: "set" }, el("span", { className: "setname", textContent: setsUsed() > 1 ? `Set ${s + 1}` : "Pattern" }), skein(1 + 3 * s), skein(2 + 3 * s), skein(3 + 3 * s)));
+  }
+  parts.push(el("span", { className: "railnote", textContent: state.mode === "color" ? "Drag a skein onto the rug to dye that part · click to mix a new colour" : "Click a skein to mix a new colour" }));
+  host.replaceChildren(...parts);
 }
 
 function updateSeam() {
@@ -433,11 +833,46 @@ function libCard(c, active) {
   b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setLayerMotif(c.id); } };
   return b;
 }
+// The pattern book's chapters: the sixty-odd families sorted the way a designer looks for them.
+// The first chapter a family matches wins; families no chapter takes show under All only.
+const CHAPTERS = [
+  { key: "all", label: "All" },
+  { key: "carpets", label: "Carpets", colour: "#a8322b", test: (f) => /^Carpets:|Rug Pieces/.test(f) },
+  { key: "world", label: "World ornament", colour: "#2d4f8a", test: (f) => /^(Egyptian|Greek|Assyrian|Persian|Indian|Hindoo|Chinese|Arabian|Arabesque|Moresque|Turkish|Byzantine|Medieval|Renaissance|Elizabethan|Pompeian|Savage|Celtic|Islamic|Japanese)/.test(f) },
+  { key: "geometry", label: "Geometry", colour: "#b8862b", test: (f) => /Geometry|Tilings|Voronoi|Procedural|Lattices|Knots|Key Patterns|Circles|Spirals|Crosses|Chequers|Triangles|Steps|Metopes|Skirls|Stained|Shields|Emblems/.test(f) },
+  { key: "nature", label: "Nature", colour: "#3f6b45", test: (f) => /Florals|Natural|Plants|Palmette|Nature|Figures|Rosettes|Festoons/.test(f) },
+  { key: "textile", label: "Textiles", colour: "#8c3a5e", test: (f) => /Textiles|Batik|Quilt|Knits|Twists|Waves, Mats/.test(f) },
+  { key: "places", label: "Seasons and places", colour: "#2f6f73", test: (f) => /^US (Holiday|Season|Region)/.test(f) },
+];
+const chapterOf = (family) => CHAPTERS.find((c) => c.test?.(family))?.key || "";
+function renderChapters(kind, needle, pool) {
+  const host = $("chapters");
+  if (kind === "mine" || needle) { host.hidden = true; return; }
+  host.hidden = false;
+  const have = new Set(pool.map((c) => chapterOf(c.family)));
+  const cur = state.filter.chapter || "all";
+  host.replaceChildren(...CHAPTERS.filter((c) => c.key === "all" || have.has(c.key)).map((c) => {
+    const b = el("button", { className: "ribbon" + (c.key === cur ? " on" : ""), type: "button", textContent: c.label });
+    if (c.colour) b.style.setProperty("--rc", c.colour);
+    b.onclick = () => {
+      state.filter.chapter = c.key;
+      try { localStorage.setItem("motifloom.chapter", c.key); } catch { /* preference only */ }
+      renderLibrary();
+      $("library").scrollTop = 0;
+    };
+    return b;
+  }));
+}
 function renderLibrary() {
   const lib = $("library");
   const { q } = state.filter, kind = state.filter.kind || "cell";
   const needle = q.trim().toLowerCase();
-  const items = approved().filter((c) => libMatch(c, kind, needle));
+  if (state.filter.chapter === undefined) { try { state.filter.chapter = localStorage.getItem("motifloom.chapter") || "all"; } catch { state.filter.chapter = "all"; } }
+  const pool = approved().filter((c) => libMatch(c, kind, needle));
+  renderChapters(kind, needle, pool);
+  let chapter = !needle && kind !== "mine" ? state.filter.chapter : "all";
+  if (chapter !== "all" && !pool.some((c) => chapterOf(c.family) === chapter)) chapter = "all"; // not in this tab
+  const items = chapter === "all" ? pool : pool.filter((c) => chapterOf(c.family) === chapter);
   const active = baseId(project.layers[state.activeLayer]?.id || "");
   const activeFam = state.byId.get(active)?.family;
   const groups = new Map();
@@ -463,7 +898,7 @@ function renderLibrary() {
       more.textContent = `Show ${Math.min(LIB_PAGE, list.length - shown)} more of ${list.length - shown}`;
     };
     more.onclick = page;
-    sec.append(el("summary", {}, el("span", { textContent: k }), el("span", { className: "n", textContent: list.length })), grid, more);
+    sec.append(el("summary", {}, el("span", { textContent: chapter === "carpets" ? k.replace(/^Carpets: /, "") : k }), el("span", { className: "n", textContent: list.length })), grid, more);
     const fill = () => { if (!shown) page(); };
     if (open) fill();
     sec.ontoggle = () => { if (needle) { if (sec.open) fill(); return; } if (sec.open) { libOpen.add(tag(k)); fill(); } else libOpen.delete(tag(k)); };
@@ -890,6 +1325,7 @@ function renderRug(host) {
     addRugRing(RUG_BANDS[project.layers.filter((l) => l.role === "ring").length % RUG_BANDS.length], DEFAULTS.band);
   }, true);
   host.append(add);
+  if (!(rg.braid && !rect)) host.append(realismBox(rect));
   secNote("secMake", rect ? RUG_RATIOS[rg.ratio] || "" : rg.braid ? "braided" : "");
   secTip("secMake", rect
     ? "Each layer is the Field, the Medallion, the Corners or a Border (Layer panel > On the rug). Borders repeat a whole number of times along each side and turn the corners on a mitre or round a corner block. Fringe runs along the short ends. The rug lies across the square texture, transparent round it."
@@ -897,6 +1333,53 @@ function renderRug(host) {
     ? "A braided rug ignores the layers: its colours are Ground, Fill A and Fill B, with Ink in the creases."
     : "Each layer is a Field, a Centre or a Ring (Layer panel > On the rug). Rings repeat a whole number of times round, so they always close. Round and rectangle rugs keep their own sizes, borders and edges.");
   return true;
+}
+
+// Made by hand: everything that makes the rug read as woven, each one on its own so you can see
+// what it does (see rugreal.js). Off shows the clean design.
+function realismBox(rect) {
+  const rl = realOf(project.rug);
+  foldState.realFold ??= true;
+  const box = foldBox("realFold", "Made by hand", rl.on ? "on" : "off");
+  tipOn(box.querySelector("summary"), "What makes a rug read as woven rather than printed: the design on the knot grid, dye lots, the hand-made shape, wear, the lean of the pile and how it lies on the floor. Each shows in Flat, Lit and 3D (the floor and how it lies, in 3D), and goes into exports. The Cartoon stays clean.");
+  const setR = (k) => (v) => { project.rug = { ...RUG_DEFAULTS, ...project.rug, real: { ...realOf(project.rug), [k]: v } }; };
+  const pct = (v) => Math.round(v * 100) + "%";
+  const t = el("div", { className: "toggles" });
+  toggle(t, "Made like a real rug", rl.on, setR("on"));
+  box.append(t);
+  if (!rl.on) return box;
+  const t1 = el("div", { className: "toggles" });
+  toggle(t1, "Knot grid (the job card's knots per in²)", rl.knots, setR("knots"));
+  box.append(t1);
+  hintTip(box, "Each knot is one colour, so curves step: coarse at 30–60 knots per square inch (village rugs), smooth at 300 and up (fine silk). Change the knots on the job card.");
+  if (rl.knots) slider(box, "Colour bleed", rl.bleed, 0, 1, 0.05, setR("bleed"), pct);
+  slider(box, "Abrash (dye lots)", rl.abrash, 0, 1, 0.05, setR("abrash"), pct);
+  hintTip(box, "Wool dyed in small batches: each colour shifts a shade in bands along the rug. Strong on village rugs and Gabbehs, faint on city rugs.");
+  slider(box, "Knot shading", rl.jitter, 0, 1, 0.05, setR("jitter"), pct);
+  slider(box, "Hand-made shape", rl.handmade, 0, 1, 0.05, setR("handmade"), pct);
+  hintTip(box, "Sides not quite straight, one end a touch wider, borders that wander, a knotted fringe of uneven length and wrapped side cords.");
+  slider(box, "Age", rl.age, 0, 1, 0.05, setR("age"), pct);
+  hintTip(box, "Colours faded at the tips, and the pile worn down where people walk until the cotton foundation shows. Dark browns and blacks wear lowest (old iron dyes eat the wool): set how much under Dark dyes.");
+  if (rl.age > 0) slider(box, "Dark dyes worn low", rl.corrode, 0, 1, 0.05, setR("corrode"), pct);
+  slider(box, "Pile direction", rl.pile, 0, 1, 0.05, setR("pile"), pct);
+  hintTip(box, "The pile leans towards one end: seen from that end the rug is lighter, from the other deeper and richer, and the sheen runs along it. Turn it in Lit or 3D, or move the light.");
+  box.append(el("p", { className: "sub", textContent: "In 3D" }));
+  const t2 = el("div", { className: "toggles" });
+  toggle(t2, "On a wooden floor, with its shadow", rl.floor, setR("floor"));
+  box.append(t2);
+  slider(box, "Ripples", rl.wave, 0, 1, 0.05, setR("wave"), pct);
+  if (rect) slider(box, "Curled corners", rl.curl, 0, 1, 0.05, setR("curl"), pct);
+  const row = el("div", { className: "btnrow" });
+  const hand = el("button", { className: "ghost small", type: "button", textContent: "Another weaver", title: "The same settings, woven by another hand: new dye lots, shape and wear" });
+  hand.onclick = () => mutate(() => setR("seed")((rl.seed % 97) + 13), true);
+  const rake = el("button", { className: "ghost small", type: "button", textContent: "Raking light", title: "Light low from one side, in 3D, so the pile and its wear stand out" });
+  rake.onclick = () => {
+    if (state.mode !== "3d") setMode("3d");
+    if (state.viewer) { state.viewer.view.lightEl = 0.2; state.viewer.view.lightAz = Math.PI * 0.95; paintView(); }
+  };
+  row.append(hand, rake);
+  box.append(row);
+  return box;
 }
 
 // Band motifs for new rings, and a starter rug: the current layers stay as the field, with a
@@ -1315,6 +1798,7 @@ const ICONS = {
   sun: svgI('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   moon: svgI('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
   search: svgI('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+  grid: svgI('<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>'),
 };
 function iconEl(k) {
   const t = document.createElement("template");
@@ -1338,10 +1822,11 @@ function decorate() {
   put("#viewMode [data-mode=color]", "flat");
   put("#viewMode [data-mode=lit]", "lit");
   put('#viewMode [data-mode="3d"]', "cube");
+  put("#viewMode [data-mode=cartoon]", "grid");
   put("#mapsMenu > summary", "material");
 }
 
-// Light or dark, remembered in this browser. Dark is the default.
+// Dye house (light) or Night loom (dark), remembered in this browser. Dye house is the default.
 const THEME_KEY = "motifloom.theme";
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -1356,8 +1841,8 @@ function applyTheme(t) {
   try { localStorage.setItem(THEME_KEY, t); } catch { /* preference only */ }
 }
 function wireTheme() {
-  let t = "dark";
-  try { t = localStorage.getItem(THEME_KEY) || "dark"; } catch { /* preference only */ }
+  let t = "light";
+  try { t = localStorage.getItem(THEME_KEY) || "light"; } catch { /* preference only */ }
   applyTheme(t);
   $("themeToggle").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 }
@@ -1737,7 +2222,7 @@ function renderColour() {
 
 // Palette groups (start and end index into PALETTES), and the last few palettes picked.
 const PALETTE_GROUPS = [["Ancient world", 0, 12], ["World traditions", 12, 25], ["Textiles and florals", 25, US_PALETTE_START],
-  ["American holidays and regions", US_PALETTE_START, PALETTES.length]];
+  ["American holidays and regions", US_PALETTE_START, DYE_PALETTE_START], ["Natural dyes (carpets)", DYE_PALETTE_START, PALETTES.length]];
 const RECENT_KEY = "motifloom.recentPalettes";
 function recentPalettes() {
   try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
@@ -1958,7 +2443,7 @@ function renderMaterial() {
   const mat = project.material;
   const box = foldBox("sizeFold", "Stitch and tile size");
   slider(box, "Stitch size", mat.scale ?? 1, 0.7, 2.5, 0.05, (v) => editMaterial((m) => { m.scale = v; }), (v) => v.toFixed(2) + "×");
-  slider(box, "Tile size", mat.tileCm ?? 30, 5, 200, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
+  slider(box, "Tile size", mat.tileCm ?? 30, 5, 400, 1, (v) => { project.material.tileCm = v; markPresets(); }, (v) => v + " cm");
   hintTip(box, "Real-world size of one tile. Stitches keep their real size, so a bigger tile fits more of them.");
   g.append(box);
   renderWear();
@@ -3141,24 +3626,216 @@ async function exportSheet(go, out, sheetName) {
   }
 }
 
+// ---- Working on the rug itself --------------------------------------------------------
+// In the flat view a rug answers the pointer: hovering outlines the part under it (field,
+// medallion, corners or a border), clicking picks that layer, and the edge of a border, the
+// medallion or a corner piece can be dragged to resize it. A skein dropped on a part re-dyes the
+// colour under the pointer. All measured in the rug's own units, as the engine draws it.
+const RN = 1024; // the size the flat view renders the tile at
+const rugLive = () => !!project.rug?.on && !(project.rug.braid && !isRect()) && state.mode === "color";
+function rugPoint(cv, e) {
+  const r = cv.getBoundingClientRect(), k = viewScale();
+  const u = ((e.clientX - r.left) / r.width - (1 - k) / 2) / k, v = ((e.clientY - r.top) / r.height - (1 - k) / 2) / k;
+  return { x: u * RN, y: v * RN, tol: (7 * RN) / (r.width * k) }; // tol: 7 screen pixels, in tile pixels
+}
+// The part of the rug at a point: { i: layer index, role, edge?: "outer" | "inner" | "size" }.
+function rugHit(pt) {
+  const R = { ...RUG_DEFAULTS, ...project.rug }, G = rugGeom(RN, RN, R);
+  const dx = pt.x - G.cx, dy = pt.y - G.cy, t = pt.tol / G.rs;
+  // How far in from the body's edge, as the rings measure it: 1 at the edge, 0 at the middle.
+  const v = G.rect ? 1 - Math.min(G.bx - Math.abs(dx), G.by - Math.abs(dy)) / G.rs : Math.hypot(dx, dy) / G.rs;
+  const inBody = G.rect ? Math.abs(dx) <= G.bx && Math.abs(dy) <= G.by : v <= 1;
+  const rings = project.layers.filter((l) => l.role === "ring" && !l.hidden);
+  const innerMost = rings.length ? Math.min(...rings.map((l) => { const g = { ...RING_DEFAULTS, ...l.ring }; return Math.min(g.inner, g.outer); })) : 1;
+  let best = null;
+  for (let i = project.layers.length - 1; i >= 0; i--) {
+    const l = project.layers[i];
+    if (l.hidden || !state.motifs.get(l.id)) continue;
+    if (l.role === "ring") {
+      const g = { ...RING_DEFAULTS, ...l.ring }, lo = Math.min(g.inner, g.outer), hi = Math.max(g.inner, g.outer);
+      if (Math.abs(v - hi) <= t && hi < 0.999) return { i, role: "ring", edge: "outer", v };
+      if (Math.abs(v - lo) <= t) return { i, role: "ring", edge: "inner", v };
+      if (v >= lo && v <= hi && inBody) return { i, role: "ring", v };
+    } else if (l.role === "centre") {
+      const c = { ...CENTRE_DEFAULTS, ...l.centre }, st = G.rect ? Math.max(1, c.stretch || 1) : 1;
+      const e = Math.hypot(dx / st, dy) / G.rs; // the medallion's own radius at this point
+      if (Math.abs(e - c.size) <= t) return { i, role: "centre", edge: "size", v: e };
+      if (e < c.size) return { i, role: "centre", v: e };
+    } else if (l.role === "corner" && G.rect) {
+      const c = { ...CORNER_DEFAULTS, ...l.corner }, inset = (1 - innerMost) * G.rs;
+      const fx = G.bx - inset, fy = G.by - inset;
+      if (Math.abs(dx) > fx + pt.tol || Math.abs(dy) > fy + pt.tol) continue;
+      const e = Math.hypot(fx - Math.abs(dx), fy - Math.abs(dy)) / G.rs;
+      if (Math.abs(e - c.size) <= t) return { i, role: "corner", edge: "size", v: e };
+      if (e < c.size) return { i, role: "corner", v: e };
+    } else if (inBody && !best) best = { i, role: l.role || "field" };
+  }
+  return best;
+}
+// Outline a part on the flat view: dashed while hovering, the edge bolder when it can be dragged.
+function drawRugPart(ctx, px, hit) {
+  const R = { ...RUG_DEFAULTS, ...project.rug }, k = viewScale(), off = (px * (1 - k)) / 2, sc = (px * k) / RN;
+  const G = rugGeom(RN, RN, R), l = project.layers[hit.i];
+  if (!l) return;
+  const css = getComputedStyle(document.documentElement), dpr = px / $("view").clientWidth;
+  ctx.save();
+  ctx.translate(off, off);
+  ctx.scale(sc, sc);
+  const lw = (w) => (w * dpr) / sc;
+  const band = (val, keep) => { // the outline at ring value val
+    if (!keep) ctx.beginPath();
+    if (G.rect) { const d = (1 - val) * G.rs; ctx.rect(G.cx - G.bx + d, G.cy - G.by + d, 2 * (G.bx - d), 2 * (G.by - d)); }
+    else ctx.arc(G.cx, G.cy, val * G.rs, 0, Math.PI * 2);
+  };
+  const paths = [];
+  if (l.role === "ring") {
+    const g = { ...RING_DEFAULTS, ...l.ring };
+    paths.push([Math.max(g.inner, g.outer), hit.edge === "outer"], [Math.min(g.inner, g.outer), hit.edge === "inner"]);
+  }
+  const stroke = (bold) => {
+    ctx.setLineDash(bold ? [] : [lw(6), lw(4)]);
+    ctx.lineWidth = lw(bold ? 3 : 1.6);
+    ctx.strokeStyle = "rgba(255,255,255,.9)";
+    ctx.stroke();
+    ctx.lineWidth = lw(bold ? 1.6 : 1);
+    ctx.strokeStyle = css.getPropertyValue("--accent").trim() || "#a8322b";
+    ctx.stroke();
+  };
+  const wash = (rule) => { ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fill(rule); };
+  if (l.role === "ring") {
+    ctx.beginPath(); band(paths[0][0], true); band(paths[1][0], true); wash("evenodd");
+    for (const [val, bold] of paths) { band(val); stroke(bold); }
+  }
+  else if (l.role === "centre") {
+    const c = { ...CENTRE_DEFAULTS, ...l.centre }, st = G.rect ? Math.max(1, c.stretch || 1) : 1, rad = c.size * G.rs;
+    ctx.beginPath(); ctx.ellipse(G.cx, G.cy, rad * st, rad, 0, 0, Math.PI * 2); wash(); stroke(hit.edge === "size");
+  } else if (l.role === "corner") {
+    const c = { ...CORNER_DEFAULTS, ...l.corner };
+    const rings = project.layers.filter((q) => q.role === "ring" && !q.hidden);
+    const inner = rings.length ? Math.min(...rings.map((q) => { const g = { ...RING_DEFAULTS, ...q.ring }; return Math.min(g.inner, g.outer); })) : 1;
+    const inset = (1 - inner) * G.rs, fx = G.bx - inset, fy = G.by - inset;
+    ctx.save(); ctx.beginPath(); ctx.rect(G.cx - fx, G.cy - fy, 2 * fx, 2 * fy); ctx.clip();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.beginPath(); ctx.arc(G.cx + sx * fx, G.cy + sy * fy, c.size * G.rs, 0, Math.PI * 2); wash(); stroke(hit.edge === "size"); }
+    ctx.restore();
+  } else { band(1); stroke(false); }
+  ctx.restore();
+}
+// The resize cursor points across the edge under the pointer.
+function edgeCursor(pt, hit) {
+  const G = rugGeom(RN, RN, { ...RUG_DEFAULTS, ...project.rug });
+  let dx = pt.x - G.cx, dy = pt.y - G.cy;
+  if (hit.role === "corner") {
+    const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+    dx = Math.abs(dx) - G.bx; dy = Math.abs(dy) - G.by; dx *= sx; dy *= sy;
+  }
+  if (G.rect && hit.role === "ring") return G.bx - Math.abs(dx) < G.by - Math.abs(dy) ? "ew-resize" : "ns-resize";
+  const a = ((Math.atan2(dy, dx) * 180) / Math.PI + 180) % 180;
+  return a < 22.5 || a >= 157.5 ? "ew-resize" : a < 67.5 ? "nwse-resize" : a < 112.5 ? "ns-resize" : "nesw-resize";
+}
+const PART_NAMES = { field: "Field", centre: "Medallion", corner: "Corners", ring: "Border", whole: "Whole rug" };
+function partTip(hit) {
+  if (!hit) return "";
+  const l = project.layers[hit.i], nm = name(state.byId.get(baseId(l.id)) || { id: l.id });
+  if (hit.edge) return `Drag to resize the ${hit.role === "ring" ? "border" : hit.role === "centre" ? "medallion" : "corners"}`;
+  return `${PART_NAMES[hit.role] || "Layer"}: ${nm}. Click to pick it.`;
+}
+// Re-dye: the colour under the point, among the ground and the colours of the hit layer's set,
+// takes the dropped skein's colour.
+function dyeAt(pt, from) {
+  const hit = rugLive() ? rugHit(pt) : null;
+  if (!state.tile) return;
+  const x = Math.round(pt.x), y = Math.round(pt.y);
+  if (x < 0 || y < 0 || x >= RN || y >= RN) return;
+  const d = state.tile.getContext("2d").getImageData(x, y, 1, 1).data;
+  if (d[3] < 128) return; // off the rug
+  const set = hit ? project.layers[hit.i]?.set || 0 : 0;
+  const cand = [0, 1 + 3 * set, 2 + 3 * set, 3 + 3 * set].filter((q) => q < project.palette.length);
+  const rgb = (h) => [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16));
+  const dist = (q) => { const c = rgb(project.palette[q]); return (c[0] - d[0]) ** 2 + (c[1] - d[1]) ** 2 + (c[2] - d[2]) ** 2; };
+  const to = cand.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  if (to === from || project.palette[to] === project.palette[from]) return;
+  const col = project.palette[from];
+  mutate(() => { project.palette[to] = col; state.paletteName = null; }, true);
+}
+
 // ---- Canvas drag ------------------------------------------------------------------
 
 function wireDrag() {
   const cv = $("view");
   let last = null;
+  let resize = null; // { i, role, edge } while dragging an edge of the rug
+  const hover = (e) => {
+    const hit = rugLive() ? rugHit(rugPoint(cv, e)) : null;
+    const key = hit ? `${hit.i}:${hit.edge || ""}` : "";
+    if (key !== (state.hoverKey || "")) { state.hoverKey = key; state.hoverPart = hit; paintView(); }
+    cv.style.cursor = hit?.edge ? edgeCursor(rugPoint(cv, e), hit) : hit ? "pointer" : "";
+    cv.title = partTip(hit);
+    return hit;
+  };
+  cv.onpointerleave = () => {
+    if (state.mode === "cartoon") { cartoon.hover = null; const at = $("cartoonAt"); if (at) at.textContent = "Hover the chart for a square's row and knot"; paintView(); return; } if (!last && state.hoverPart) { state.hoverPart = null; state.hoverKey = ""; cv.style.cursor = ""; paintView(); } };
   cv.onpointerdown = (e) => {
+    if (state.mode === "cartoon") { cv.setPointerCapture(e.pointerId); cv.classList.add("drag"); cartoon.drag = [e.clientX, e.clientY]; return; }
+    const hit = rugLive() ? rugHit(rugPoint(cv, e)) : null;
+    if (hit && hit.i !== state.activeLayer) { state.activeLayer = hit.i; renderPanels(); }
     const l = project.layers[state.activeLayer];
     if (!l) return;
     cv.setPointerCapture(e.pointerId);
     cv.classList.add("drag");
     last = [e.clientX, e.clientY];
+    state.liveDrag = !!realInfo();
+    resize = hit?.edge ? { ...hit, linked: [] } : null;
+    if (resize?.role === "ring") {
+      // Borders that meet at this edge move with it, so no gap opens and none overlaps.
+      const g = { ...RING_DEFAULTS, ...l.ring }, at = resize.edge === "outer" ? Math.max(g.inner, g.outer) : Math.min(g.inner, g.outer);
+      project.layers.forEach((q, i) => {
+        if (i === resize.i || q.role !== "ring" || q.hidden) return;
+        const h = { ...RING_DEFAULTS, ...q.ring };
+        if (Math.abs(Math.min(h.inner, h.outer) - at) < 0.006) resize.linked.push([i, "inner"]);
+        else if (Math.abs(Math.max(h.inner, h.outer) - at) < 0.006) resize.linked.push([i, "outer"]);
+      });
+    }
     pushHistory();
   };
   cv.onpointermove = (e) => {
-    if (!last) return;
+    if (state.mode === "cartoon") { cartoonPointer(cv, e, "move"); return; }
+    if (!last) { hover(e); return; }
+    if (resize) {
+      const l = project.layers[resize.i], pt = rugPoint(cv, e);
+      const R = { ...RUG_DEFAULTS, ...project.rug }, G = rugGeom(RN, RN, R);
+      const dx = pt.x - G.cx, dy = pt.y - G.cy;
+      const clamp = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)) * 1000) / 1000;
+      if (resize.role === "ring") {
+        const v = G.rect ? 1 - Math.min(G.bx - Math.abs(dx), G.by - Math.abs(dy)) / G.rs : Math.hypot(dx, dy) / G.rs;
+        // The edge stays between the far edges of every border it moves.
+        const all = [[resize.i, resize.edge], ...resize.linked];
+        let min = 0, max = 1;
+        for (const [i, edge] of all) {
+          const g = { ...RING_DEFAULTS, ...project.layers[i].ring };
+          if (edge === "outer") min = Math.max(min, Math.min(g.inner, g.outer) + 0.01);
+          else max = Math.min(max, Math.max(g.inner, g.outer) - 0.01);
+        }
+        const val = clamp(v, min, max);
+        for (const [i, edge] of all) {
+          const q = project.layers[i], g = { ...RING_DEFAULTS, ...q.ring }, lo = Math.min(g.inner, g.outer), hi = Math.max(g.inner, g.outer);
+          q.ring = edge === "outer" ? { ...q.ring, outer: val, inner: lo } : { ...q.ring, inner: val, outer: hi };
+        }
+      } else if (resize.role === "centre") {
+        const c = { ...CENTRE_DEFAULTS, ...l.centre }, st = G.rect ? Math.max(1, c.stretch || 1) : 1;
+        l.centre = { ...l.centre, size: clamp(Math.hypot(dx / st, dy) / G.rs, 0.05, 1.3) };
+      } else if (resize.role === "corner") {
+        const rings = project.layers.filter((q) => q.role === "ring" && !q.hidden);
+        const inner = rings.length ? Math.min(...rings.map((q) => { const g = { ...RING_DEFAULTS, ...q.ring }; return Math.min(g.inner, g.outer); })) : 1;
+        const inset = (1 - inner) * G.rs;
+        l.corner = { ...l.corner, size: clamp(Math.hypot(G.bx - inset - Math.abs(dx), G.by - inset - Math.abs(dy)) / G.rs, 0.05, 1.2) };
+      }
+      state.hoverPart = resize;
+      schedule();
+      return;
+    }
     const l = project.layers[state.activeLayer];
     const m = state.motifs.get(l.id);
-    const tilePx = cv.clientWidth / state.repeat;
+    const tilePx = (cv.clientWidth * viewScale()) / (isDecal() ? 1 : state.repeat);
     const dx = (e.clientX - last[0]) / tilePx, dy = (e.clientY - last[1]) / tilePx;
     last = [e.clientX, e.clientY];
     const wrap = (v) => ((v % 1) + 1) % 1;
@@ -3174,7 +3851,18 @@ function wireDrag() {
     schedule();
   };
   const end = () => {
-    if (last) { last = null; cv.classList.remove("drag"); renderLayerControls(); persist(); }
+    if (cartoon.drag) { cartoon.drag = null; cv.classList.remove("drag"); }
+    if (last) { last = null; resize = null; cv.classList.remove("drag"); renderLayerControls(); persist(); if (state.liveDrag) { state.liveDrag = false; schedule(); } }
+  };
+  // Skeins dropped on the view re-dye the colour under the pointer.
+  cv.ondragover = (e) => { if (e.dataTransfer.types.includes("text/x-yarn")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; hover(e); } };
+  cv.ondrop = (e) => {
+    const from = +e.dataTransfer.getData("text/x-yarn");
+    if (!Number.isInteger(from) || state.mode !== "color") return;
+    e.preventDefault();
+    const pt = rugPoint(cv, e);
+    if (!isDecal()) { const r = state.repeat, w = (q) => ((((q * r) / RN) % 1) + 1) % 1 * RN; pt.x = w(pt.x); pt.y = w(pt.y); } // a point on one tile
+    dyeAt(pt, from);
   };
   cv.onpointerup = end;
   cv.onpointercancel = end;
@@ -3182,6 +3870,7 @@ function wireDrag() {
   // Alt changes the line weight. One undo step per burst of scrolling.
   let wheelAt = 0, wheelSync = 0;
   cv.addEventListener("wheel", (e) => {
+    if (state.mode === "cartoon") { e.preventDefault(); cartoonPointer(cv, e, "wheel"); return; }
     const l = project.layers[state.activeLayer];
     const m = l && state.motifs.get(l.id);
     if (!m) return;

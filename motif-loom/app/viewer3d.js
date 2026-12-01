@@ -127,6 +127,41 @@ void main() {
   gl_FragColor = vec4(outc, clamp(base.a * 1.6, 0.0, 1.0) * furA);
 }`;
 
+// The floor under a rug (rug realism): oak boards with a soft contact shadow round the rug, lit by
+// the same light, fading out into the backdrop.
+const VS_FLOOR = `
+attribute vec3 aP;
+uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel;
+varying vec3 vL; varying vec3 vW;
+void main() { vec4 w = uModel * vec4(aP, 1.0); vL = aP; vW = w.xyz; gl_Position = uProj * uView * w; }`;
+const FS_FLOOR = `
+precision highp float;
+uniform vec3 uL; uniform vec2 uRug; uniform float uRound; uniform vec3 uBack; uniform mat4 uModel;
+varying vec3 vL; varying vec3 vW;
+float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+void main() {
+  vec2 p = vL.xz;
+  // Boards along x, each its own shade, ends staggered; grain runs along each board.
+  float bw = 0.3, row = floor(p.y / bw), off = h1(row) * 3.0, plank = floor((p.x + off) / 2.2);
+  float id = row * 17.0 + plank;
+  vec3 wood = mix(vec3(0.42, 0.29, 0.18), vec3(0.58, 0.42, 0.27), h1(id));
+  float g = n1((p.x + off) * 3.0 + n1(p.y * 40.0 + id) * 4.0 + id) * 0.6 + n1(p.y * 90.0 + id * 3.0) * 0.4;
+  wood *= 0.82 + 0.3 * g;
+  float seam = min(fract(p.y / bw), 1.0 - fract(p.y / bw)) * bw, endj = min(fract((p.x + off) / 2.2), 1.0 - fract((p.x + off) / 2.2)) * 2.2;
+  wood *= mix(0.55, 1.0, smoothstep(0.0, 0.006, min(seam, endj)));
+  // Contact shadow: dark right at the rug's edge, a soft spread beyond, pushed away from the light.
+  vec3 Lm = normalize((vec4(uL, 0.0) * uModel).xyz);
+  vec2 q = p + Lm.xz * 0.03;
+  float d = uRound > 0.5 ? length(q) - uRug.x : length(max(abs(q) - uRug, 0.0)) + min(max(abs(q).x - uRug.x, abs(q).y - uRug.y), 0.0);
+  float shade = 1.0 - 0.55 * exp(-max(d, 0.0) * 14.0) - 0.25 * exp(-max(d, 0.0) * 3.0);
+  vec3 N = normalize((uModel * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float lit = 0.35 + 0.75 * max(dot(N, normalize(uL)), 0.0);
+  vec3 col = wood * lit * shade;
+  float fade = smoothstep(2.6, 4.2, length(p));
+  gl_FragColor = vec4(mix(col, uBack, fade), 1.0);
+}`;
+
 // Picking: the texture coordinate under the pointer, packed into the colour (u in 16 bits,
 // v in 15 bits, alpha >= 128 marks a hit), so the direction brush can paint on the model.
 const FS_PICK = `
@@ -321,9 +356,29 @@ function slab(W, D, H, yc, zc, puff) {
   return [body, cap(1), cap(-1)];
 }
 
+// How a rug lies on the floor (rug realism): low ripples lifting off the floor along its length,
+// and corners curling up, some more than others. Only ever up: the floor is under it.
+function rugLift(x, z, A, B, wave, curl) {
+  let y = 0;
+  if (wave > 0) {
+    const s1 = Math.sin(x * 2.3 + 0.9) * Math.cos(z * 1.2 - 0.4), s2 = Math.sin(x * 4.1 - z * 2.2 + 1.7);
+    const r = Math.max(0, 0.75 * s1 + 0.45 * s2 - 0.15);
+    y += wave * 0.09 * r * r;
+  }
+  if (curl > 0 && B > 0) {
+    const w = [1, 0.35, 0.65, 0.2], rad = Math.min(A, B) * 0.55;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sz], k) => {
+      const d = Math.hypot(x - sx * A, z - sz * B);
+      if (d < rad) y += curl * 0.22 * w[k] * (1 - d / rad) ** 2;
+    });
+  }
+  return y;
+}
+const lifted = (f, A, B, wave, curl) => (u, v) => { const p = f(u, v); return [p[0], p[1] + rugLift(p[0], p[2], A, B, wave, curl), p[2]]; };
+
 // A round rug: flat top with a rounded edge (printed straight down from above), a rim and an
 // underside.
-function roundRug(R, t, b, decal = false) {
+function roundRug(R, t, b, decal = false, wave = 0) {
   const k = (R - b) / (R - b + (Math.PI * b) / 2), c = [0, 0, 0];
   const planar = decal ? (p) => [p[0] / (2 * R), p[2] / (2 * R)] : (p) => [p[0] / TILE, p[2] / TILE];
   const top = {
@@ -350,13 +405,15 @@ function roundRug(R, t, b, decal = false) {
     f: (u, v) => { const rho = (0.003 + 0.997 * u) * R, th = v * TAU; return [rho * Math.cos(th), -t / 2, rho * Math.sin(th)]; },
   };
   bottom.uv = (u, v) => planar(bottom.f(u, v));
+  // Lift every part the same way, so the rug keeps its thickness where it ripples.
+  if (wave > 0) for (const part of [top, rim, bottom]) { const f0 = part.f, uv0 = part.uv; part.f = lifted(f0, 0, 0, wave, 0); if (uv0 === undefined) part.uv = (u, v) => planar(f0(u, v)); }
   return [top, rim, bottom];
 }
 
 // A rectangular rug for a rectangular-rug design: a soft slab (rounded top edge, a rim, an
 // underside) the size of the rug's body, with the fringe lying flat beyond each short end. The
 // whole texture maps once across it, centred, as for the round rug decal. Built per proportion.
-function rectRug(A, ratio, fringe, t, b) {
+function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0) {
   const B = A * ratio, Ab = A - fringe * B, c = [0, 0, 0];
   const planar = (p) => [p[0] / (2 * A), p[2] / (2 * A)];
   // Thickness falls away over the last b of the edge, on a quarter circle.
@@ -394,6 +451,8 @@ function rectRug(A, ratio, fringe, t, b) {
   };
   bottom.uv = (u, v) => planar(bottom.f(u, v));
   const parts = [top, rim, bottom];
+  // Texture coordinates stay where they were flat; only the shape lifts.
+  if (wave > 0 || curl > 0) for (const part of parts) { const f0 = part.f, uv0 = part.uv; part.uv = uv0; part.f = lifted(f0, Ab, B, wave, curl); }
   if (Ab < A - 1e-4) {
     for (const sg of [-1, 1]) {
       const fr = {
@@ -401,6 +460,7 @@ function rectRug(A, ratio, fringe, t, b) {
         f: (u, v) => [sg * (Ab + u * (A - Ab)), -t / 2 + 0.004, (v - 0.5) * 2 * B],
       };
       fr.uv = (u, v) => planar(fr.f(u, v));
+      if (wave > 0 || curl > 0) { const f0 = fr.f; fr.f = (u, v) => { const p = f0(u, v); return [p[0], p[1] + rugLift(sg * Ab, p[2], Ab, B, wave, curl) * (1 - u), p[2]]; }; }
       parts.push(fr);
     }
   }
@@ -410,8 +470,12 @@ function rectRug(A, ratio, fringe, t, b) {
 function buildMesh(kind) {
   let S = SHAPES[kind];
   if (!S && kind.startsWith("rect:")) {
-    const [, ratio, fringe] = kind.split(":").map(Number);
-    S = { parts: rectRug(1.4, ratio, fringe, 0.022, 0.011) };
+    const [, ratio, fringe, wave = 0, curl = 0] = kind.split(":").map(Number);
+    S = { parts: rectRug(1.4, ratio, fringe, 0.022, 0.011, wave, curl) };
+  }
+  if (!S && kind.startsWith("rugDecal:")) {
+    const wave = Number(kind.split(":")[1]) || 0;
+    S = { cam: SHAPES.rugDecal.cam, parts: roundRug(1.3, 0.022, 0.011, true, wave) };
   }
   const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
@@ -502,6 +566,38 @@ export function createViewer(canvas) {
     return p;
   };
   const prog = link(FS), pickProg = link(FS_PICK);
+  const floorProg = gl.createProgram();
+  gl.attachShader(floorProg, sh(gl.VERTEX_SHADER, VS_FLOOR));
+  gl.attachShader(floorProg, sh(gl.FRAGMENT_SHADER, FS_FLOOR));
+  gl.linkProgram(floorProg);
+  if (!gl.getProgramParameter(floorProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(floorProg));
+  let floorBuf = null;
+  // The floor: a big square just under the rug, drawn before it, with the rug's model matrix.
+  function drawFloor(proj) {
+    if (!floorBuf) {
+      floorBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorBuf);
+      const y = -0.0115, S = 4.5;
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-S, y, -S, S, y, -S, -S, y, S, S, y, -S, S, y, S, -S, y, S]), gl.STATIC_DRAW);
+    }
+    gl.useProgram(floorProg);
+    const F = (nm) => gl.getUniformLocation(floorProg, nm);
+    gl.uniformMatrix4fv(F("uProj"), false, proj.proj);
+    gl.uniformMatrix4fv(F("uView"), false, proj.vw);
+    gl.uniformMatrix4fv(F("uModel"), false, proj.model);
+    gl.uniform3fv(F("uL"), lightDir());
+    const A = 1.4, B = view.rugRatio ? A * view.rugRatio : 1.3;
+    gl.uniform2f(F("uRug"), view.rugRatio ? A - (view.rugFringe || 0) * B : 1.3, view.rugRatio ? B : 1.3);
+    gl.uniform1f(F("uRound"), view.rugRatio ? 0 : 1);
+    gl.uniform3fv(F("uBack"), view.backdrop === "light" ? [0.86, 0.84, 0.8] : [0.06, 0.063, 0.071]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, floorBuf);
+    const loc = gl.getAttribLocation(floorProg, "aP");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disableVertexAttribArray(loc);
+    gl.useProgram(prog); cur = prog;
+  }
   const hairProg = gl.createProgram();
   gl.attachShader(hairProg, sh(gl.VERTEX_SHADER, VS_HAIR));
   gl.attachShader(hairProg, sh(gl.FRAGMENT_SHADER, FS_HAIR));
@@ -556,8 +652,9 @@ export function createViewer(canvas) {
   function setup(w, h) {
     const flat = view.mode === "lit";
     const decal = !flat && view.decal && view.shape === "rug";
-    const rectKind = decal && view.rugRatio ? `rect:${view.rugRatio.toFixed(3)}:${(view.rugFringe || 0).toFixed(3)}` : null;
-    const m = mesh(flat ? "plane" : rectKind || (decal ? "rugDecal" : view.shape));
+    const wv = (view.rugWave || 0).toFixed(2), cu = (view.rugCurl || 0).toFixed(2);
+    const rectKind = decal && view.rugRatio ? `rect:${view.rugRatio.toFixed(3)}:${(view.rugFringe || 0).toFixed(3)}:${wv}:${cu}` : null;
+    const m = mesh(flat ? "plane" : rectKind || (decal ? (+wv > 0 ? `rugDecal:${wv}` : "rugDecal") : view.shape));
     const asp = w / h;
     let proj, vw, model, cam;
     if (flat) {
@@ -711,7 +808,11 @@ export function createViewer(canvas) {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(prog); cur = prog;
-    const { m, flat, rep, off } = setup(w, h);
+    let { m, flat, rep, off } = setup(w, h);
+    if (!flat && view.floor && view.decal && view.shape === "rug") {
+      drawFloor(lastMats);
+      ({ m, flat, rep, off } = setup(w, h)); // the rug's own attributes again
+    }
     gl.uniform1f(U("uOver"), hasOver && view.brush && !flat ? 1 : 0);
     // Fur: the strand length on the model is the length on the tile times the tile's size there
     // (the models are about 2.2 across).

@@ -1,3 +1,4 @@
+import { knotGrid, realColour, realSurface } from "./rugreal.js";
 // Stitch, cloth and relief materials baked from a Motif Loom colour mask.
 //
 // Every frequency is a whole number of repeats per tile and every blur wraps, so the
@@ -1858,6 +1859,13 @@ export function bake(masks, n, palette, mat, opt = {}) {
       orm[p + 2] = clamp01(M[i]) * 255 + 0.5;
       orm[p + 3] = 255;
     }
+  }
+  if (opt.real) {
+    // A rug made as a rug: abrash, knot shading and age on the colour; wear, corrosion and the
+    // lean of the pile on the surface. See rugreal.js.
+    const { real, geom, kpsi, tileCm } = opt.real, grid = knotGrid(n, geom, kpsi, tileCm), Zs = m.length;
+    realColour(alb, n, geom, grid, real, (i) => { let best = 0, bv = 0.5; for (let k = 0; k < Zs; k++) if (m[k][i] > bv) { bv = m[k][i]; best = k + 1; } return best; });
+    realSurface({ alb, H, nrm, dir, orm }, n, geom, real);
   }
   const out = { n, alb, nrm, dir, orm, cut, hasMetal: zones.some((z) => z.type === "couched" || z.type === "wire") || mat.ground.type === "metal", counts: { cross: C, satin: cnt.satin, linen: cnt.linen } };
   out.seam = Math.max(seamRatio(alb, n), seamRatio(nrm, n));

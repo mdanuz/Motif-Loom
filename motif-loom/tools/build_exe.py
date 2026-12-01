@@ -43,6 +43,7 @@ cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile
        "--name", "MotifLoom", "--icon", ico,
        "--paths", root, "--hidden-import", "import_art", "--hidden-import", "vectrace",
        "--hidden-import", "cells", "--hidden-import", "gen_patterns", "--hidden-import", "gen_world", "--hidden-import", "gen_seasons",
+       "--hidden-import", "gen_carpets", "--hidden-import", "gen_carpets_world",
        "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
        "--distpath", top, "--workpath", os.path.join(work, "work"), "--specpath", work,
        os.path.join(root, "serve.py")]

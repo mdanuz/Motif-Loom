@@ -913,7 +913,40 @@ function finishRect(ctx, W, Ht, rug, pal) {
   ctx.globalCompositeOperation = "destination-in";
   ctx.fillRect(cx - bx, cy - by, 2 * bx, 2 * by);
   ctx.globalCompositeOperation = "source-over";
-  if (rug.edge === "fringe") {
+  // Made by hand (rug realism): the warp ends knotted in bundles, uneven, a few strays.
+  const hm = rug.real?.on === false ? 0 : (rug.real?.handmade ?? 0.35);
+  if (rug.edge === "fringe" && hm > 0) {
+    const n = Math.round((2 * by) / Math.max(2, ew * 0.55)), per = 6;
+    ctx.strokeStyle = colourOf(pal, rug.edgeColour === "ink" ? "f1" : rug.edgeColour);
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(1, ew * 0.22);
+    const rnd = (i, k) => { const j = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return j - Math.floor(j); };
+    ctx.beginPath();
+    for (const s of [-1, 1]) {
+      for (let b0 = 0; b0 < n; b0 += per) {
+        const b1 = Math.min(n, b0 + per), mid = cy - by + (((b0 + b1) / 2) / n) * 2 * by;
+        const kx = cx + s * (bx + (hx - bx) * (0.16 + 0.06 * rnd(b0, s))), ky = mid + (rnd(b0, s + 7) - 0.5) * ew * 0.6;
+        for (let i = b0; i < b1; i++) {
+          const y = cy - by + ((i + 0.5) / n) * 2 * by, r = rnd(i, s + 3);
+          const len = (hx - bx) * (1 - hm * (0.25 + 0.5 * rnd(i, s + 5)));
+          const spread = (i - (b0 + b1 - 1) / 2) * (2 * by / n) * (0.6 + 0.8 * rnd(i, s + 9));
+          const ex = cx + s * (bx + len), ey = ky + spread + (r - 0.5) * ew * 0.5;
+          ctx.moveTo(cx + s * (bx - ew * 0.3), y);
+          ctx.lineTo(kx, ky + (y - ky) * 0.25);
+          if (rnd(i, s + 11) < 0.06 * hm * 2) ctx.quadraticCurveTo(ex - s * len * 0.2, ey + (r - 0.5) * ew * 3, ex, ey + (r - 0.3) * ew * 2); // a stray
+          else ctx.lineTo(ex, ey);
+        }
+      }
+    }
+    ctx.stroke();
+    // The knots themselves.
+    ctx.fillStyle = ctx.strokeStyle;
+    for (const s of [-1, 1]) for (let b0 = 0; b0 < n; b0 += per) {
+      const b1 = Math.min(n, b0 + per), mid = cy - by + (((b0 + b1) / 2) / n) * 2 * by;
+      const kx = cx + s * (bx + (hx - bx) * (0.16 + 0.06 * rnd(b0, s))), ky = mid + (rnd(b0, s + 7) - 0.5) * ew * 0.6;
+      ctx.beginPath(); ctx.ellipse(kx, ky, ew * 0.42, ew * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (rug.edge === "fringe") {
     const n = Math.round((2 * by) / Math.max(2, ew * 0.55));
     ctx.strokeStyle = colourOf(pal, rug.edgeColour === "ink" ? "f1" : rug.edgeColour);
     ctx.lineCap = "round";
@@ -933,6 +966,23 @@ function finishRect(ctx, W, Ht, rug, pal) {
   ctx.strokeStyle = colourOf(pal, rug.edgeColour);
   ctx.lineWidth = ew;
   ctx.strokeRect(cx - bx + ew / 2, cy - by + ew / 2, 2 * bx - ew, 2 * by - ew);
+  if (hm > 0) {
+    // The long sides overcast by hand: a cord wrapped round and round, a little uneven.
+    const step = Math.max(1.5, ew * 0.32), cw = ew * 1.15;
+    ctx.fillStyle = colourOf(pal, rug.edgeColour);
+    ctx.fillRect(cx - bx, cy - by, 2 * bx, cw); ctx.fillRect(cx - bx, cy + by - cw, 2 * bx, cw);
+    ctx.strokeStyle = colourOf(pal, rug.edgeColour === "ink" ? "f1" : "ink");
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = Math.max(0.6, ew * 0.08);
+    ctx.beginPath();
+    for (let x = cx - bx; x < cx + bx; x += step) {
+      const j = Math.sin(x * 0.731) * 0.5 * step * hm;
+      ctx.moveTo(x + j, cy - by + cw); ctx.lineTo(x + j + cw * 0.6, cy - by);
+      ctx.moveTo(x + j, cy + by); ctx.lineTo(x + j + cw * 0.6, cy + by - cw);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   if (rug.edge === "serging") {
     const step = Math.max(1.5, ew * 0.18), lean = ew * 0.25;
     ctx.strokeStyle = pal.ground;

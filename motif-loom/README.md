@@ -19,17 +19,48 @@ that runs the exe, or plain Python if the exe is missing.
 **Search** (Ctrl+K) finds any setting by name: what to make, views, 3D models, layouts, palettes,
 Randomize styles, material presets and actions, plus library patterns by name or family. Arrows
 and Enter pick one. **?** (the key, or the button on the canvas) lists every shortcut. The sun and
-moon button switches between the graphite dark theme and a light one; the 3D backdrop follows it.
+moon button switches between the two looks of the designing room: **Dye house** (undyed-wool
+paper, indigo ink, madder red; the default) and **Night loom** (indigo-black with saffron); the 3D
+backdrop follows it.
 A short welcome card shows on the first visit (and again from Search, "Show the welcome card").
 
 - **Top bar.** What you are making: **Tile**, **Patch**, **Trim**, **Round rug** or **Rectangle rug** (one at a time;
   only the chosen one's settings show under Layout). Then Undo and Redo (Ctrl+Z, Ctrl+Y),
   **Randomize** with its style menu beside it, **Keep**, and **Export**, which opens the export
   dialog (size, normal format, batch export and trim sheets).
-- **Library** on the left, in four tabs: **Patterns** (seamless tiles), **Motifs**, **Borders** and
-  **Mine** (your imports). Each tab is grouped by family in folding sections; long families show 48
-  at a time. Search looks through every tab at once.
-- **Canvas.** The bar above it switches **Flat**, **Lit** and **3D**; **Maps** shows the ID mask,
+- **Pattern book** on the left, in four tabs: **Patterns** (seamless tiles), **Motifs**, **Borders**
+  and **Mine** (your imports). The ribbons under the tabs are its chapters: Carpets, World
+  ornament, Geometry, Nature, Textiles, and Seasons and places (All shows every family). Each
+  family folds open; long ones show 48 at a time. Search looks through every tab at once.
+- **Job card** at the top of the right panel: what you are making, its real width (the same
+  setting as Tile size under Material), and for a rug the knots per square inch with the knot
+  count, the pile, the edge and how many yarns. It folds away.
+- **Yarn rail** under the canvas: the colours in use as skeins, by colour set. Click one to mix a
+  new colour; drag one onto a rug to dye the part under the pointer.
+- **On the loom.** In the Flat view a rug sits on its loom, beams at the warp ends. Hovering shows
+  which part is under the pointer (field, medallion, corners or a border); click to pick that
+  layer, and drag the edge of a border, the medallion or the corners to resize it. Borders that
+  meet move together.
+- **Made by hand** (Design, under a rug's settings): what makes a rug read as woven rather than
+  printed, each a switch or slider so you can see what it does (`app/rugreal.js`). **Knot grid**:
+  the design snapped to one colour per knot at the job card's knots per square inch, with
+  **colour bleed** where knots take a neighbour's colour. **Abrash**: dye lots a shade apart, in
+  bands along the rug. **Knot shading**: every knot a hair lighter or darker. **Hand-made shape**:
+  sides not quite straight, one end wider, borders that wander, the fringe knotted in bundles of
+  uneven length, wrapped side cords. **Age**: faded tips, pile worn low where people walk until
+  the cotton foundation shows, and dark dyes worn lowest. **Pile direction**: lighter from one
+  end, deeper from the other, the sheen along the length. In 3D: a **wooden floor** with a
+  contact shadow, **ripples** and **curled corners**, and a **Raking light** button. **Another
+  weaver** keeps the settings and changes the hand (dye lots, shape, wear). All of it shows in
+  Flat, Lit and 3D and goes into exports; the Cartoon stays clean. Colour > All palettes has a
+  **Natural dyes** group (madder, indigo, weld, walnut, cochineal, undyed wool).
+- **Cartoon.** The knot chart weavers work from: one square per knot at the job card's size and
+  knot count (on the rug's body, inside the fringe), every square matched to the nearest yarn.
+  Scroll to zoom, drag to move, hover for the row and knot. Beside it the yarn list gives each
+  yarn's knots, share and a rough weight of pile wool (about 2.2 kg per m² at 100 knots per in²).
+  **Symbols** adds a symbol per yarn so it reads in black and white; **Save chart** writes the whole
+  chart as a PNG with rulers every ten knots and the yarn list below, ready to print.
+- **Canvas.** The bar above it switches **Flat**, **Lit**, **3D** and **Cartoon**; **Maps** shows the ID mask,
   height and normal maps one at a time; **?** lists the mouse and key shortcuts. Repeats, tile
   edges and the seam check sit bottom left; in 3D the model and backdrop sit bottom right.
 - **Right panel**, in three tabs: **Design** (layout and layers), **Colour** and **Material**.
