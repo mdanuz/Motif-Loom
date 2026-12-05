@@ -1187,6 +1187,16 @@ function recallShape(shape) {
   }
 }
 
+// A rug still at the tile's default size (30 cm, never set) gets a real rug's size, so a pile,
+// shag or fur keeps its real length and the design reads under it: 190 cm across for a
+// rectangle, 160 cm for a round rug. A size someone chose is left alone.
+function realRugSize(proj = project) {
+  if (!proj.rug?.on) return;
+  proj.material = proj.material || {};
+  const cm = proj.material.tileCm;
+  if (cm === undefined || cm === 30) proj.material.tileCm = proj.rug.shape === "rect" ? 190 : 160;
+}
+
 function setMake(k) {
   if (k === makeKind()) return;
   mutate(() => {
@@ -1194,6 +1204,7 @@ function setMake(k) {
     rememberShape(shapeOfKind(makeKind()));
     project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: k === "rect" ? "rect" : "round" };
     recallShape(shapeOfKind(k));
+    realRugSize();
     project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: k === "patch" };
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: k === "trim" };
     if (rug && !project.layers.some((l) => l.role)) starterRug();
@@ -1472,6 +1483,7 @@ function startFrom(st) {
     const rug = st.make === "rug" || st.make === "rect";
     project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: st.make === "rect" ? "rect" : "round", braid: false, ...(st.ratio ? { ratio: st.ratio } : {}), ...(st.rug || {}) };
     if (st.rugByShape) project.rug.byShape = clone(st.rugByShape); else delete project.rug.byShape;
+    realRugSize();
     project.patch = { ...PATCH_DEFAULTS, ...project.patch, on: st.make === "patch" };
     project.trim = { ...TRIM_DEFAULTS, ...project.trim, on: st.make === "trim" };
     project.layers = st.layers.map((l) => {
@@ -4370,6 +4382,7 @@ async function boot() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem("motifloom.project")); } catch { /* start fresh */ }
   project = saved?.layers?.every((l) => review[baseId(l.id)]?.status === "approved") && LAYOUTS[saved.layout] ? saved : defaultProject();
+  realRugSize();
   ensureSets();
   await Promise.all(project.layers.map((l) => loadMotif(l.id)));
 
