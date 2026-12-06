@@ -1,4 +1,5 @@
 import { knotGrid, realColour, realSurface } from "./rugreal.js";
+import { applyGrads } from "./gradients.js";
 // Stitch, cloth and relief materials baked from a Motif Loom colour mask.
 //
 // Every frequency is a whole number of repeats per tile and every blur wraps, so the
@@ -11,6 +12,8 @@ export const GROUND_TYPES = {
   pile: "Rug pile", mosaic: "Mosaic tiles", glaze: "Glazed ceramic", enamel: "Enamel", metal: "Brushed metal",
   leather: "Leather", wood: "Wood", felt: "Felt", stone: "Stone", smooth: "Smooth",
   fur: "Faux fur", shag: "Shag pile", curly: "Curly locks (sheepskin)", velvet: "Velvet",
+  soumak: "Soumak wrap", hooked: "Hooked loops", jute: "Jute basket weave", loop: "Loop pile (Berber)",
+  hilo: "High-low (cut and loop)", moss: "Moss",
 };
 export const ZONE_TYPES = {
   satin: "Satin stitch", wool: "Crewel wool", tatami: "Tatami fill", cross: "Cross-stitch", knit: "Knit colourwork",
@@ -91,6 +94,24 @@ export const MATERIAL_PRESETS = {
     ground: G("linen", { puff: 0.6 }), ink: Z("print"), f1: Z("print"), f2: Z("print") },
   stone: { label: "Carved stone", hint: "Raised relief cut from rough stone.",
     ground: G("stone", { puff: 0.6 }), ink: Z("raised", { puff: 0.9 }), f1: Z("raised", { puff: 0.5 }), f2: Z("raised", { puff: 0.3 }) },
+  // Rug constructions. Each is a ground whose units (wraps, loops, tufts, sprigs) take one colour
+  // each from the pattern, so the zones are "pile": coloured by the ground.
+  soumak: { label: "Soumak", hint: "Flat weave with the colours wrapped round the warps, so each row of wraps slants the other way to the last: a fine herringbone rib, no pile. One of the oldest rug weaves.",
+    ground: G("soumak", { puff: 0.55 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  hooked: { label: "Hooked rug", hint: "Loops of wool or rag strips pulled up through burlap, in uneven rows, with the backing showing between them.",
+    ground: G("hooked", { puff: 0.6 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  shyrdak: { label: "Felt (shyrdak)", hint: "Central Asian felt rug: shapes cut from coloured felt, fitted together and edged with a twisted cord along the lines.",
+    ground: G("felt", { puff: 0.55 }), ink: Z("wool", { puff: 0.9, sheen: 0.05, density: 0.8 }), f1: Z("felt", { puff: 0.6 }), f2: Z("felt", { puff: 0.45 }) },
+  jute: { label: "Jute and sisal", hint: "Natural fibre in a chunky basket weave: thick plied cords, a dry hairy surface and a slight lustre. Sets natural fibre colours too.",
+    ground: G("jute", { puff: 0.6, sheen: 0.25 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile"), palette: ["#b8955f", "#4a3524", "#e3d3b0", "#8a6a42"] },
+  loop: { label: "Loop pile", hint: "Berber: uncut loops in straight rows, nubbly and hard-wearing, each loop flecked a little lighter or darker.",
+    ground: G("loop", { puff: 0.55 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  hilo: { label: "High-low", hint: "Cut and loop: the pattern stands up as cut tufts above a ground of low loops, so it reads by texture as much as colour.",
+    ground: G("hilo", { puff: 0.6 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  viscose: { label: "Viscose silk", hint: "Art silk (viscose or bamboo silk): a fine, dense pile with a strong sheen that lightens and darkens as you move round the rug.",
+    ground: G("pile", { puff: 0.45, density: 1.4, silk: true, sheen: 0.75 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile") },
+  moss: { label: "Moss", hint: "Experiment: a living moss rug, soft cushions of tiny sprigs, each zone its own moss. Use greens.",
+    ground: G("moss", { puff: 0.65 }), ink: Z("pile"), f1: Z("pile"), f2: Z("pile"), palette: ["#5d7a2e", "#2f4a1c", "#9fae4a", "#7c8f3a"] },
 };
 
 // Animal furs: each set from how that coat is built (length, underfur density, guard hairs,
@@ -183,7 +204,7 @@ export function materialOf(project) {
 
 // Repeats per tile for each structure, before the size controls are applied.
 const BASE = { satin: 220, wool: 105, tatami: 150, couched: 200, linen: 160, twill: 220, tweed: 96, cross: 84, knit: 56, tulle: 120, bars: 30, lacecloth: 170,
-  pile: 110, mosaic: 74, leather: 170, wood: 9 };
+  pile: 110, mosaic: 74, leather: 170, wood: 9, soumak: 120, hooked: 56, jute: 36, loop: 100, moss: 16 };
 // Stitch counts per tile. Base counts are for a 30 cm tile; a larger tile keeps the same stitch
 // size in the real world, so it gets proportionally more stitches across. Stitch size scales them.
 export const BASE_TILE_CM = 30;
@@ -501,7 +522,9 @@ function honeycomb(u, v, Cx, Cy, w, jitter = 0) {
 export const GROUT = [0.64, 0.62, 0.58];
 
 // Grounds whose cells (tufts, tesserae) take one colour each, from the pattern at the cell centre.
-const CELLULAR = new Set(["pile", "mosaic", "fur", "shag", "curly"]);
+const CELLULAR = new Set(["pile", "mosaic", "fur", "shag", "curly", "soumak", "hooked", "jute", "loop", "hilo", "moss"]);
+// Rug constructions drawn by rugGround.
+const RUG_GROUNDS = new Set(["soumak", "hooked", "jute", "loop", "hilo", "moss"]);
 // Strand grounds. On these a Printed zone dyes the strands instead of lying flat on top.
 export const HAIRY = new Set(["fur", "shag", "curly"]); // grounds drawn as hair
 
@@ -1062,6 +1085,129 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
   return { len: 0.42 * Lt, strands: rec, P, Lt, tipW, crimp: 1.5 + 4.5 * curl };
 }
 
+// Rug constructions: soumak wraps, hooked loops, jute basket weave, Berber loops, high-low cut and
+// loop, and moss. Each unit (a wrap, a loop, a block of cords, a sprig) takes one colour, the
+// pattern's at its centre, as a weaver or hooker works one colour at a time. Writes the height,
+// shade and thread angle into the ground's arrays and returns the colour, labels and roughness.
+function rugGround(g, n, cnt, label, cols, zones, h, shade, c2, s2) {
+  const N = n * n, col = new Float32Array(N * 3), lab = new Uint8Array(N), roughA = new Float32Array(N);
+  const puff = g.puff ?? 0.6, cache = new Map();
+  const unit = (key, cu, cv) => { let L = cache.get(key); if (L === undefined) { L = label(cu, cv); cache.set(key, L); } return L; };
+  const put = (i, L, hh, sh, rough, ang) => {
+    lab[i] = L; h[i] = hh; shade[i] = sh; roughA[i] = rough;
+    const c = cols[L]; col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+    if (ang !== null) { c2[i] = Math.cos(2 * ang); s2[i] = Math.sin(2 * ang); }
+  };
+  const fib = fbm(n, Math.min(512, n >> 1), 2, 523);
+  let rough = 0.92, sheen = 0.05;
+  if (g.type === "soumak") {
+    // Rows of slanted wraps, each row slanting the other way: the herringbone of soumak.
+    const Cx = cnt.c(BASE.soumak, g.density), Cy = 2 * Math.round(Cx * 0.8);
+    for (let y = 0; y < n; y++) {
+      const gy = ((y + 0.5) / n) * Cy, cj = Math.floor(gy) % Cy, fv = gy - Math.floor(gy), s = cj % 2 ? 1 : -1;
+      const edge = Math.sin(Math.PI * fv) ** 0.35;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, gx = ((x + 0.5) / n) * Cx, ci = Math.floor(gx) % Cx, fu = gx - Math.floor(gx);
+        const L = unit(cj * Cx + ci, (ci + 0.5) / Cx, (cj + 0.5) / Cy);
+        const t = frac(fu - s * (fv - 0.5) * 0.9);
+        const p = Math.sqrt(clamp01(1 - ((t - 0.5) / 0.5) ** 2));
+        const ply = 0.86 + 0.14 * Math.sin(2 * Math.PI * (fv * 2.5 + t * 5));
+        const tone = 1 + 0.05 * hash(ci, cj, 531);
+        put(i, L, 0.1 + 0.26 * puff * p * edge * ply + 0.01 * fib[i], (0.58 + 0.42 * p * edge * ply) * tone, 0.92, Math.atan2(1, s * 0.9));
+      }
+    }
+  } else if (g.type === "hooked") {
+    // Rows of loops, each row offset by half a loop, every loop a little different in place and
+    // size; the burlap backing shows dark between them.
+    const Cy = 2 * Math.round(cnt.c(BASE.hooked, g.density) / 2), Cx = Math.max(2, Math.round(Cy * 0.72));
+    for (let y = 0; y < n; y++) {
+      const gy = ((y + 0.5) / n) * Cy, cj = Math.floor(gy) % Cy, fv = gy - Math.floor(gy), off = (cj % 2) * 0.5;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, gx = ((x + 0.5) / n) * Cx + off, ci = ((Math.floor(gx) % Cx) + Cx) % Cx, fu = gx - Math.floor(gx);
+        const L = unit(cj * Cx + ci, frac((ci + 0.5 - off) / Cx), (cj + 0.5) / Cy);
+        const ox = 0.5 + 0.1 * hash(ci, cj, 541), oy = 0.5 + 0.08 * hash(ci, cj, 542), sz = 0.9 + 0.1 * hash(ci, cj, 543);
+        // Loops are packed tight: only a little burlap shows, at the corners between them.
+        const dx = (fu - ox) / (0.64 * sz), dy = (fv - oy) / (0.6 * sz), d2 = dx * dx + dy * dy;
+        const dome = Math.sqrt(clamp01(1 - d2));
+        if (dome <= 0) {
+          // Burlap between the loops: undyed jute, deep in shadow.
+          put(i, 0, 0.02 + 0.01 * fib[i], 0.55 + 0.05 * fib[i], 0.95, 0);
+          col[i * 3] = 0.2; col[i * 3 + 1] = 0.15; col[i * 3 + 2] = 0.09;
+          continue;
+        }
+        // The loop's crown: a strip folded over, a soft crease along its length.
+        const crease = 1 - 0.18 * Math.exp(-(dy * dy) / 0.04) * dome;
+        const tone = 1 + 0.1 * hash(ci, cj, 544);
+        put(i, L, 0.06 + 0.34 * puff * dome * crease + 0.012 * fib[i], (0.5 + 0.5 * dome) * crease * tone, 0.9, 0);
+      }
+    }
+  } else if (g.type === "jute") {
+    // Basket weave: square blocks of two thick plied cords, the blocks turning a quarter each way.
+    const B = cnt.c(BASE.jute, g.density), hair = fbm(n, Math.min(512, n >> 1), 2, 551), mot = fbm(n, 24, 2, 553);
+    for (let y = 0; y < n; y++) {
+      const gy = ((y + 0.5) / n) * B, bj = Math.floor(gy) % B, fv = gy - Math.floor(gy);
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, gx = ((x + 0.5) / n) * B, bi = Math.floor(gx) % B, fu = gx - Math.floor(gx);
+        const L = unit(bj * B + bi, (bi + 0.5) / B, (bj + 0.5) / B);
+        const across = (bi + bj) % 2 ? fu : fv, along = (bi + bj) % 2 ? fv : fu;
+        const q = frac(across * 2), cord = Math.sin(Math.PI * q) ** 0.6;
+        const ply = 0.78 + 0.22 * Math.sin(2 * Math.PI * (along * 3.5 + q * 1.2 + hash(bi, bj, 555)));
+        // Where a block meets the next, the cords dive under: darker and lower.
+        const gap = Math.min(Math.sin(Math.PI * along), 1) ** 0.25;
+        const tone = 1 + 0.06 * hash(bi * 2 + Math.floor(across * 2), bj, 557) + 0.04 * mot[i];
+        put(i, L, 0.08 + 0.36 * puff * cord * ply * gap + 0.02 * hair[i], (0.5 + 0.5 * cord * ply) * (0.7 + 0.3 * gap) * tone + 0.03 * hair[i],
+          0.78 + 0.1 * (1 - cord), (bi + bj) % 2 ? Math.PI / 2 : 0);
+      }
+    }
+    rough = 0.8; sheen = g.sheen ?? 0.25;
+  } else if (g.type === "loop" || g.type === "hilo") {
+    // Berber loops in straight rows (ribs between the rows). High-low: wherever the pattern has a
+    // colour, the loops are cut and stand up as tufts above the loop ground.
+    const Cx = cnt.c(BASE.loop, g.density), Cy = Math.round(Cx * 1.15), hilo = g.type === "hilo";
+    for (let y = 0; y < n; y++) {
+      const gy = ((y + 0.5) / n) * Cy, cj = Math.floor(gy) % Cy, fv = gy - Math.floor(gy);
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, gx = ((x + 0.5) / n) * Cx, ci = Math.floor(gx) % Cx, fu = gx - Math.floor(gx);
+        const L = unit(cj * Cx + ci, (ci + 0.5) / Cx, (cj + 0.5) / Cy);
+        const fleck = hash(ci, cj, 561), tone = 1 + 0.05 * hash(ci, cj, 562) + (fleck > 0.86 ? -0.22 : fleck < -0.9 ? 0.14 : 0);
+        if (hilo && L > 0) {
+          // A cut tuft: a round cut end with a twist of fibres, standing well above the loops.
+          const d = Math.hypot(fu - 0.5, fv - 0.5) / 0.62, t = Math.pow(clamp01(1 - d), 0.6);
+          const tw = 0.85 + 0.15 * Math.sin(Math.atan2(fv - 0.5, fu - 0.5) * 3 + d * 9);
+          const carve = 0.5 * ((zones[L - 1].puff ?? 0.6) - 0.6);
+          put(i, L, 0.42 + 0.3 * puff * t + carve, (0.6 + 0.4 * t * tw) * (1 + 0.05 * hash(ci, cj, 563)), 0.95, null);
+          continue;
+        }
+        const dx = (fu - 0.5) / 0.6, dy = (fv - 0.5) / 0.5, dome = Math.sqrt(clamp01(1 - dx * dx - dy * dy));
+        // A loop seen from above: a hump of yarn, the twist showing across it.
+        const ply = 0.85 + 0.15 * Math.sin(2 * Math.PI * (fu * 2.2 + fv * 1.3));
+        put(i, L, 0.06 + (hilo ? 0.16 : 0.3) * puff * dome * ply + 0.01 * fib[i], (0.45 + 0.55 * dome * ply) * tone, 0.94, Math.PI / 2);
+      }
+    }
+  } else if (g.type === "moss") {
+    // Moss: big soft cushions, each covered in tiny sprigs whose tips catch the light; each sprig
+    // takes the colour of the pattern under it, so the zones read as different mosses.
+    const C = cnt.c(BASE.moss, g.density), S = cnt.c(BASE.pile * 1.3, g.density);
+    const mid = fbm(n, Math.max(4, C * 2), 3, 571), fine = fbm(n, Math.min(512, n >> 1), 2, 573);
+    for (let y = 0; y < n; y++) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x++) {
+        const i = y * n + x, u = (x + 0.5) / n;
+        const [d1, d2] = voronoi(u, v, C, 0.45, 575);
+        const cushion = Math.pow(clamp01(1 - d1 / 0.85), 0.5) * clamp01((d2 - d1) * 4 + 0.35);
+        const [e1, , si, sj, sx, sy] = voronoi(u, v, S, 0.42, 577);
+        const L = unit(sj * S + si, sx, sy);
+        const sprig = Math.pow(clamp01(1 - e1 / 0.7), 0.7);
+        const tone = 1 + 0.12 * hash(si, sj, 579) + 0.06 * mid[i];
+        put(i, L, 0.12 + 0.42 * puff * cushion + 0.1 * sprig + 0.03 * mid[i] + 0.01 * fine[i],
+          (0.42 + 0.28 * cushion + 0.34 * sprig) * tone, 0.96, null);
+      }
+    }
+    rough = 0.96; sheen = 0;
+  }
+  return { col, lab, roughA, rough, sheen };
+}
+
 function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
   const g = mat.ground, N = n * n;
   const h = new Float32Array(N), shade = new Float32Array(N), c2 = new Float32Array(N), s2 = new Float32Array(N);
@@ -1193,6 +1339,9 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
     rough = 0.8;
     sheen = g.sheen ?? 0.6;
     keepSheen = true;
+  } else if (RUG_GROUNDS.has(g.type)) {
+    const r = rugGround(g, n, cnt, centreLabel, cols, zones, h, shade, c2, s2);
+    col = r.col; labA = r.lab; roughA = r.roughA; rough = r.rough; sheen = r.sheen;
   } else if (g.type === "pile" || g.type === "mosaic") {
     const pile = g.type === "pile";
     const C = cnt.c(pile ? BASE.pile : BASE.mosaic, g.density), jit = pile ? 0.38 : 0.22;
@@ -1237,6 +1386,12 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
     }
     rough = pile ? 0.96 : 0.35;
     sheen = pile ? 0.05 : 0;
+    if (pile && g.silk) {
+      // Art silk: smooth, glossy fibres, and the sheen runs along the rug with the lean of the pile.
+      rough = 0.42; sheen = g.sheen ?? 0.75; keepSheen = true;
+      c2.fill(-1);
+      for (let i = 0; i < N; i++) shade[i] = 0.75 + 0.25 * shade[i];
+    }
   } else if (g.type === "enamel" || g.type === "glaze") {
     const glaze = g.type === "glaze";
     const bub = fbm(n, 200, 1, 61), crack = glaze ? 26 : 0, tiles = Math.max(1, Math.round(g.tiles ?? 2));
@@ -1410,18 +1565,22 @@ function claimCells(m, zones, type, Cx, Cy, n) {
 
 // Fuzz: soft patches of tone plus loose fibres lying on the surface, which break up the
 // too-perfect look of a baked cloth. On by default for fabrics, off for hard surfaces.
-const FABRIC = new Set(["linen", "aida", "twill", "knit", "tweed", "tulle", "bars", "pile", "felt"]);
-export const fuzzOf = (mat) => mat.wear?.fuzz ?? (FABRIC.has(mat.ground.type) ? 0.5 : 0);
+const FABRIC = new Set(["linen", "aida", "twill", "knit", "tweed", "tulle", "bars", "pile", "felt", "soumak", "hooked", "jute", "loop", "hilo"]);
+// Rug constructions start without them: at rug size loose lint reads as stray hairs on the design.
+const RUG_PILES = new Set(["pile", "soumak", "hooked", "jute", "loop", "hilo"]);
+export const fuzzOf = (mat) => mat.wear?.fuzz ?? (RUG_PILES.has(mat.ground.type) ? 0 : FABRIC.has(mat.ground.type) ? 0.5 : 0);
 
 // Loose fibres: short, slightly curved hairs scattered over the tile (wrapping at the edges).
 // Lengths are fractions of the tile, so a preview and an export get the same fibres.
 function fibres(n, amount, tileCm, seed) {
   const out = new Float32Array(n * n);
   const count = Math.round(amount * 9000 * Math.min(4, (tileCm / BASE_TILE_CM) ** 2));
-  const px = n / 1024, rnd = (a, b) => (hash(a, b, seed) + 1) / 2;
+  // A fibre is a few millimetres long whatever the tile's size, so on a big tile it is shorter
+  // in the texture (never under about a pixel and a half).
+  const px = (n / 1024) * Math.min(1, BASE_TILE_CM / Math.max(1, tileCm)), rnd = (a, b) => (hash(a, b, seed) + 1) / 2;
   for (let f = 0; f < count; f++) {
     let x = rnd(f, 1) * n, y = rnd(f, 2) * n, a = rnd(f, 3) * Math.PI * 2;
-    const len = (5 + 16 * rnd(f, 4) ** 2) * px, bend = (rnd(f, 5) - 0.5) * 0.25 / px, str = 0.35 + 0.65 * rnd(f, 6);
+    const len = Math.max((1.5 * n) / 1024, (5 + 16 * rnd(f, 4) ** 2) * px), bend = (rnd(f, 5) - 0.5) * 0.25 / px, str = 0.35 + 0.65 * rnd(f, 6);
     const steps = Math.ceil(len * 2);
     for (let s = 0; s <= steps; s++) {
       const t = s / steps, v = str * Math.sin(Math.PI * t) ** 0.5;
@@ -1859,6 +2018,13 @@ export function bake(masks, n, palette, mat, opt = {}) {
       orm[p + 2] = clamp01(M[i]) * 255 + 0.5;
       orm[p + 3] = 255;
     }
+  }
+  if (opt.grads) {
+    // Colour gradients (gradients.js): each pixel takes its colour's gradient at its place. A tuft,
+    // tile or strand goes by the colour it was given; anything else by the zone covering it.
+    const Zs = m.length, L = gr.lab;
+    applyGrads(alb, n, palette, opt.grads.grads, opt.grads.decal, L ? (i) => L[i]
+      : (i) => { let best = 0, bv = 0.5; for (let k = 0; k < Zs; k++) if (m[k][i] > bv) { bv = m[k][i]; best = k + 1; } return best; });
   }
   if (opt.real) {
     // A rug made as a rug: abrash, knot shading and age on the colour; wear, corrosion and the

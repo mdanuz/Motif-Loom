@@ -96,21 +96,31 @@ void main() {
   vec3 thread = (kk * tint + kk2 * alb) * sheen * smoothstep(0.0, 0.25, ndl);
 
   vec3 diffuse = alb * (1.0 - metal) / PI;
-  // Cloth: light scatters through the fibres, so shading wraps softly past the terminator, and
-  // loose fibres catch a soft rim of light at grazing angles. Rough non-metal surfaces only.
-  float cloth = smoothstep(0.45, 0.8, rough) * (1.0 - metal);
-  float w = 0.35 * cloth;
+  // Cloth: light scatters through the fibres, so shading wraps softly past the terminator and the
+  // light that comes back out there is deeper in colour (it has passed through more dyed fibre).
+  // Loose fibre ends standing off the surface give a soft, velvety sheen toward grazing angles
+  // (a Charlie sheen lobe) instead of a plastic highlight. Rough non-metal surfaces only.
+  float cloth = smoothstep(0.35, 0.75, rough) * (1.0 - metal);
+  float w = 0.5 * cloth;
   float ndlW = max((dot(N, L) + w) / (1.0 + w), 0.0);
-  // The rim follows the cloth surface, not each stitch, so steep stitch edges do not sparkle.
-  float rim = pow(1.0 - max(dot(Ng, V), 0.0), 4.0) * cloth * smoothstep(-0.2, 0.4, dot(N, L));
-  vec3 direct = diffuse * ndlW * 3.2 + (spec * (1.0 - 0.7 * sheen) + thread) * ndl * 3.2
-    + rim * mix(alb, vec3(1.0), 0.35) * 0.55;
+  vec3 scatter = alb * alb / max(max(alb.r, alb.g), max(alb.b, 0.02)) * max(ndlW - ndl, 0.0) * 0.6 * cloth;
+  float sr = mix(0.6, 0.35, sheen); // sheen roughness: silkier piles get a tighter sheen
+  float sinH = sqrt(max(1.0 - ndh * ndh, 0.0));
+  float Dc = (2.0 + 1.0 / sr) * pow(sinH, 1.0 / sr) / (2.0 * PI);
+  float Vc = 1.0 / (4.0 * (ndl + ndv - ndl * ndv) + 1e-3);
+  vec3 sheenCol = mix(alb, sqrt(alb), 0.5) * (0.3 + 0.5 * sheen);
+  // The sheen follows the cloth surface, not each stitch, so steep stitch edges do not sparkle.
+  float flatV = max(dot(Ng, V), 0.0);
+  vec3 velvet = sheenCol * Dc * Vc * ndl * cloth * smoothstep(0.0, 0.3, 1.0 - flatV * 0.6);
+  vec3 direct = (diffuse * ndlW + scatter / PI) * 3.2
+    + (spec * (1.0 - 0.7 * sheen) * (1.0 - 0.75 * cloth) + thread) * ndl * 3.2
+    + velvet * 1.4;
   float sky = 0.5 + 0.5 * N.y;
   vec3 amb = alb * (1.0 - metal) * mix(vec3(0.10, 0.09, 0.08), vec3(0.24, 0.24, 0.26), sky);
   vec3 R = reflect(-V, N);
   // A simple studio environment: dark floor, bright soft box above and in front.
   vec3 env = mix(vec3(0.06, 0.055, 0.05), vec3(0.75, 0.72, 0.66), smoothstep(-0.4, 0.9, R.y * 0.75 + R.z * 0.45));
-  vec3 refl = env * F0 * (1.0 - rough * 0.6) * (0.35 + 0.95 * metal);
+  vec3 refl = env * F0 * (1.0 - rough * 0.6) * (0.35 + 0.95 * metal) * (1.0 - 0.6 * cloth);
   vec3 col = (direct + (amb + refl) * ao) * uExposure;
   col = mix(col, col * ao, 0.5);
   if (uFurLen > 0.0) {
@@ -127,8 +137,36 @@ void main() {
   gl_FragColor = vec4(outc, clamp(base.a * 1.6, 0.0, 1.0) * furA);
 }`;
 
-// The floor under a rug (rug realism): oak boards with a soft contact shadow round the rug, lit by
-// the same light, fading out into the backdrop.
+// The floor under a rug (rug realism): photo-scanned floors (app/floors, CC0 scans from Poly Haven
+// and ambientCG), tiled against the rug's own size a little finer than the scans' own size (planks
+// and grain read better under a rug), marble as 60 cm tiles, with a soft contact
+// shadow round the rug, lit by the same light, fading out into the backdrop.
+//   [key, label, size of the scan in metres, group, average colour (shown while it loads),
+//    slab joints every so many metres (0: the scan has its own), polish 0..1]
+export const FLOORS = [
+  ["oak", "Oak planks", 1.1, "floor", "#806042", 0, 0.35], ["pale", "Pale oak", 1.26, "floor", "#b88862", 0, 0.3],
+  ["walnut", "Walnut", 1.3, "floor", "#412417", 0, 0.35], ["herringbone", "Herringbone", 2.21, "floor", "#93704d", 0, 0.5],
+  ["parquet", "Parquet", 1.46, "floor", "#775c33", 0, 0.45], ["concrete", "Concrete", 1.3, "floor", "#553c29", 0, 0.25],
+  ["terracotta", "Terracotta", 1.35, "floor", "#4d271a", 0, 0.15], ["slate", "Slate", 1.49, "floor", "#2a1e1e", 0, 0.5],
+  ["terrazzo", "Terrazzo", 1.3, "floor", "#896d57", 0, 0.6], ["checker", "Checkered marble", 1.95, "floor", "#796f6b", 0, 0.8],
+  ["w_natural", "Natural oak", 1.1, "wood", "#9b8063", 0, 0.45], ["w_lightoak", "Light oak", 1.17, "wood", "#9b7b5d", 0, 0.4],
+  ["w_blond", "Blond planks", 1.29, "wood", "#b17e4e", 0, 0.4], ["w_golden", "Golden oak", 1.35, "wood", "#9a7248", 0, 0.45],
+  ["w_honey", "Worn honey oak", 1.3, "wood", "#89582f", 0, 0.25], ["w_brown", "Brown planks", 1.3, "wood", "#6c4314", 0, 0.35],
+  ["w_dark", "Dark walnut", 1.32, "wood", "#51310b", 0, 0.35], ["w_diagonal", "Diagonal parquet", 1.53, "wood", "#a46636", 0, 0.5],
+  ["w_chevron", "Chevron", 1.17, "wood", "#99795c", 0, 0.45], ["w_basket", "Basket-weave parquet", 1.3, "wood", "#59360e", 0, 0.5],
+  ["m_statuario", "Statuario look", 0.96, "marble", "#e0ddd7", 0.6, 1], ["m_carrara", "Carrara look", 0.96, "marble", "#b0b7c9", 0.6, 1],
+  ["m_vagli", "Bardiglio look", 0.96, "marble", "#acadb6", 0.6, 1], ["m_calacatta", "Calacatta Gold look", 0.96, "marble", "#e6ded4", 0.6, 1],
+  ["m_botticino", "Botticino look", 0.96, "marble", "#c3ad89", 0.6, 1], ["m_emperador", "Emperador look", 0.96, "marble", "#987555", 0.6, 1],
+  ["m_marquina", "Nero Marquina look", 0.96, "marble", "#3d3f3e", 0.6, 1], ["m_verde", "Verde look", 0.96, "marble", "#111614", 0.6, 1],
+  ["m_bardiglio", "Rosa Perlino look", 0.96, "marble", "#a59794", 0.6, 1], ["m_sodalite", "Sodalite blue look", 0.96, "marble", "#575e64", 0.6, 1],
+  ["o_white", "White onyx", 0.84, "marble", "#cdcbc8", 0.6, 1], ["o_honey", "Honey onyx", 0.84, "marble", "#c79867", 0.6, 1],
+  ["o_rosso", "Rosso onyx", 0.84, "marble", "#917469", 0.6, 1], ["t_classic", "Travertine", 0.96, "marble", "#dfcbac", 0.6, 0.4],
+  ["t_rosso", "Red travertine", 0.96, "marble", "#b96939", 0.6, 0.4],
+];
+// Floors picked before the scans: the nearest scan.
+export const FLOOR_ALIASES = { chevron: "herringbone", marble: "m_carrara" };
+export const floorOf = (k) => FLOORS.find((f) => f[0] === (FLOOR_ALIASES[k] || k)) || (/^m_/.test(k || "") ? FLOORS.find((f) => f[0] === "m_carrara") : FLOORS[0]);
+
 const VS_FLOOR = `
 attribute vec3 aP;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel;
@@ -136,29 +174,40 @@ varying vec3 vL; varying vec3 vW;
 void main() { vec4 w = uModel * vec4(aP, 1.0); vL = aP; vW = w.xyz; gl_Position = uProj * uView * w; }`;
 const FS_FLOOR = `
 precision highp float;
-uniform vec3 uL; uniform vec2 uRug; uniform float uRound; uniform vec3 uBack; uniform mat4 uModel;
+uniform vec3 uL; uniform vec2 uRug; uniform float uRound; uniform vec3 uBack; uniform mat4 uModel; uniform vec3 uCam;
+uniform sampler2D tFC; uniform sampler2D tFR; uniform float uReady; uniform vec3 uAvg;
+uniform float uMPU; uniform float uSize; uniform float uJoint; uniform float uPolish;
 varying vec3 vL; varying vec3 vW;
-float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
-  vec2 p = vL.xz;
-  // Boards along x, each its own shade, ends staggered; grain runs along each board.
-  float bw = 0.3, row = floor(p.y / bw), off = h1(row) * 3.0, plank = floor((p.x + off) / 2.2);
-  float id = row * 17.0 + plank;
-  vec3 wood = mix(vec3(0.42, 0.29, 0.18), vec3(0.58, 0.42, 0.27), h1(id));
-  float g = n1((p.x + off) * 3.0 + n1(p.y * 40.0 + id) * 4.0 + id) * 0.6 + n1(p.y * 90.0 + id * 3.0) * 0.4;
-  wood *= 0.82 + 0.3 * g;
-  float seam = min(fract(p.y / bw), 1.0 - fract(p.y / bw)) * bw, endj = min(fract((p.x + off) / 2.2), 1.0 - fract((p.x + off) / 2.2)) * 2.2;
-  wood *= mix(0.55, 1.0, smoothstep(0.0, 0.006, min(seam, endj)));
-  // Contact shadow: dark right at the rug's edge, a soft spread beyond, pushed away from the light.
+  vec2 p = vL.xz, m = p * uMPU; // m: metres on the floor
+  vec2 uv = m / uSize;
+  float joint = 1.0;
+  if (uJoint > 0.0) {
+    // Stone in large slabs: each slab cut from a different part of the block, fine joints between.
+    vec2 c = floor(m / uJoint), f = fract(m / uJoint) * uJoint, e = min(f, uJoint - f);
+    uv += vec2(h2(c), h2(c + 7.3)) * 3.0;
+    joint = mix(0.72, 1.0, smoothstep(0.0006, 0.0022, min(e.x, e.y)));
+  }
+  vec3 base = uReady > 0.5 ? texture2D(tFC, uv).rgb : uAvg;
+  float rough = uReady > 0.5 ? texture2D(tFR, uv).r : 0.6;
+  base *= joint;
+  // Light: the same light as the rug; polished floors catch a tighter, brighter highlight and
+  // reflect the room at grazing angles.
+  vec3 N = normalize((uModel * vec4(0.0, 1.0, 0.0, 0.0)).xyz), L = normalize(uL), V = normalize(uCam - vW), H = normalize(L + V);
+  float lit = 0.5 + 0.55 * max(dot(N, L), 0.0);
+  float gloss = mix(8.0, 260.0, (1.0 - rough) * uPolish);
+  float spec = pow(max(dot(N, H), 0.0), gloss) * (1.0 - rough) * (0.15 + 0.6 * uPolish);
+  float fres = (0.03 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0)) * (1.0 - rough) * uPolish;
+  // A soft contact shadow only right at the rug's edge: a rug sits flat, it casts little.
   vec3 Lm = normalize((vec4(uL, 0.0) * uModel).xyz);
-  vec2 q = p + Lm.xz * 0.03;
+  vec2 q = p + Lm.xz * 0.01;
   float d = uRound > 0.5 ? length(q) - uRug.x : length(max(abs(q) - uRug, 0.0)) + min(max(abs(q).x - uRug.x, abs(q).y - uRug.y), 0.0);
-  float shade = 1.0 - 0.55 * exp(-max(d, 0.0) * 14.0) - 0.25 * exp(-max(d, 0.0) * 3.0);
-  vec3 N = normalize((uModel * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-  float lit = 0.35 + 0.75 * max(dot(N, normalize(uL)), 0.0);
-  vec3 col = wood * lit * shade;
-  float fade = smoothstep(2.6, 4.2, length(p));
+  d = max(d, 0.0);
+  float shade = 1.0 - 0.3 * exp(-d * 55.0) - 0.1 * exp(-d * 9.0);
+  vec3 col = (base * lit + spec) * shade;
+  col = mix(col, mix(uBack, vec3(0.9), 0.3), fres);
+  float fade = smoothstep(3.0, 4.4, length(p));
   gl_FragColor = vec4(mix(col, uBack, fade), 1.0);
 }`;
 
@@ -586,8 +635,21 @@ export function createViewer(canvas) {
     gl.uniformMatrix4fv(F("uView"), false, proj.vw);
     gl.uniformMatrix4fv(F("uModel"), false, proj.model);
     gl.uniform3fv(F("uL"), lightDir());
+    gl.uniform3fv(F("uCam"), proj.cam);
+    const fl = floorOf(view.floorKind), tx = floorTex(fl[0]), c3 = (h) => [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16) / 255);
+    gl.uniform1f(F("uReady"), tx.ready ? 1 : 0);
+    gl.uniform3fv(F("uAvg"), c3(fl[4]));
+    // Tile size from the Floor menu scales the scan and its joints together.
+    const fs = Math.min(3, Math.max(0.25, view.floorScale || 1));
+    gl.uniform1f(F("uSize"), fl[2] * fs); gl.uniform1f(F("uJoint"), fl[5] * fs); gl.uniform1f(F("uPolish"), fl[6]);
+    // Units 6 and 7 for the floor's maps while it draws; their own textures go back after.
+    gl.activeTexture(gl.TEXTURE6); const keep6 = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, tx.c);
+    gl.activeTexture(gl.TEXTURE7); const keep7 = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, tx.r);
+    gl.uniform1i(F("tFC"), 6); gl.uniform1i(F("tFR"), 7);
     const A = 1.4, B = view.rugRatio ? A * view.rugRatio : 1.3;
     gl.uniform2f(F("uRug"), view.rugRatio ? A - (view.rugFringe || 0) * B : 1.3, view.rugRatio ? B : 1.3);
+    // Metres per model unit, from the rug's real length (its longest side, in cm).
+    gl.uniform1f(F("uMPU"), ((view.rugCm || 200) / 100) / (2 * (view.rugRatio ? Math.max(A, B) : 1.3)));
     gl.uniform1f(F("uRound"), view.rugRatio ? 0 : 1);
     gl.uniform3fv(F("uBack"), view.backdrop === "light" ? [0.86, 0.84, 0.8] : [0.06, 0.063, 0.071]);
     gl.bindBuffer(gl.ARRAY_BUFFER, floorBuf);
@@ -596,7 +658,37 @@ export function createViewer(canvas) {
     gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.disableVertexAttribArray(loc);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, keep6);
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, keep7);
     gl.useProgram(prog); cur = prog;
+  }
+  // The floor's colour and roughness scans, loaded the first time each is shown.
+  const floorTexs = new Map();
+  function floorTex(key) {
+    if (floorTexs.has(key)) return floorTexs.get(key);
+    const t = { c: gl.createTexture(), r: gl.createTexture(), ready: false };
+    floorTexs.set(key, t);
+    let n = 0;
+    const load = (tex, file) => {
+      const img = new Image();
+      img.onload = () => {
+        gl.activeTexture(gl.TEXTURE6);
+        const keep = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+        gl.bindTexture(gl.TEXTURE_2D, keep);
+        if (++n === 2) { t.ready = true; render(); }
+      };
+      img.src = new URL(`./floors/${file}`, import.meta.url).href;
+    };
+    load(t.c, key + "_c.jpg"); load(t.r, key + "_r.jpg");
+    return t;
   }
   const hairProg = gl.createProgram();
   gl.attachShader(hairProg, sh(gl.VERTEX_SHADER, VS_HAIR));
@@ -813,7 +905,10 @@ export function createViewer(canvas) {
       drawFloor(lastMats);
       ({ m, flat, rep, off } = setup(w, h)); // the rug's own attributes again
     }
-    gl.uniform1f(U("uOver"), hasOver && view.brush && !flat ? 1 : 0);
+    const useHi = hasHi && !view.brush;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, useHi ? hiTex : textures[5]);
+    gl.uniform1f(U("uOver"), useHi || (hasOver && view.brush && !flat) ? 1 : 0);
     // Fur: the strand length on the model is the length on the tile times the tile's size there
     // (the models are about 2.2 across).
     const fur = flat ? 0 : Math.min(0.14, (view.furLen || 0) * 2.2 / Math.max(0.25, rep * (m.aspect[0] + m.aspect[1]) / 2));
@@ -892,6 +987,22 @@ export function createViewer(canvas) {
   }
 
   // The direction strokes drawn on one tile (a canvas), laid over the model; null removes them.
+  // The part of a rug under the pointer, drawn over the rug's own texture (Lit and 3D). It shares
+  // the brush's texture slot, so it only shows while the brush is off.
+  let hiTex = null, hasHi = false;
+  function setHighlight(src) {
+    hasHi = !!src;
+    if (!src) return;
+    hiTex = hiTex || gl.createTexture();
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, hiTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
   function setOverlay(src) {
     hasOver = !!src;
     if (!src) return;
@@ -946,5 +1057,5 @@ export function createViewer(canvas) {
     Object.assign(view, SHAPES[s].cam || DEFAULT_CAM);
   }
 
-  return { view, setMaps, render, setShape, pick, setOverlay, setGroom, gl };
+  return { view, setMaps, render, setShape, pick, setOverlay, setHighlight, setGroom, gl };
 }

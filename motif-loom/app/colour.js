@@ -96,15 +96,27 @@ function generateOnce(opts, r) {
   const schemeKey = opts.scheme && opts.scheme !== "any" ? opts.scheme : pick(Object.keys(SCHEMES), r);
   const moodKey = opts.mood && opts.mood !== "any" ? opts.mood : pick(["muted", "muted", "balanced", "balanced", "vivid"], r);
   const scheme = SCHEMES[schemeKey], mood = MOODS[moodKey];
+  // With no ground asked for, about one palette in four gets a mid-tone, coloured ground (terracotta,
+  // teal, ochre) instead of the usual pale or deep one, so palettes don't all read as cream or black.
+  const mid = (!opts.ground || opts.ground === "any") && schemeKey !== "monochrome" && r() < 0.25;
   const light = opts.ground === "light" ? true : opts.ground === "dark" ? false : r() < 0.5;
   const base = opts.hue ?? r() * 360;
   const jit = () => (r() - 0.5) * 12; // a few degrees off the exact angle reads as less mechanical
   const [h0, h1, h2, h3] = scheme.hues.map((d) => base + d);
   const c = mood.c;
+  const gl = (r() - 0.5) * 0.1, gc = 0.6 + 0.9 * r(); // ground lightness and chroma vary a little
   let ground, ink, a, b;
+  if (mid) {
+    const third = scheme.hues.length > 3 ? h3 : h2;
+    ground = lch(0.58 + gl, 0.11 * c * gc, h0);
+    ink = lch(light ? 0.95 : 0.17, 0.04 * c, h0 + jit());
+    a = lch(0.84, 0.1 * c, h1 + jit());
+    b = lch(0.36, 0.12 * c, third + jit());
+    return { colours: [ground, ink, a, b], name: `${scheme.label}, coloured ground, ${mood.label}` };
+  }
   if (schemeKey === "monochrome") {
     // One hue, told apart by lightness and chroma only.
-    ground = lch(light ? 0.86 : 0.27, 0.05 * c, h0);
+    ground = lch((light ? 0.86 : 0.27) + gl, 0.05 * c * gc, h0);
     ink = lch(light ? 0.25 : 0.88, 0.09 * c, h0 + jit());
     a = lch(light ? 0.64 : 0.47, 0.14 * c, h0 + jit());
     b = lch(light ? 0.48 : 0.64, 0.1 * c, h0 + jit());
@@ -112,7 +124,7 @@ function generateOnce(opts, r) {
     // Ground takes the base hue, softly; Fill A the second hue; Fill B the third (or the fourth
     // in a square scheme). Ink sits on the far side of lightness, in the hue that contrasts most.
     const third = scheme.hues.length > 3 ? h3 : h2;
-    ground = lch(light ? 0.88 : 0.28, (light ? 0.04 : 0.07) * c, h0);
+    ground = lch((light ? 0.88 : 0.28) + gl, (light ? 0.04 : 0.07) * c * gc, h0);
     a = lch(light ? 0.62 : 0.55, 0.15 * c, h1 + jit());
     b = lch(light ? 0.72 : 0.42, 0.12 * c, third + jit());
     ink = lch(light ? 0.26 : 0.86, (light ? 0.08 : 0.1) * c, (schemeKey === "analogous" ? h0 : h1) + jit());

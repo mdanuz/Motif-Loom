@@ -45,6 +45,10 @@ const PAL = {
   sculpted: ["#1f3b4d", "#e8d9b0", "#2a2422", "#b5892f"], fur: ["#d9c7a8", "#3b2a1e", "#8a5a34", "#f2e8d6"],
   plush: ["#c98b5a", "#5a3218", "#f0dcc0", "#8c5a35"], shag: ["#e9e1d0", "#7a1f1d", "#b5892f", "#2a2422"],
   velvet: ["#4a0f24", "#d9a441", "#7b2f7b", "#2b1033"], tipped: ["#3a3532", "#1c1a19", "#6b6560", "#2a2624"],
+  soumak: ["#7a1f1d", "#e8d9b0", "#1f3b4d", "#b5892f"], hooked: ["#2f4a3a", "#e8d9b0", "#a8452b", "#d9a441"],
+  shyrdak: ["#a8322b", "#efe3c8", "#1f2a44", "#d9a441"], jute: ["#b8955f", "#4a3524", "#e3d3b0", "#8a6a42"],
+  loop: ["#d8cdb8", "#5a4a3a", "#a89880", "#8a7a66"], hilo: ["#cfc6b4", "#4a5a6a", "#8a9aa8", "#e8e0d0"],
+  viscose: ["#2a3f6b", "#d9c9a8", "#8a9fc4", "#c8a85a"], moss: ["#5d7a2e", "#2f4a1c", "#9fae4a", "#7c8f3a"],
 };
 
 const index = {};

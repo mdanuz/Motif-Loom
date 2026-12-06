@@ -32,6 +32,7 @@
       <label class="check"><input type="checkbox" value="motifs"> Motifs</label>
       <label class="check"><input type="checkbox" value="colours"> Colours</label>
       <label class="check"><input type="checkbox" value="material" checked> Material</label>
+      <label class="check" title="On a rug: keep its medallion, corners, borders and proportions; Randomize then only changes their motifs"><input type="checkbox" value="rugshape"> Rug shape</label>
     </div>
   </details>
   <div class="split">
@@ -85,7 +86,7 @@
       </div>
       <div class="float tc">
         <div class="seg pillseg" id="viewMode">
-          <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button><button data-mode="cartoon" title="The knot chart weavers work from: one square per knot, at the size and knot count on the job card">Cartoon</button>
+          <button data-mode="color" class="on" title="The tile in flat colour">Flat</button><button data-mode="lit" title="Material lit by a movable light">Lit</button><button data-mode="3d" title="Material on a 3D model">3D</button>
         </div>
         <details id="mapsMenu" class="menu">
           <summary class="ghost pillbtn" title="The texture maps one at a time"><span id="mapsName">Maps</span> &#x25BE;</summary>
@@ -95,7 +96,7 @@
         </details>
         <button id="dragHint" class="icon help" type="button" aria-label="Mouse and keyboard shortcuts">?</button>
       </div>
-      <div id="cartoonCard" class="float tl cartooncard" hidden></div>
+      <div id="pickHint" class="pickhint" role="status" hidden></div>
       <div class="float bl">
         <div class="seg" id="previewRepeat" title="Preview repeats">
           <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
@@ -107,6 +108,10 @@
         <div class="seg" id="shape3d" title="What the 3D preview shows the tile on. A rug shows as itself." hidden>
           <span class="seglabel">Preview on</span><button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="teddy">Teddy</button><button data-shape="pillow">Pillow</button>
         </div>
+        <details id="floorMenu" class="menu up" hidden>
+          <summary class="ghost pillbtn" title="What the rug lies on in 3D"><span id="floorName">Floor</span> &#x25B4;</summary>
+          <div class="menubody floorpick" id="floorList"></div>
+        </details>
         <div class="seg" id="backdrop" title="Backdrop behind see-through materials such as lace" hidden>
           <button data-bg="dark" class="on">Dark</button><button data-bg="light">Light</button>
         </div>
@@ -137,6 +142,7 @@
     <section data-tab="colour" id="secColour">
       <div class="row"><h2>Colour</h2></div>
       <div id="swatches" class="swatches"></div>
+      <div id="gradEditor" class="gradeditor" hidden></div>
       <div id="palettes" class="palettes"></div>
       <div class="row wrap">
         <button id="harmony" class="ghost small" title="A new palette from colour theory">Generate</button>

@@ -49,18 +49,15 @@ A short welcome card shows on the first visit (and again from Search, "Show the 
   sides not quite straight, one end wider, borders that wander, the fringe knotted in bundles of
   uneven length, wrapped side cords. **Age**: faded tips, pile worn low where people walk until
   the cotton foundation shows, and dark dyes worn lowest. **Pile direction**: lighter from one
-  end, deeper from the other, the sheen along the length. In 3D: a **wooden floor** with a
-  contact shadow, **ripples** and **curled corners**, and a **Raking light** button. **Another
+  end, deeper from the other, the sheen along the length. In 3D: a **floor** with a
+  soft contact shadow (the **Floor** menu at the bottom right picks it: 20 wood, stone and tile
+  floors and 15 marble, onyx and travertine looks, all CC0 photo scans from Poly Haven and
+  ambientCG listed in `app/floors/CREDITS.txt`, at real size against the rug, and **Tile size**
+  scales the planks and tiles from 40% to 250%), **ripples** and **curled corners**, and a **Raking light** button. **Another
   weaver** keeps the settings and changes the hand (dye lots, shape, wear). All of it shows in
-  Flat, Lit and 3D and goes into exports; the Cartoon stays clean. Colour > All palettes has a
+  Flat, Lit and 3D and goes into exports. Colour > All palettes has a
   **Natural dyes** group (madder, indigo, weld, walnut, cochineal, undyed wool).
-- **Cartoon.** The knot chart weavers work from: one square per knot at the job card's size and
-  knot count (on the rug's body, inside the fringe), every square matched to the nearest yarn.
-  Scroll to zoom, drag to move, hover for the row and knot. Beside it the yarn list gives each
-  yarn's knots, share and a rough weight of pile wool (about 2.2 kg per m² at 100 knots per in²).
-  **Symbols** adds a symbol per yarn so it reads in black and white; **Save chart** writes the whole
-  chart as a PNG with rulers every ten knots and the yarn list below, ready to print.
-- **Canvas.** The bar above it switches **Flat**, **Lit**, **3D** and **Cartoon**; **Maps** shows the ID mask,
+- **Canvas.** The bar above it switches **Flat**, **Lit** and **3D**; **Maps** shows the ID mask,
   height and normal maps one at a time; **?** lists the mouse and key shortcuts. Repeats, tile
   edges and the seam check sit bottom left; in 3D the model and backdrop sit bottom right.
 - **Right panel**, in three tabs: **Design** (layout and layers), **Colour** and **Material**.
@@ -76,7 +73,8 @@ Or from a terminal in `motif-loom`:
 python -I serve.py
 ```
 
-Only one copy runs at a time; a second one says so and exits. Exports land in `exports/<name>/`.
+Only one copy runs at a time; a second one says so and exits. Exports land in `exports/<name>/`,
+and **Export texture set** also downloads the whole set as `<name>.zip`.
 
 ## Version history
 
@@ -551,7 +549,14 @@ of fresh picks come from the generated set. Some layers get a gradient: most oft
 least often in the minimal styles.
 
 **Keep** beside it holds any of Layout, Motifs, Colours and Material; Material is kept unless you
-untick it.
+untick it. Randomize remembers its last few palettes and steps away from them, and about one
+generated palette in four gets a mid-tone coloured ground rather than a pale or deep one.
+
+On a round or rectangle rug, Randomize makes the rug's build as well as its field: a medallion
+of a new size (now and then none, for an allover rug), quarter medallions in a rectangle's
+corners, two to four borders (a main band between matching guard stripes, sometimes a second
+band), and a rectangle's proportions and edge. **Keep > Rug shape** holds the build, so only the
+motifs in it change.
 
 ## Colour sets: more colours, a material per layer
 
@@ -573,7 +578,8 @@ small number badge in the layer list.
 
 The Material panel turns the pattern into embroidery, cloth or stone. Pick a preset
 (Embroidery, Cross-stitch, Goldwork, Appliqué, Brocade, Knitwear, Crewel wool, Net lace, Guipure lace,
-Crochet lace, Rug pile, Sculpted pile, Faux fur, Tipped fur, Plush, Shag, Curly sheepskin, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
+Crochet lace, Rug pile, Sculpted pile, Soumak, Hooked rug, Felt (shyrdak), Jute and sisal, Loop pile, High-low,
+Viscose silk, Moss, Faux fur, Tipped fur, Plush, Shag, Curly sheepskin, Velvet, Mosaic, Cloisonné, Metal inlay, Tooled
 leather, Carved wood, Glazed tile, Printed cloth, Carved stone, Flat), then
 change any zone under Ground, Ink, Fill A and Fill B: stitch type, angle, density, padding and
 sheen. Stitch size scales every stitch together. Tile size only sets the real-world readout
@@ -724,6 +730,17 @@ the strands, for a lighter viewport). Tested in Blender 5.1.
 **Crush** for the pressed swirls of crushed velvet. **Sculpted pile** is a carved carpet: each
 zone's **Pile height** cuts its tufts shorter or leaves them longer (the Ink lines sink in, Fill A
 stands up), and cut-down pile shows its darker base. Rug pile zones have the same slider.
+
+**Rug constructions.** On a rug the Material panel shows only rug materials (switch to **All
+materials** for the rest). Besides Rug pile, Flat-weave, Sculpted pile and the long piles:
+**Soumak** (wraps round the warps, each row slanting the other way: a fine herringbone rib),
+**Hooked rug** (loops of wool or rag strips pulled through burlap, the backing showing between),
+**Felt (shyrdak)** (cut felt shapes edged with a twisted cord), **Jute and sisal** (a chunky
+basket weave of plied natural cords; brings natural fibre colours), **Loop pile** (Berber: uncut
+loops in rows, flecked), **High-low** (the pattern as cut tufts standing above a ground of low
+loops), **Viscose silk** (a fine pile with a strong sheen along the rug) and, as an experiment,
+**Moss** (soft cushions of sprigs; brings greens). Each wrap, loop, cord block or sprig takes one
+colour of the pattern, as it is made.
 
 **Wear** starts with **Fuzz**: soft patches of tone and loose fibres lying on the cloth, which break up the
 too-even look of a baked texture. It is on (50%) for fabrics and off for hard surfaces. Wear also adds dirt in the grooves, sun fade, fraying edges and broken stitches, pilling, tarnish on

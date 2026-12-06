@@ -1,0 +1,18 @@
+Floor scans under the rug in 3D. All CC0 (public domain): free to use and redistribute, no attribution required.
+
+Poly Haven (polyhaven.com), 2K colour and roughness, resized:
+  oak = wood_floor, pale = wooden_floor_02, walnut = plank_flooring_04, herringbone = herringbone_parquet,
+  parquet = rectangular_parquet, concrete = smooth_concrete_floor, terracotta = terracotta_floor_tiles,
+  slate = slate_floor, terrazzo = terrazzo_tiles, checker = floor_tiles_06,
+  w_natural = laminate_floor_02, w_golden = laminate_floor_03, w_blond = wooden_floor_01, w_honey = wood_floor_worn,
+  w_dark = old_wooden_floor_02, w_diagonal = diagonal_parquet
+
+ambientCG (ambientcg.com), 2K-JPG colour and roughness, resized:
+  m_statuario = Marble001, m_carrara = Marble003, m_vagli = Marble012, m_calacatta = Marble004,
+  m_botticino = Marble026, m_emperador = Marble022, m_marquina = Marble016, m_verde = Marble009,
+  m_bardiglio = Marble010, m_sodalite = Marble023, o_white = Onyx015, o_honey = Onyx007,
+  o_rosso = Onyx010, t_classic = Travertine009, t_rosso = Travertine010,
+  w_lightoak = WoodFloor051, w_brown = WoodFloor064, w_basket = WoodFloor070, w_chevron = WoodFloor052
+
+The marble names say which Italian stone each one looks like; they are not those quarried stones.
+Files: <key>_c.jpg colour (2048), <key>_r.jpg roughness (512), <key>_s.jpg menu swatch.
