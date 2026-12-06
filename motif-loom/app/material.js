@@ -1348,6 +1348,9 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
     col = new Float32Array(N * 3);
     labA = new Uint8Array(N);
     if (!pile) { roughA = new Float32Array(N); groutA = new Float32Array(N); }
+    // Carved pile: each zone's own cut height, kept per pixel so the cut can be bevelled below.
+    const carveA = pile ? new Float32Array(N) : null, tA = pile ? new Float32Array(N) : null;
+    let carved = false;
     const cache = new Map();
     for (let y = 0; y < n; y++) {
       const v = (y + 0.5) / n;
@@ -1365,8 +1368,10 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
           const t = Math.pow(clamp01(1 - d1 / 0.62), 0.6);
           const twist = 0.85 + 0.15 * Math.sin(Math.atan2(v * C - cy * C, u * C - cx * C) * 3 + d1 * 9);
           // A zone's Pile height cuts its tufts shorter or leaves them longer (sculpted carpet).
-          const carve = lab > 0 ? 0.5 * ((zones[lab - 1].puff ?? 0.6) - 0.6) : 0;
-          h[i] = Math.max(0.04, 0.18 + 0.3 * (g.puff ?? 0.6) * t + carve * (0.7 + 0.3 * t));
+          const carve = lab > 0 ? 0.55 * ((zones[lab - 1].puff ?? 0.6) - 0.6) : 0;
+          if (carve) carved = true;
+          carveA[i] = carve; tA[i] = t;
+          h[i] = 0.18 + 0.3 * (g.puff ?? 0.6) * t;
           // Cut-down pile shows its darker, denser base; long pile catches more light.
           shade[i] = (0.55 + 0.45 * t * twist) * tone * (1 + 0.9 * carve);
         } else {
@@ -1383,6 +1388,35 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
         }
         col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
       }
+    }
+    if (pile) {
+      // The carver's cut: where one zone's pile is cut lower than its neighbour's, the step is a
+      // slope a few millimetres wide (the bevel a carving tool leaves), not a one-tuft cliff, so
+      // the raised and sunk parts catch the light as relief. Two box blurs, wrapping (tiles repeat).
+      if (carved) {
+        const r = Math.max(2, Math.round(n * 0.003)), tmp = new Float32Array(N);
+        const blur = (src, dst, horiz) => {
+          const w = 2 * r + 1;
+          for (let a = 0; a < n; a++) {
+            let acc = 0;
+            for (let k = -r; k <= r; k++) { const b = ((k % n) + n) % n; acc += horiz ? src[a * n + b] : src[b * n + a]; }
+            for (let b = 0; b < n; b++) {
+              if (horiz) dst[a * n + b] = acc / w; else dst[b * n + a] = acc / w;
+              const out = ((b - r) % n + n) % n, inn = (b + r + 1) % n;
+              acc += (horiz ? src[a * n + inn] : src[inn * n + a]) - (horiz ? src[a * n + out] : src[out * n + a]);
+            }
+          }
+        };
+        const raw = carveA.slice();
+        blur(carveA, tmp, true); blur(tmp, carveA, false); blur(carveA, tmp, true); blur(tmp, carveA, false);
+        // Light on the cut: the pile at the foot of a step sits in shadow, the shoulder at its
+        // top catches the light, so the carving reads even from straight above.
+        for (let i = 0; i < N; i++) {
+          const d = carveA[i] - raw[i]; // > 0 just below a step, < 0 just above one
+          shade[i] *= d > 0 ? Math.max(0.45, 1 - 2.6 * d) : 1 - 0.9 * d;
+        }
+      }
+      for (let i = 0; i < N; i++) h[i] = Math.max(0.04, h[i] + carveA[i] * (0.7 + 0.3 * tA[i]));
     }
     rough = pile ? 0.96 : 0.35;
     sheen = pile ? 0.05 : 0;

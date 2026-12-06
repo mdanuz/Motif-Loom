@@ -836,6 +836,13 @@ async function setLayerMotif(id) {
     if (!m.clean) delete base.clean;
     if (m.kind === "cell") delete base.flip;
     project.layers[state.activeLayer] = base;
+    // A rug's field picked on the canvas is one part, however many layers made it: the new
+    // pattern becomes the whole field, so nothing of the old one is left showing through.
+    if (project.rug?.on && !$("pickHint").hidden && (base.role || "field") === "field") {
+      const keepAt = state.activeLayer;
+      project.layers = project.layers.filter((q, i) => i === keepAt || (q.role || "field") !== "field");
+      state.activeLayer = project.layers.indexOf(base);
+    }
   }, true);
   if (!$("pickHint").hidden) showPick(state.activeLayer);
 }
@@ -3011,7 +3018,7 @@ function wireKeep() {
 // recipes, layouts and density, how much each layer varies, and the colour approach. A short
 // memory keeps it from reusing recent motifs, families, layouts and recipes, and a coverage
 // check re-rolls tiles that come out nearly empty or clogged.
-const RECENT = { ids: [], families: [], layouts: [], recipes: [], palettes: [] };
+const RECENT = { ids: [], families: [], layouts: [], recipes: [], palettes: [], materials: [] };
 const remember = (list, v, max) => { list.push(v); if (list.length > max) list.shift(); };
 // Layouts with turns or mirrors: the ones where an off-centre motif forms rosettes.
 const SYMMETRIC = ["p2", "pm", "pg", "cm", "pmm", "pmg", "pgg", "cmm", "p4", "p4m", "p4g", "p3", "p3m1", "p31m", "p6", "p6m"];
@@ -3424,13 +3431,45 @@ async function randomize() {
   }
   layers?.forEach((l) => delete l.under);
   state.variations = null;
-  const material = keep.has("material") ? null : presetMaterial(pick(Object.keys(MATERIAL_PRESETS)));
+  // A material from the ones that suit what is being made (on a rug, the rug materials, and not
+  // Flat), not one of the last few, keeping the real size, stitch size and wear already set.
+  let material = null;
+  if (!keep.has("material")) {
+    const pool = Object.keys(MATERIAL_PRESETS).filter((k) => !project.rug?.on || (forRugs(k) && k !== "flat"));
+    const fresher = pool.filter((k) => !RECENT.materials.includes(k));
+    const key = pick(fresher.length ? fresher : pool);
+    remember(RECENT.materials, key, Math.max(1, Math.min(8, Math.floor(pool.length / 2))));
+    material = presetMaterial(key);
+    if (project.rug?.on) {
+      const nSets = Math.min(MAX_SETS, layers ? sets : setsUsed());
+      // A mix: now and then one colour set (on a rug the borders are usually set 3, the
+      // medallion set 2) is made of a different rug material, e.g. flat-woven borders round a
+      // pile field.
+      if (nSets > 1 && rnd() < 0.4) {
+        const other = pick(pool.filter((k) => k !== key));
+        if (other) material = applyPreset(material, other, String(1 + Math.floor(rnd() * (nSets - 1))));
+      }
+      // Carving: on cut pile, each colour gets its own pile height now and then, the motif
+      // standing proud and the outlines sunk, or the other way round.
+      if (rnd() < 0.6) {
+        const style = pick(["proud", "proud", "sunk", "random"]);
+        for (let k = 1; k < 1 + 3 * nSets; k++) {
+          const z = zoneOf(material, k);
+          if (z?.type !== "pile") continue;
+          const ink = k % 3 === 1;
+          const puff = style === "proud" ? (ink ? range(0.05, 0.25) : range(0.75, 1))
+            : style === "sunk" ? (ink ? range(0.7, 0.9) : range(0.15, 0.4)) : range(0.1, 1);
+          material[ZONE_KEYS[k]] = { ...z, puff: +puff.toFixed(2) };
+        }
+      }
+    }
+  }
   mutate(() => {
     if (!keep.has("layout")) { project.layout = layout; if (density) project.density = density; }
     if (layers) { project.layers = layers; state.activeLayer = layers.length > 1 && under ? 1 : 0; }
     if (rugPatch) project.rug = { ...project.rug, ...rugPatch };
     if (palette) project.palette = palette;
-    if (material) project.material = { ...material, wear: project.material?.wear };
+    if (material) { const was = project.material || {}; project.material = { ...material, scale: was.scale ?? material.scale, tileCm: was.tileCm ?? material.tileCm, wear: was.wear }; }
     ensureSets();
   }, true);
   state.recipe = recipe;
@@ -3773,7 +3812,8 @@ function rugHit(pt) {
       const e = Math.hypot(fx - Math.abs(dx), fy - Math.abs(dy)) / G.rs;
       if (Math.abs(e - c.size) <= t) return { i, role: "corner", edge: "size", v: e };
       if (e < c.size) return { i, role: "corner", v: e };
-    } else if (inBody && !best) best = { i, role: l.role || "field" };
+    } else if ((l.role || "field") === "field" && inBody && !best) best = { i, role: "field" };
+    // Anything else (corner pieces left on a round rug, which it does not draw) is not hit.
   }
   return best;
 }
@@ -3839,7 +3879,17 @@ function drawRugPart(ctx, px, hit, quiet = false, tex = false) {
     ctx.save(); ctx.beginPath(); ctx.rect(G.cx - fx, G.cy - fy, 2 * fx, 2 * fy); ctx.clip();
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.beginPath(); ctx.arc(G.cx + sx * fx, G.cy + sy * fy, c.size * G.rs, 0, Math.PI * 2); wash(); stroke(hit.edge === "size"); }
     ctx.restore();
-  } else { band(1); stroke(false); }
+  } else {
+    // The field: between the innermost border and the medallion (the whole body if there are none).
+    const rings = project.layers.filter((q) => q.role === "ring" && !q.hidden);
+    const out = rings.length ? Math.min(...rings.map((q) => { const g = { ...RING_DEFAULTS, ...q.ring }; return Math.min(g.inner, g.outer); })) : 1;
+    const med = project.layers.find((q) => q.role === "centre" && !q.hidden);
+    const c = med && { ...CENTRE_DEFAULTS, ...med.centre }, st = c && G.rect ? Math.max(1, c.stretch || 1) : 1;
+    const hole = () => { if (c) { ctx.moveTo(G.cx + c.size * G.rs * st, G.cy); ctx.ellipse(G.cx, G.cy, c.size * G.rs * st, c.size * G.rs, 0, 0, Math.PI * 2); } };
+    ctx.beginPath(); band(out, true); hole(); wash("evenodd");
+    band(out); stroke(false);
+    if (c) { ctx.beginPath(); hole(); stroke(false); }
+  }
   ctx.restore();
 }
 // The resize cursor points across the edge under the pointer.
