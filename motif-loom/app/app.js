@@ -3333,7 +3333,7 @@ async function randomize() {
   // On a rug, Randomize makes a new field and a new build: a medallion (or none, for an allover
   // rug), quarter medallions in a rectangle's corners, and two to four borders of varied widths
   // (a main band between guard stripes, sometimes a second band), plus the rectangle's
-  // proportions and edge. Tick Keep > Rug shape to keep the build: its parts then stay where
+  // edge (never its proportions). Tick Keep > Rug shape to keep the build: its parts then stay where
   // they are and only get fresh motifs. Parts that share a motif still share one (corners match
   // the medallion, guard stripes match), and outside the seasonal styles the holiday motifs stay
   // off the rug.
@@ -3368,8 +3368,8 @@ async function randomize() {
       ring("m?", range(0.1, 0.22));
       if (guard) ring("g?", gw, { flip: true });
       if (rnd() < 0.35) ring("s?", range(0.05, 0.1));
-      // The rectangle's proportions and edge change too.
-      if (rect) rugPatch = { ratio: pick([0.667, 0.6, 0.6, 0.5, 0.8, 0.333]), edge: pick(["fringe", "fringe", "binding", "serging"]) };
+      // The rectangle's edge changes too; its proportions (the rug's size) stay as set.
+      if (rect) rugPatch = { edge: pick(["fringe", "fringe", "binding", "serging"]) };
     }
     const was = {};
     for (const l of parts) {

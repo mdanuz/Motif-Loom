@@ -555,7 +555,7 @@ generated palette in four gets a mid-tone coloured ground rather than a pale or 
 On a round or rectangle rug, Randomize makes the rug's build as well as its field: a medallion
 of a new size (now and then none, for an allover rug), quarter medallions in a rectangle's
 corners, two to four borders (a main band between matching guard stripes, sometimes a second
-band), and a rectangle's proportions and edge. **Keep > Rug shape** holds the build, so only the
+band), and a rectangle's edge; its proportions stay as you set them. **Keep > Rug shape** holds the build, so only the
 motifs in it change.
 
 ## Colour sets: more colours, a material per layer
