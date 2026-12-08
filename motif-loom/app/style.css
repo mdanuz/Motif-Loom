@@ -337,6 +337,11 @@ details.menu[open] > summary { border-color: var(--line-strong); }
 .palgrid .pal b { flex: 1; height: 20px; width: auto; }
 .palgrid .pal span { font-size: 10.5px; text-align: center; }
 p.sub { margin: 10px 0 5px; color: var(--muted); font-size: 11.5px; }
+/* A small heading inside a panel section (the rug's Shape and Edge). */
+h3.subhead { margin: 14px 0 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.trim > .seg + .slider, .trim > h3.subhead + .seg { margin-top: 4px; }
+.btnpair { display: flex; gap: 5px; flex: none; }
+.btnpair button { white-space: nowrap; }
 
 details.fold { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 2px; }
 details.fold[open] { padding-bottom: 4px; }
@@ -441,7 +446,7 @@ button.primary { display: inline-flex; align-items: center; gap: 6px; border-rad
 .sechead:hover h2, .sechead:focus-visible h2 { color: var(--text); }
 .sechead:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .secnote { color: var(--accent); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.right section.folded > :not(:first-child) { display: none !important; }
+.right section.folded > :not(:first-child):not(.always) { display: none !important; }
 .right section.folded { padding-bottom: 6px; margin-bottom: 8px; }
 .right section.folded > .row:first-child { margin-bottom: 0; }
 .right section.folded > .row:first-child > :not(.sechead) { display: none; }
@@ -538,3 +543,33 @@ details.menu.up .menubody { top: auto; bottom: calc(100% + 6px); }
 .floorsize input { width: 100%; }
 .floorsize b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
 .floorpick .fl-none { background: repeating-linear-gradient(45deg, transparent 0 5px, var(--line, #ccc) 5px 6px); border: 1px solid var(--line, #ccc); }
+
+/* ---- Design tab: piece summary, compact layers, layer inspector, pop-ups ---- */
+#startRow { margin: 2px 0 4px; }
+.layer { grid-template-columns: 22px auto minmax(0, 1fr) auto auto auto; padding: 2px 5px; gap: 6px; }
+.layer img { width: 22px; height: 22px; padding: 1px; }
+.setchip { display: inline-flex; width: 18px; height: 12px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
+.setchip b { flex: 1; }
+.insptabs { display: flex; margin: 2px 0 8px; }
+.insptabs button { flex: 1; position: relative; }
+.insptabs button.dot::after { content: ""; position: absolute; top: 4px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.dropbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; min-width: 0; }
+.dropbtn img { width: 22px; height: 22px; border-radius: 3px; }
+.dropbtn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dropbtn .caret { color: var(--muted); margin-left: auto; }
+.pop { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .28); }
+.pophead { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 14px; border-bottom: 1px solid var(--line); }
+.pophead h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.popbody { overflow: auto; padding: 8px 12px 12px; }
+.popbody .layouts { margin-top: 4px; }
+.popbody > .ghost.wide { margin-bottom: 4px; }
+.carpetlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.carpetrow { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; align-items: center; gap: 7px; padding: 4px 6px; text-align: left;
+  background: var(--raised); border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: var(--text); font: inherit; font-size: 12px; }
+.carpetrow:hover { border-color: var(--line-strong); }
+.carpetrow img { width: 30px; height: 30px; object-fit: contain; border-radius: 4px; background: var(--paper); }
+.carpetrow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carpetrow .cswatch { display: inline-flex; }
+.carpetrow .info { margin: 0; }
+.popbody .grouphead { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 10px 2px 4px; }

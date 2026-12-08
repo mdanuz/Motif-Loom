@@ -34,14 +34,15 @@ A short welcome card shows on the first visit (and again from Search, "Show the 
   family folds open; long ones show 48 at a time. Search looks through every tab at once.
 - **Job card** at the top of the right panel: what you are making, its real width (the same
   setting as Tile size under Material), and for a rug the knots per square inch with the knot
-  count, the pile, the edge and how many yarns. It folds away.
+  count, the pile, the edge and how many yarns. It starts folded, showing only the size; click it
+  to open (remembered in this browser).
 - **Yarn rail** under the canvas: the colours in use as skeins, by colour set. Click one to mix a
   new colour; drag one onto a rug to dye the part under the pointer.
 - **On the loom.** In the Flat view a rug sits on its loom, beams at the warp ends. Hovering shows
   which part is under the pointer (field, medallion, corners or a border); click to pick that
   layer, and drag the edge of a border, the medallion or the corners to resize it. Borders that
   meet move together.
-- **Made by hand** (Design, under a rug's settings): what makes a rug read as woven rather than
+- **Made by hand** (Material tab, on rugs): what makes a rug read as woven rather than
   printed, each a switch or slider so you can see what it does (`app/rugreal.js`). **Knot grid**:
   the design snapped to one colour per knot at the job card's knots per square inch, with
   **colour bleed** where knots take a neighbour's colour. **Abrash**: dye lots a shade apart, in
@@ -49,20 +50,47 @@ A short welcome card shows on the first visit (and again from Search, "Show the 
   sides not quite straight, one end wider, borders that wander, the fringe knotted in bundles of
   uneven length, wrapped side cords. **Age**: faded tips, pile worn low where people walk until
   the cotton foundation shows, and dark dyes worn lowest. **Pile direction**: lighter from one
-  end, deeper from the other, the sheen along the length. In 3D: a **floor** with a
+  end, deeper from the other, the sheen along the length. In 3D the rug is about 1.5 cm thick
+  with a rounded, bound edge (the binding rolled over and under, in the edge colour), and its
+  outline follows the hand-made shape, so the model's edge is the drawn edge. **Threads: Flat / 3D**
+  (bottom right in 3D): Flat paints the pile on the surface, as a game shows it; 3D stacks thin
+  layers so the pile (about 6 mm), its carving and the fringe threads stand up off the rug and hide
+  what is behind them. Preview only; the exported maps are the same either way. Also in 3D: a **floor** with a
   soft contact shadow (the **Floor** menu at the bottom right picks it: 20 wood, stone and tile
   floors and 15 marble, onyx and travertine looks, all CC0 photo scans from Poly Haven and
   ambientCG listed in `app/floors/CREDITS.txt`, at real size against the rug, and **Tile size**
-  scales the planks and tiles from 40% to 250%), **ripples** and **curled corners**, and a **Raking light** button. **Another
+  scales the planks and tiles from 40% to 250%), **ripples** and **curled corners**. **Another
   weaver** keeps the settings and changes the hand (dye lots, shape, wear). All of it shows in
   Flat, Lit and 3D and goes into exports. Colour > All palettes has a
   **Natural dyes** group (madder, indigo, weld, walnut, cochineal, undyed wool).
 - **Canvas.** The bar above it switches **Flat**, **Lit** and **3D**; **Maps** shows the ID mask,
   height and normal maps one at a time; **?** lists the mouse and key shortcuts. Repeats, tile
   edges and the seam check sit bottom left; in 3D the model and backdrop sit bottom right.
-- **Right panel**, in three tabs: **Design** (layout and layers), **Colour** and **Material**.
-  Layers show what each one is (Pattern, Motif, Border; Field, Centre or Ring on a rug), and a
-  layer's colour set, gradient and finish fold under one heading. Colour shows your recent
+- **Right panel**, in three tabs: **Design**, **Colour** and **Material**. Design goes from the
+  whole piece to one layer, and its usual view fits one screen:
+  1. **The piece**, as one line beside its title (for example *Rectangle rug 3:5 · 182 × 109 cm ·
+     fringe*, *Patch Oval · 30 cm*, *Trim edge Scallops · 4 repeats*). Click it to open its
+     settings: a patch's shape, size and border, a trim's edge, repeats and heading, or a rug's
+     **Shape** (proportions, rug size, braided, mirror) and **Edge**. It starts folded and stays
+     as you leave it.
+  2. On a rug, **New from carpet style…** opens a pop-up over the canvas with the **Standard
+     round/rectangle rug** and every carpet style in compact rows (name, four colours, a small
+     picture), grouped by tradition.
+  3. **Layers**: compact rows with a picture, a chip of the layer's colour set (its Ink, Fill A
+     and Fill B), its name and what it is (Pattern, Motif, Border; Field, Centre, Ring, Medallion,
+     Corners or Border on a rug), with move, hide and remove. On a rug, **Add border**
+     (rectangle) or **Add ring** (round) sits beside **Add layer**.
+  4. **Layer**, the selected layer only, in three tabs (the last one used is remembered):
+     **Place** (its role on a rug and the role's own settings, such as a centre's size or a
+     border's edges, repeats and mitre; for a motif the **Repeat** button showing the current
+     layout, which opens all the layouts in a pop-up, then **Density**, **Scale**, **Rotate** and
+     position; for a pattern or border its repeats and offsets), **Look** (a generated pattern's
+     **Pattern shape**, line weight and colour, flip, swap fills, colour set, gradient and finish)
+     and **Extras** (scrollwork, symmetry cleanup and the plate's colours; a dot on the tab
+     shows one is on).
+  Pop-ups close with Escape, their ✕ or a click outside, and only one is open at a time. Ctrl+K
+  finds **Choose a repeat…**, **New from carpet style…** and **Layer: Place / Look / Extras**. A
+  braided rug ignores the layers, so it shows neither Layers nor Layer. Colour shows your recent
   palettes, with every palette grouped under **All palettes**. Material shows the presets and the
   stitch for each colour; stitch and tile size, wear and stitch direction fold away, and the thread
   counts sit in the note's tooltip, shown as text only when stitches are too fine to export.
@@ -146,20 +174,20 @@ makes one. Like a patch it is a single decal, transparent outside the circle, so
 not tile and the seam check is skipped. Switching it on keeps your layers as the field and adds
 a flower medallion and three rings to start from.
 
-**Default round rug** (top of the Round rug panel) starts the rug again from that standard
+**Standard round rug** (Design > **New from carpet style…**) starts the rug again from that standard
 layout whenever a design has got muddled: your field pattern and colours stay, the medallion and
 the three rings are put back, and the rug's own settings (size, edge, braid) return to their
 defaults. Undo brings back what you had.
 
-Each layer then has a role (Layer panel > **On the rug**):
+Each layer then has a role (Layer > **Place** > **On the rug**):
 - **Field**: drawn as usual, a pattern running straight across (as on a rug cut from broadloom).
 - **Centre**: one copy of the motif in the middle; **Size**, **Rotate**, and **Behind it** for a
   disc of colour under it. A tile pattern is cut to a disc.
 - **Ring**: the motif bent round between **Inner edge** and **Outer edge** (shares of the rug's
   radius), repeating a whole number of times round (**Repeats round**, Auto fits the motif's
   shape), so the ring always closes. **Behind it** fills the ring first. A ring from the middle
-  (inner edge 0) bends a tile pattern into a radiating field. **Add a ring** adds one inside the
-  innermost.
+  (inner edge 0) bends a tile pattern into a radiating field. **Add ring** (on the Layers
+  heading) adds one inside the innermost.
 
 **Edge**: **Binding** (a band of colour), **Serging** (yarn wrapped round and round the edge) or
 **Fringe** (warp ends lying out from the binding), with width, colour and fringe length.
@@ -177,10 +205,10 @@ a medallion in each corner of the field, and borders running round it. **Rectang
 bar) makes one, long way left to right, in **Proportions** 4:5, 2:3, 3:5, 1:2 or a 1:3 runner.
 Switching to it keeps your layers as the field and adds a medallion, matching corners and three
 borders (or adds the corners to a round-rug design you already have).
-**Default rectangle rug** does the same as for a round rug: field kept, medallion, corners and
+**Standard rectangle rug** (in the same pop-up) does the same as for a round rug: field kept, medallion, corners and
 three mitred borders put back, at 3:5 with fringed ends.
 
-The roles (Layer panel > **On the rug**):
+The roles (Layer > **Place** > **On the rug**):
 - **Field**, as for a round rug.
 - **Medallion**: as a round rug's Centre, plus **Stretch** to draw it out along the length into
   an oval.
@@ -191,7 +219,8 @@ The roles (Layer panel > **On the rug**):
   out from the middle across the short side). It repeats a whole number of times along each
   side (**Repeats along**: Auto fits each side, or set the long side's count), and turns each
   corner on a **Mitre** (the pattern meets itself on the diagonal) or round **Corner blocks**
-  (one repeat, mirrored into each corner). **Add a border** adds one inside the innermost.
+  (one repeat, mirrored into each corner). **Add border** (on the Layers heading) adds one
+  inside the innermost.
 
 **Edge** is as for a round rug, except that **Fringe** runs along the two short ends only, as the
 warp ends of a woven rug do, and can be longer. Braiding is for round rugs only. The rug lies
@@ -201,7 +230,7 @@ rectangular rug of the same proportions, with the fringe lying flat beyond each 
 
 ## Scrollwork
 
-Any motif layer can be joined into Chinese-style scrollwork (Layer panel > Scroll). It follows
+Any motif layer can be joined into Chinese-style scrollwork (Layer > **Extras**). It follows
 Owen Jones's account of how Chinese floral ornament is composed (*Examples of Chinese
 Ornament*, 1867): the layout fixes the principal flowers on a symmetrical lattice; a continuous
 stem then unites them; leaves spring from the stem; side branches carry buds into the larger
@@ -244,7 +273,7 @@ no false outlines. A run can be stopped and started again; it carries on where i
 book's own spread: the cleaner patterns go straight into the library and the rest (hatched
 shading, photographs, weak repeats) wait in Review, where the style filter finds them.
 Decisions made in Review are kept when it is run again. A book pattern keeps its plate's
-colours: **Use the plate's colours** in the Layer panel puts them on the palette.
+colours: **Use the plate's colours** (Layer > Extras) puts them on the palette.
 
 ### Chinese rug pieces
 
@@ -402,7 +431,7 @@ Herati (fish) field, Mina Khani, Shah Abbasi arabesque, garden panels (khesti), 
 medallion, the Herati main border and the reciprocal-trefoil and pearl guards. **Carpets:
 Kashmiri**: millefleur, chinar leaf trellis, Kashmir boteh, the Kashmiri medallion, Tree of Life and
 a boteh border. **Carpets: Village & Tribal**: Turkmen gul, Caucasian stars, the Heriz medallion,
-running-dog and Kufic borders. On a rug, **Carpet styles** (top of the rug panel) builds a whole
+running-dog and Kufic borders. On a rug, the carpet styles (Design > **New from carpet style…**) build a whole
 carpet in one click (field, medallion, corners, borders, colours and pile): Tabriz Herati, Isfahan
 Shah Abbasi, Varamin Mina Khani, Bakhtiari Garden, Kashmir Chinar Silk, Kashmir Paisley, Tree of
 Life, Heriz, Turkmen Bokhara and Kazak Stars.
@@ -459,12 +488,12 @@ brings back the other's, so each can be adjusted on its own; the motifs and colo
   (Andes), beside the Greek keys from the plates.
 - **Natural**: Turing maze and spots, leopard rosettes, wood grain, veined marble.
 
-**Finish** (Layer panel) works a layer's pixels after it is drawn. **Ikat bleed** shifts bundles of
+**Finish** (Layer > Look) works a layer's pixels after it is drawn. **Ikat bleed** shifts bundles of
 rows sideways, as when threads dyed before weaving land a little off, so every edge feathers;
 **Bleed** sets how far. **Cross stitch** resamples the layer on a stitch grid and works each square
 as an X; **Stitches across** sets the count. Both stay seamless.
 
-**Pattern shape.** When the active layer is a generated pattern, the Layer panel shows its own
+**Pattern shape.** When the active layer is a generated pattern, the Layer > Look tab shows its own
 shape settings: for example cell count, evenness and lead width for Voronoi, points and inner
 radius for stars, tiles and line width for Truchet, contours and hills for topographic. The server
 rebuilds the pattern as you move a slider (about 0.1 to 1 second); it stays exactly seamless.
@@ -507,7 +536,7 @@ Shift-scroll turns a motif, and Alt-scroll changes the line weight. Keys, when n
 Randomize, **S** new seed, arrows nudge the layer (Shift: further), **+** and **−** resize it,
 **[** and **]** pick the layer below or above, Ctrl+Z undoes and Ctrl+Y redoes.
 
-**Gradients.** Any layer can run its colours into second colours (Layer panel > Gradient):
+**Gradients.** Any layer can run its colours into second colours (Layer > Look > Gradient):
 - **Type:** Linear or Radial.
 - **Colours:** into the other fill, round the colour wheel, or light to dark. Colours are mixed in
   OKLab, so the middle of the gradient does not turn grey.

@@ -2069,6 +2069,11 @@ export function bake(masks, n, palette, mat, opt = {}) {
   }
   const out = { n, alb, nrm, dir, orm, cut, hasMetal: zones.some((z) => z.type === "couched" || z.type === "wire") || mat.ground.type === "metal", counts: { cross: C, satin: cnt.satin, linen: cnt.linen } };
   out.seam = Math.max(seamRatio(alb, n), seamRatio(nrm, n));
+  // The surface height (0..1) for the 3D preview's 3D threads, which stacks thin layers to stand
+  // the pile, its carving and the fringe up off the model. Not exported.
+  const rlf = new Uint8ClampedArray(N * 4);
+  for (let i = 0; i < N; i++) { const v = clamp01(H[i] / hmax) * 255 + 0.5; rlf[i * 4] = rlf[i * 4 + 1] = rlf[i * 4 + 2] = v; rlf[i * 4 + 3] = 255; }
+  out.relief = rlf;
   if (gr.loft > 0) {
     // Fur: how high the strands stand at each pixel (their top, across the whole strand), for the
     // 3D preview, which stacks shells to give the fur real depth, and for engine fur shaders.

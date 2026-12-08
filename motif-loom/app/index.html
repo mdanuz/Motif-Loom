@@ -97,6 +97,10 @@
         <button id="dragHint" class="icon help" type="button" aria-label="Mouse and keyboard shortcuts">?</button>
       </div>
       <div id="pickHint" class="pickhint" role="status" hidden></div>
+      <div id="pop" class="pop" role="dialog" aria-labelledby="popTitle" hidden>
+        <div class="pophead"><h3 id="popTitle"></h3><button id="popClose" class="icon" type="button" aria-label="Close">&#x2715;</button></div>
+        <div id="popBody" class="popbody"></div>
+      </div>
       <div class="float bl">
         <div class="seg" id="previewRepeat" title="Preview repeats">
           <button data-r="1">1×</button><button data-r="2" class="on">2×</button><button data-r="3">3×</button><button data-r="5">5×</button>
@@ -107,6 +111,9 @@
       <div class="float br">
         <div class="seg" id="shape3d" title="What the 3D preview shows the tile on. A rug shows as itself." hidden>
           <span class="seglabel">Preview on</span><button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="teddy">Teddy</button><button data-shape="pillow">Pillow</button>
+        </div>
+        <div class="seg" id="threads3d" title="Threads in 3D. Flat: the pile is painted on the surface, as a game shows it. 3D: the pile, its carving and the fringe stand up off the rug (slower)." hidden>
+          <span class="seglabel">Threads</span><button data-t="flat" class="on">Flat</button><button data-t="3d">3D</button>
         </div>
         <details id="floorMenu" class="menu up" hidden>
           <summary class="ghost pillbtn" title="What the rug lies on in 3D"><span id="floorName">Floor</span> &#x25B4;</summary>
@@ -121,23 +128,25 @@
   </section>
 
   <aside class="panel right">
-    <details id="jobCard" class="jobcard" open></details>
+    <details id="jobCard" class="jobcard"></details>
     <nav class="ptabs" id="panelTabs" role="tablist">
       <button data-tab="design" role="tab">Design</button><button data-tab="colour" role="tab">Colour</button><button data-tab="material" role="tab">Material</button>
     </nav>
     <section data-tab="design" id="secMake">
       <div class="row"><h2 id="makeTitle">Rug</h2></div>
+      <div id="startRow" class="always" hidden><button id="carpetOpen" class="ghost small wide" type="button" data-pop="carpets" title="A whole new rug: the standard layout or a carpet style">New from carpet style…</button></div>
       <div id="trimControls" class="trim"></div>
     </section>
     <section data-tab="design" id="secLayers">
-      <div class="row"><h2>Layers</h2><button id="addLayer" class="ghost small">Add layer</button></div>
+      <div class="row"><h2>Layers</h2><div class="btnpair"><button id="addRing" class="ghost small" hidden>Add border</button><button id="addLayer" class="ghost small" title="Add a motif layer on top">Add layer</button></div></div>
       <div id="layers"></div>
-      <div id="layerControls"></div>
     </section>
-    <section data-tab="design" id="secLayout">
-      <div class="row" id="layoutHead"><h2>Repeat</h2></div>
-      <div id="layouts" class="layouts"></div>
-      <div id="densityRow"></div>
+    <section data-tab="design" id="secLayer">
+      <div class="row"><h2>Layer</h2></div>
+      <div class="seg insptabs" id="inspTabs" role="tablist" aria-label="Layer settings">
+        <button data-insp="place" role="tab" title="Where it sits: its role on a rug, the repeat, size, turn and position">Place</button><button data-insp="look" role="tab" title="How it looks: pattern shape, line, fills, colour set, gradient and finish">Look</button><button data-insp="extras" role="tab" title="Scrollwork, symmetry cleanup and the plate's colours">Extras</button>
+      </div>
+      <div id="layerControls"></div>
     </section>
     <section data-tab="colour" id="secColour">
       <div class="row"><h2>Colour</h2></div>
@@ -177,6 +186,10 @@
       <div id="wearControls" class="wear"></div>
       <div id="brushControls" class="wear"></div>
       <p id="scaleHint" class="hint"></p>
+    </section>
+    <section data-tab="material" id="secReal">
+      <div class="row"><h2>Made by hand</h2></div>
+      <div id="realControls"></div>
     </section>
   </aside>
 </main>

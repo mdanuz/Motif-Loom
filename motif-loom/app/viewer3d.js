@@ -6,12 +6,14 @@
 const VS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV; attribute vec2 aG;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep; uniform vec2 uOff;
-uniform float uShell; uniform float uFurLen; uniform float uGMax;
+uniform float uShell; uniform float uFurLen; uniform float uGMax; uniform float uRelief;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
 void main() {
   // Fur shells: copies of the surface pushed out along the normal, one per strand height. With
   // length painted longer somewhere, the shells reach that far (uGMax times the coat).
-  vec4 w = uModel * vec4(aP + aN * uShell * uFurLen * uGMax, 1.0);
+  // 3D threads on a rug: the same, but up to the pile's height, on the faces that look up only
+  // (the rolled edge sinks to the binding).
+  vec4 w = uModel * vec4(aP + aN * uShell * (uFurLen * uGMax + uRelief * smoothstep(0.3, 0.9, aN.y)), 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
   vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff; vG = aG;
   gl_Position = uProj * uView * w;
@@ -23,7 +25,8 @@ uniform sampler2D tAlb; uniform sampler2D tNrm; uniform sampler2D tDir; uniform 
 uniform vec3 uL; uniform vec3 uCam; uniform float uOrtho; uniform float uExposure;
 uniform sampler2D tLoft; uniform float uShell; uniform float uFurLen;
 uniform sampler2D tOver; uniform float uOver;
-uniform sampler2D tGroom; uniform float uGroom; uniform float uGMax;
+uniform sampler2D tGroom; uniform float uGroom; uniform float uGMax; uniform float uDecal;
+uniform float uRelief; uniform float uThread;
 varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
 const float PI = 3.14159265;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -36,13 +39,17 @@ void main() {
   // Fur reads a touch blurred: real hairs are finer than the texture's pixels.
   float fb = uFurLen > 0.0 ? 0.6 : 0.0;
   vec4 base = texture2D(tAlb, vUV, gbias + fb);
+  // A rug laid as one picture: at grazing angles the edge reads blurred levels that average in
+  // the clear canvas past the rug, which darkened it and cut it away in steps. Its colour is
+  // un-averaged from the clear (the rug itself is opaque) and the cut uses the sharp level.
+  if (uDecal > 0.5) { base.rgb /= max(base.a, 0.02); base.a = texture2D(tAlb, vUV, -16.0).a; }
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
   // A shell keeps only the strands that reach its height, and fades them out near their tips,
   // so the coat ends softly instead of in a hard cut.
   float furA = 1.0, sh = uShell;
-  if (uShell > 0.0) {
+  if (uShell > 0.0 && uRelief <= 0.0) {
     vec2 lo = texture2D(tLoft, vUV).rg;
     float lf = lo.r, ht = uShell * uGMax;
     if (lo.g > gr.g + 0.002) discard;
@@ -50,6 +57,15 @@ void main() {
     if (top < ht) discard;
     furA = clamp((top - ht) * 5.0 / max(glen, 0.2), 0.0, 1.0);
     sh = clamp(ht / max(glen, 1e-3), 0.0, 1.0);
+  }
+  // 3D threads: a layer keeps only the pile that reaches its height (tLoft holds the surface
+  // height here), so tufts, carving and the binding stand up and hide what is behind them. A
+  // fringe thread is as high as it is solid across, which rounds it. Deep in the pile is darker.
+  float deep = 1.0;
+  if (uRelief > 0.0 && uShell > 0.0) {
+    float hr = uThread > 0.5 ? sqrt(base.a) : texture2D(tLoft, vUV).r;
+    if (hr < uShell) discard;
+    deep = mix(0.5, 1.0, pow(clamp(uShell / max(hr, 1e-3), 0.0, 1.0), 1.5));
   }
   vec3 alb = pow(base.rgb, vec3(2.2));
   vec3 nt = texture2D(tNrm, vUV, gbias + fb * 1.5).xyz * 2.0 - 1.0;
@@ -122,7 +138,7 @@ void main() {
   vec3 env = mix(vec3(0.06, 0.055, 0.05), vec3(0.75, 0.72, 0.66), smoothstep(-0.4, 0.9, R.y * 0.75 + R.z * 0.45));
   vec3 refl = env * F0 * (1.0 - rough * 0.6) * (0.35 + 0.95 * metal) * (1.0 - 0.6 * cloth);
   vec3 col = (direct + (amb + refl) * ao) * uExposure;
-  col = mix(col, col * ao, 0.5);
+  col = mix(col, col * ao, 0.5) * deep;
   if (uFurLen > 0.0) {
     // Fur shades itself: deep in the coat is darker than the tips. Lit from behind, light passes
     // through the outer hairs, so the coat glows at its edges.
@@ -424,14 +440,26 @@ function rugLift(x, z, A, B, wave, curl) {
   return y;
 }
 const lifted = (f, A, B, wave, curl) => (u, v) => { const p = f(u, v); return [p[0], p[1] + rugLift(p[0], p[2], A, B, wave, curl), p[2]]; };
+// The parts moved in plan by W2 (the hand-made outline). New parts, so each part's own texture
+// mapping, which reads the unmoved shape, is not moved twice.
+const warpedParts = (parts, W2) => parts.map((part) => ({ ...part, f: (u, v) => { const p = part.f(u, v), q = W2(p[0], p[2]); return [q[0], p[1], q[1]]; } }));
 
 // A round rug: flat top with a rounded edge (printed straight down from above), a rim and an
-// underside.
-function roundRug(R, t, b, decal = false, wave = 0) {
-  const k = (R - b) / (R - b + (Math.PI * b) / 2), c = [0, 0, 0];
-  const planar = decal ? (p) => [p[0] / (2 * R), p[2] / (2 * R)] : (p) => [p[0] / TILE, p[2] / TILE];
+// underside. R is the drawn rug's outer radius; with a fringe (its share of R) the body ends
+// short of it and the fringe lies flat on the floor round it, as on the rectangle.
+function roundRug(R0, t, b, decal = false, wave = 0, warp = null, fringe = 0) {
+  const R = R0 * (1 - fringe), k = (R - b) / (R - b + (Math.PI * b) / 2), c = [0, 0, 0];
+  // The drawn rug's hand-made outline (not quite round), applied to the model and its mapping alike.
+  const W2 = warp ? (x, z) => { const q = warp(x / R0, z / R0); return [q[0] * R0, q[1] * R0]; } : (x, z) => [x, z];
+  // On a decal the rounded edge reads the texture only out to the middle of the drawn binding
+  // band: past it the pile's ragged, shaded outline is clear or dark, and those holes showed the
+  // rim underneath as a second, toothed disc.
+  const E0 = R - 2 * b, E1 = R - 0.012, inR = (rho) => (rho <= E0 ? rho : E0 + (rho - E0) * ((E1 - E0) / (R - E0)));
+  const planar = decal
+    ? (p) => { const rho = Math.hypot(p[0], p[2]), s = rho > 1e-9 ? inR(rho) / rho : 1, q = W2(p[0] * s, p[2] * s); return [q[0] / (2 * R0), q[1] / (2 * R0)]; }
+    : (p) => [p[0] / TILE, p[2] / TILE];
   const top = {
-    seg: [80, 260], c,
+    seg: [80, 260], c, relief: 1,
     f: (u, v) => {
       const uu = 0.003 + 0.997 * u, th = -v * TAU;
       let rho, y;
@@ -443,40 +471,68 @@ function roundRug(R, t, b, decal = false, wave = 0) {
     },
   };
   top.uv = (u, v) => planar(top.f(u, v));
+  // The edge below the top's rounding: the bound edge rolls on round and under (a real rug's
+  // binding wraps a cord), down to the underside. With b = t/2 the whole edge is one half-round.
   const rim = {
-    seg: [260, 2], c,
-    f: (u, v) => { const th = -u * TAU, y = t / 2 - b - v * (t - b); return [R * Math.cos(th), y, R * Math.sin(th)]; },
-    // On a decal the rim takes the colour just inside the rug's edge (its binding).
-    uv: decal ? (u) => [Math.cos(-u * TAU) * 0.497, Math.sin(-u * TAU) * 0.497] : (u, v) => [(u * TAU * R) / TILE, (b + v * (t - b)) / TILE],
+    seg: [260, 8], c,
+    f: (u, v) => {
+      const th = -u * TAU, a = (v * Math.PI) / 2, rho = R - b + b * Math.cos(a), y = t / 2 - b - b * Math.sin(a) - Math.max(0, t - 2 * b) * v;
+      return [rho * Math.cos(th), y, rho * Math.sin(th)];
+    },
+    // On a decal the edge takes the colour just inside the rug's drawn edge (its binding), folded
+    // back under, so it reads as wrapped yarn rather than one texel stretched down the side.
+    uv: decal
+      ? (u, v) => { const r = E1 - v * 0.004, q = W2(Math.cos(-u * TAU) * r, Math.sin(-u * TAU) * r); return [q[0] / (2 * R0), q[1] / (2 * R0)]; }
+      : (u, v) => [(u * TAU * R) / TILE, (b + (v * Math.PI * b) / 2) / TILE],
   };
   const bottom = {
     seg: [12, 200], c,
-    f: (u, v) => { const rho = (0.003 + 0.997 * u) * R, th = v * TAU; return [rho * Math.cos(th), -t / 2, rho * Math.sin(th)]; },
+    f: (u, v) => { const rho = (0.003 + 0.997 * u) * (R - b), th = v * TAU; return [rho * Math.cos(th), -t / 2, rho * Math.sin(th)]; },
   };
   bottom.uv = (u, v) => planar(bottom.f(u, v));
+  const parts = [top, rim, bottom];
+  if (decal && fringe > 0) {
+    // The fringe: a flat ring on the floor from under the body out to the drawn rug's edge,
+    // mapped straight (the threads are cut out of it by the picture's clear between them).
+    const fr = {
+      seg: [10, 360], c: [0, -1, 0], relief: 2,
+      f: (u, v) => { const rho = R - b + u * (R0 - R + b), th = v * TAU; return [rho * Math.cos(th), -t / 2 + 0.004, rho * Math.sin(th)]; },
+    };
+    fr.uv = (u, v) => { const p = fr.f(u, v), q = W2(p[0], p[2]); return [q[0] / (2 * R0), q[1] / (2 * R0)]; };
+    parts.push(fr);
+  }
   // Lift every part the same way, so the rug keeps its thickness where it ripples.
-  if (wave > 0) for (const part of [top, rim, bottom]) { const f0 = part.f, uv0 = part.uv; part.f = lifted(f0, 0, 0, wave, 0); if (uv0 === undefined) part.uv = (u, v) => planar(f0(u, v)); }
-  return [top, rim, bottom];
+  if (wave > 0) for (const part of parts) { const f0 = part.f, uv0 = part.uv; part.f = lifted(f0, 0, 0, wave, 0); if (uv0 === undefined) part.uv = (u, v) => planar(f0(u, v)); }
+  return warp ? warpedParts(parts, W2) : parts;
 }
 
 // A rectangular rug for a rectangular-rug design: a soft slab (rounded top edge, a rim, an
 // underside) the size of the rug's body, with the fringe lying flat beyond each short end. The
 // whole texture maps once across it, centred, as for the round rug decal. Built per proportion.
-function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0) {
+function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0, warp = null) {
   const B = A * ratio, Ab = A - fringe * B, c = [0, 0, 0];
-  const planar = (p) => [p[0] / (2 * A), p[2] / (2 * A)];
+  // The drawn rug's hand-made outline (sides waving, one end wider, ends not square), applied to
+  // the model and its mapping alike, so the model's edge is the drawn edge.
+  const W2 = warp ? (x, z) => { const q = warp(x / Ab, z / B); return [q[0] * Ab, q[1] * B]; } : (x, z) => [x, z];
+  const planar = (p) => { const q = W2(p[0], p[2]); return [q[0] / (2 * A), q[1] / (2 * A)]; };
   // Thickness falls away over the last b of the edge, on a quarter circle.
   const edgeY = (x, z) => {
     const d = Math.min(Ab - Math.abs(x), B - Math.abs(z));
     return d >= b ? t / 2 : t / 2 - (b - Math.sqrt(Math.max(0, b * b - (b - d) * (b - d))));
   };
   // Grid points crowd towards the edges, where the rounding is.
-  const ease = (u) => { const w = 2 * u - 1; return (Math.sign(w) * (1 - (1 - Math.abs(w)) ** 1.6)) / 2 + 0.5; };
+  // Kept a little linear so it never goes flat at the edge, and defined just past it: the mesh
+  // builder samples there for normals, and a power of a negative number there gave NaN normals,
+  // a dark broken seam all along the edge.
+  const ease = (u) => { const w = 2 * u - 1, a = Math.min(1, Math.abs(w)); return 0.5 + 0.5 * (0.8 * Math.sign(w) * (1 - (1 - a) ** 1.6) + 0.2 * w); };
   const top = {
-    seg: [260, Math.max(60, Math.round(260 * ratio))], c,
+    seg: [260, Math.max(60, Math.round(260 * ratio))], c, relief: 1,
     f: (u, v) => { const x = (ease(u) - 0.5) * 2 * Ab, z = (ease(v) - 0.5) * 2 * B; return [x, edgeY(x, z), z]; },
   };
-  top.uv = (u, v) => planar(top.f(u, v));
+  // The rounded edge reads the texture only out to the middle of the drawn binding band, so the
+  // rug's ragged, shaded outline never cuts holes in it or darkens it.
+  const inE = (s, E) => { const a = Math.abs(s), e0 = E - 2 * b; return a <= e0 ? s : Math.sign(s) * (e0 + (a - e0) * ((E - 0.012 - e0) / (2 * b))); };
+  top.uv = (u, v) => { const p = top.f(u, v); return planar([inE(p[0], Ab), 0, inE(p[2], B)]); };
   const P = 4 * Ab + 4 * B;
   const around = (u) => {
     let s2 = u * P;
@@ -488,15 +544,23 @@ function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0) {
     s2 -= 2 * Ab;
     return [-Ab, B - s2];
   };
+  // Below the top's rounding the bound edge rolls on round and under to the underside (with
+  // b = t/2 the whole edge is one half-round, as a binding wrapped over a cord).
+  const rolled = (u, v) => {
+    const [x0, z0] = around(u), a = (v * Math.PI) / 2, dl = b * (1 - Math.cos(a));
+    const x = Math.max(-(Ab - dl), Math.min(Ab - dl, x0)), z = Math.max(-(B - dl), Math.min(B - dl, z0));
+    return [x, t / 2 - b - b * Math.sin(a) - Math.max(0, t - 2 * b) * v, z];
+  };
   const rim = {
-    seg: [400, 2], c,
-    f: (u, v) => { const [x, z] = around(u); return [x, t / 2 - b - v * (t - b), z]; },
-    // The rim takes the colour just inside the rug's edge (its binding).
-    uv: (u) => { const [x, z] = around(u); return planar([x * 0.993, 0, z * 0.993]); },
+    seg: [400, 8], c,
+    f: rolled,
+    // The edge takes the colour just inside the rug's drawn edge (its binding), folded back under.
+    uv: (u, v) => { const [x0, z0] = around(u), k = 0.004 * v, cl = (s, E) => Math.sign(s) * Math.min(Math.abs(s), E - 0.012 - k);
+      return planar([cl(inE(x0, Ab), Ab), 0, cl(inE(z0, B), B)]); },
   };
   const bottom = {
     seg: [8, 8], c,
-    f: (u, v) => [(u - 0.5) * 2 * Ab, -t / 2, (v - 0.5) * 2 * B],
+    f: (u, v) => [(u - 0.5) * 2 * (Ab - b), -t / 2, (v - 0.5) * 2 * (B - b)],
   };
   bottom.uv = (u, v) => planar(bottom.f(u, v));
   const parts = [top, rim, bottom];
@@ -505,7 +569,7 @@ function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0) {
   if (Ab < A - 1e-4) {
     for (const sg of [-1, 1]) {
       const fr = {
-        seg: [8, 40], c: [sg * (Ab + A) / 2, -1, 0],
+        seg: [8, 40], c: [sg * (Ab + A) / 2, -1, 0], relief: 2,
         f: (u, v) => [sg * (Ab + u * (A - Ab)), -t / 2 + 0.004, (v - 0.5) * 2 * B],
       };
       fr.uv = (u, v) => planar(fr.f(u, v));
@@ -513,22 +577,22 @@ function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0) {
       parts.push(fr);
     }
   }
-  return parts;
+  return warp ? warpedParts(parts, W2) : parts;
 }
 
-function buildMesh(kind) {
-  let S = SHAPES[kind];
+function buildMesh(kind, warp = null) {
+  let S = warp ? null : SHAPES[kind];
   if (!S && kind.startsWith("rect:")) {
     const [, ratio, fringe, wave = 0, curl = 0] = kind.split(":").map(Number);
-    S = { parts: rectRug(1.4, ratio, fringe, 0.022, 0.011, wave, curl) };
+    S = { parts: rectRug(1.4, ratio, fringe, 0.022, 0.011, wave, curl, warp) };
   }
-  if (!S && kind.startsWith("rugDecal:")) {
-    const wave = Number(kind.split(":")[1]) || 0;
-    S = { cam: SHAPES.rugDecal.cam, parts: roundRug(1.3, 0.022, 0.011, true, wave) };
+  if (!S && kind.startsWith("rugDecal")) {
+    const [, wave = 0, fringe = 0] = kind.split(":").map(Number);
+    S = { cam: SHAPES.rugDecal.cam, parts: roundRug(1.3, 0.022, 0.011, true, wave || 0, warp, fringe || 0) };
   }
   const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
-  const P = [], Nn = [], Tn = [], Bn = [], UV = [], G = [], I = [];
+  const P = [], Nn = [], Tn = [], Bn = [], UV = [], G = [], I = [], ranges = [];
   // Each part also gets a cell of its own on a paint layout (a grid, one cell per part), so
   // grooming painted on one part never shows on another.
   const cells = Math.ceil(Math.sqrt(parts.length)), pad = 0.02;
@@ -562,12 +626,15 @@ function buildMesh(kind) {
       P.push(...p); Tn.push(...(nrm(T) || [1, 0, 0])); Bn.push(...(nrm(B) || [0, 1, 0])); Nn.push(...N); UV.push(t0[0], t0[1]);
       G.push((gx + pad + u * (1 - 2 * pad)) / cells, (gy + pad + v * (1 - 2 * pad)) / cells);
     }
+    const i0 = I.length;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
       const a = base + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
       if (flip) I.push(a, b, c, b, d, c); else I.push(a, c, b, b, c, d);
     }
+    // Where each part's triangles are, and whether it takes 3D threads (1 pile, 2 fringe).
+    ranges.push({ start: i0, count: I.length - i0, relief: part.relief || 0 });
   });
-  return { G: new Float32Array(G), P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1] };
+  return { G: new Float32Array(G), P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1], ranges };
 }
 
 // ---- Matrices (column-major) -----------------------------------------------------
@@ -647,7 +714,8 @@ export function createViewer(canvas) {
     gl.activeTexture(gl.TEXTURE7); const keep7 = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, tx.r);
     gl.uniform1i(F("tFC"), 6); gl.uniform1i(F("tFR"), 7);
     const A = 1.4, B = view.rugRatio ? A * view.rugRatio : 1.3;
-    gl.uniform2f(F("uRug"), view.rugRatio ? A - (view.rugFringe || 0) * B : 1.3, view.rugRatio ? B : 1.3);
+    const Rr = 1.3 * (1 - (view.rugFringe || 0)); // a round rug's body, inside any fringe
+    gl.uniform2f(F("uRug"), view.rugRatio ? A - (view.rugFringe || 0) * B : Rr, view.rugRatio ? B : Rr);
     // Metres per model unit, from the rug's real length (its longest side, in cm).
     gl.uniform1f(F("uMPU"), ((view.rugCm || 200) / 100) / (2 * (view.rugRatio ? Math.max(A, B) : 1.3)));
     gl.uniform1f(F("uRound"), view.rugRatio ? 0 : 1);
@@ -656,7 +724,11 @@ export function createViewer(canvas) {
     const loc = gl.getAttribLocation(floorProg, "aP");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    // The floor sits a hair under the rug, and the rug's rolled edge meets it at a grazing angle:
+    // pushed back in depth, it never fights the edge in stair steps.
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 8);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.disableVertexAttribArray(loc);
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, keep6);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, keep7);
@@ -701,17 +773,20 @@ export function createViewer(canvas) {
   gl.useProgram(prog); cur = prog;
   ["tAlb", "tNrm", "tDir", "tOrm", "tLoft", "tOver", "tGroom"].forEach((n, i) => gl.uniform1i(U(n), i));
 
-  const textures = [0, 1, 2, 3, 4, 5, 6].map(() => gl.createTexture());
+  const textures = [0, 1, 2, 3, 4, 5, 6, 7].map(() => gl.createTexture());
+  let hasRelief = false;
   let hasOver = false, groomMax = 0, lastMats = null;
   const meshes = {};
   const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
 
-  function mesh(kind) {
-    if (meshes[kind]) return meshes[kind];
-    const m = buildMesh(kind);
+  // A warped rug (its hand-made outline) is cached under its own key.
+  function mesh(kind, warp = null, warpKey = "") {
+    const key = warp ? `${kind}|${warpKey}` : kind;
+    if (meshes[key]) return meshes[key];
+    const m = buildMesh(kind, warp);
     const buf = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
-    meshes[kind] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect, cpu: m };
-    return meshes[kind];
+    meshes[key] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect, ranges: m.ranges, cpu: m };
+    return meshes[key];
   }
 
   // The maps and grooming on the CPU, for growing the edge strands.
@@ -732,6 +807,19 @@ export function createViewer(canvas) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
       if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     });
+    // The surface height for 3D threads, bound in the loft's place while the layers are drawn.
+    hasRelief = !!maps.relief;
+    if (hasRelief) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, textures[7]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, maps.n, maps.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(maps.relief.buffer));
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.bindTexture(gl.TEXTURE_2D, textures[4]);
+    }
     view.ready = true;
   }
 
@@ -746,7 +834,7 @@ export function createViewer(canvas) {
     const decal = !flat && view.decal && view.shape === "rug";
     const wv = (view.rugWave || 0).toFixed(2), cu = (view.rugCurl || 0).toFixed(2);
     const rectKind = decal && view.rugRatio ? `rect:${view.rugRatio.toFixed(3)}:${(view.rugFringe || 0).toFixed(3)}:${wv}:${cu}` : null;
-    const m = mesh(flat ? "plane" : rectKind || (decal ? (+wv > 0 ? `rugDecal:${wv}` : "rugDecal") : view.shape));
+    const m = mesh(flat ? "plane" : rectKind || (decal ? (+wv > 0 || view.rugFringe ? `rugDecal:${wv}:${(view.rugFringe || 0).toFixed(3)}` : "rugDecal") : view.shape), decal ? view.rugWarp : null, view.rugWarpKey || "");
     const asp = w / h;
     let proj, vw, model, cam;
     if (flat) {
@@ -773,6 +861,7 @@ export function createViewer(canvas) {
     gl.uniform3fv(U("uCam"), cam);
     gl.uniform1f(U("uOrtho"), flat ? 1 : 0);
     gl.uniform1f(U("uExposure"), 1.0);
+    gl.uniform1f(U("uDecal"), decal ? 1 : 0);
     const attr = (name, b, size) => {
       const loc = gl.getAttribLocation(cur, name);
       if (loc < 0) return;
@@ -925,6 +1014,24 @@ export function createViewer(canvas) {
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       }
       drawHair(m, fur, rep, off, lastMats);
+    }
+    // 3D threads (rugs): thin layers up to the pile's height over the rug's face, and round
+    // threads in the fringe, sized to the rug (pile about 6 mm, a fringe thread 3.5 mm).
+    if (!flat && view.relief && view.decal && view.shape === "rug" && hasRelief && m.ranges) {
+      const perCm = (view.rugRatio ? 2.8 : 2.6) / Math.max(30, view.rugCm || 190), SH = 28;
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, textures[7]);
+      for (let k = 1; k <= SH; k++) {
+        gl.uniform1f(U("uShell"), k / SH);
+        for (const r of m.ranges) {
+          if (!r.relief) continue;
+          gl.uniform1f(U("uThread"), r.relief === 2 ? 1 : 0);
+          gl.uniform1f(U("uRelief"), (r.relief === 2 ? 0.35 : 0.6) * perCm);
+          gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.start * 4);
+        }
+      }
+      gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uRelief"), 0); gl.uniform1f(U("uThread"), 0);
+      gl.bindTexture(gl.TEXTURE_2D, textures[4]);
     }
   }
 

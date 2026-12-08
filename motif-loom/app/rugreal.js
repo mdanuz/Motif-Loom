@@ -71,6 +71,31 @@ export function knotify(d, n, grid, real) {
   }
 }
 
+// Where the hand-made shape moves a point of the rug, for the 3D model, so the model's outline is
+// the drawn rug's own and not a perfect rectangle or circle under it. In the body's own units:
+// (u, v) is -1..1 across the body (u along x, v along y, rows down), and so is the result. Null
+// when the shape is left square. The same displacement as handmade() below, run forwards.
+export function warpOf(geom, real) {
+  const h = real?.handmade || 0;
+  if (h <= 0) return null;
+  const s = real.seed;
+  if (!geom.rect) {
+    return (u, v) => {
+      const a = Math.atan2(v, u), k = 1 + h * (0.028 * noise1(((a + Math.PI) / (2 * Math.PI)) * 7, s + 4) + 0.01 * Math.cos(2 * a + s));
+      return [u * k, v * k];
+    };
+  }
+  const W = (u) => 1 + h * (0.035 * u + 0.03 * noise1(u * 2.3 + 1, s + 1));
+  const Bd = (u) => h * (0.03 * noise1(u * 1.4, s + 2) + 0.012 * noise1(u * 6, s + 5));
+  const Sx = (v) => h * (0.012 * noise1(v * 1.7, s + 3) + 0.006 * v);
+  return (u, v) => {
+    // handmade() looks each moved point up backwards; forwards, two rounds settle it.
+    let ud = u, vd = v;
+    for (let i = 0; i < 2; i++) { vd = Bd(ud) + W(ud) * v; ud = u + Sx(vd); }
+    return [ud, vd];
+  };
+}
+
 // Hand-made shape: every pixel pulled from a gently displaced place, nearest pixel (so masks stay
 // clean). The long sides wave a little, one end comes out a touch wider, and the whole thing
 // is a hair crooked; a round rug is not quite round.
