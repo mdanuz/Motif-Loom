@@ -104,87 +104,243 @@ export function makeAtlas({ coat = "#8a6a4a", tipColour = "#e8dcc6", tip = 0.3, 
   return cv;
 }
 
-// Cards from the groom. ctx gives the groom view's data:
-//   surf (pos, tu, tv, has per groom pixel), S, effDir(i), normalAt(i), groom (len, dens, clump,
-//   lift, cover), amounts (painted amounts or null), furLen (the hair's length on the model).
-// opts: count, length (times the hair), width, lift (degrees), seed.
-// Returns pos, nrm, uv, col (vertex colour), idx, cards, and per layer the number of cards.
+// The card settings, as made. Every setting the panel shows, and each layer's own (from KINDS).
+export const CARD_DEFAULTS = { count: 4000, length: 3, width: 1, lift: 10, seed: 3, segments: 6, follow: 1, droop: 0.45,
+  taper: 0.35, twist: 0, messy: 1, lengthVar: 0.4, rootDepth: 0.03, curl: 1, clumping: 1, clearance: 1, budget: 0 };
+export const layerDefaults = () => KINDS.map((K) => ({ on: true, share: K.share, L: K.L, W: K.W, lift: K.lift, ao: K.ao }));
+// Ready-made card setups: the panel's settings and each layer's (share, length, width, lift).
+export const CARD_PRESETS = {
+  "As made": {},
+  "Short fur": { count: 9000, length: 2, width: 0.8, lift: 18, segments: 3, droop: 0.3, taper: 0.4, messy: 0.8, lengthVar: 0.3,
+    layers: [[0.45, 0.7, 1.4, 0.4], [0.3, 1, 1, 1], [0.15, 1.05, 0.8, 1.1], [0.06, 1.1, 0.55, 1.2], [0.04, 1.2, 0.6, 1.6]] },
+  "Long fur": { count: 6000, length: 5, width: 1.1, lift: 8, segments: 10, droop: 0.55, taper: 0.45, messy: 1.1, lengthVar: 0.5, twist: 20, clearance: 2.5,
+    layers: [[0.28, 0.6, 1.5, 0.3], [0.3, 1, 1.1, 0.9], [0.24, 1.15, 0.85, 1.1], [0.11, 1.2, 0.55, 1.2], [0.07, 1.35, 0.7, 1.8]] },
+  Plush: { count: 12000, length: 1.6, width: 0.9, lift: 40, segments: 3, droop: 0.15, taper: 0.25, messy: 0.6, lengthVar: 0.2, curl: 0.5,
+    layers: [[0.5, 0.8, 1.4, 0.8], [0.3, 1, 1, 1], [0.12, 1, 0.8, 1], [0.05, 1.05, 0.55, 1], [0.03, 1.1, 0.6, 1.3]] },
+  "Game budget": { count: 2500, length: 3, width: 1.4, lift: 12, segments: 3, budget: 20000,
+    layers: [[0.4, 0.65, 1.6, 0.35], [0.33, 1, 1.2, 1], [0.2, 1.1, 0.95, 1.2], [0.05, 1.15, 0.6, 1.3], [0.02, 1.3, 0.7, 1.8]] },
+};
+// A preset as card settings (anything it leaves out is as made).
+export function cardPreset(name, keep = {}) {
+  const P = CARD_PRESETS[name] || {}, o = { ...CARD_DEFAULTS, show: keep.show, seed: keep.seed ?? CARD_DEFAULTS.seed };
+  for (const [k, v] of Object.entries(P)) if (k !== "layers") o[k] = v;
+  o.layers = layerDefaults();
+  if (P.layers) P.layers.forEach(([share, L, W, lift], k) => Object.assign(o.layers[k], { share, L, W, lift }));
+  o.preset = name;
+  return o;
+}
+
+const mix32 = (h) => { h = Math.imul(h ^ (h >>> 16), 0x7feb352d); h = Math.imul(h ^ (h >>> 15), 0x846ca68b); return (h ^ (h >>> 16)) >>> 0; };
+const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// v turned by angle a about axis k (unit).
+const turnAbout = (v, k, a) => {
+  const c = Math.cos(a), s = Math.sin(a), kv = cross(k, v), kd = dot(k, v);
+  return [0, 1, 2].map((q) => v[q] * c + kv[q] * s + k[q] * kd * (1 - c));
+};
+
+// Each card is grown as a record first: its centre line (points from root to tip), the way its
+// face spreads (side) and its half width at each point, its tile on the sheet and its colours. The
+// groom view picks and reshapes cards from these; the triangles are made from them last.
+//
+// ctx: surf (pos, tu, tv, has per groom pixel), S, effDir(i), normalAt(i), groom (len, dens, clump,
+// lift, cover), amounts (painted amounts or null), furLen (the hair's length on the model),
+// colourAt(i); curl, curlSize and clump (the fur's own);
+// cardDens, cardLen (the card brushes, 1 as made, per groom pixel); edits: {del: [{k, p}],
+// pin: [{id, rec}]}, cards removed or reshaped by hand. opts: CARD_DEFAULTS and layers.
+// Returns pos, nrm, uv, col (vertex colour), idx, cards, per layer the number of cards, and recs.
 export function buildCards(ctx, opts) {
-  const { surf, S, effDir, normalAt, groom, amounts } = ctx, N = S * S;
-  const r = rnd(opts.seed || 3);
-  // Where cards may grow, weighted by how much skin each groom pixel covers and how long and
-  // dense the hair is there: long hair gets more cards (that is where the outline breaks).
+  const o = { ...CARD_DEFAULTS, ...opts }, layers = o.layers || layerDefaults();
+  const { surf, S, effDir, normalAt, groom, amounts, cardDens, cardLen } = ctx, N = S * S;
+  const edits = ctx.edits || { del: [], pin: [] };
+  // Where cards may grow, weighted by how much skin each groom pixel covers, how long and dense
+  // the hair is there, and the card brushes: long hair gets more cards (the outline breaks there).
   const cand = [], wts = [];
-  let wsum = 0;
+  let wsum = 0, tsum = 0, tn = 0;
+  const lenAt = (i) => {
+    let len = groom.len[i];
+    if (amounts) len = Math.min(2, len * 2 * (amounts[i * 4] / 255));
+    return len * (cardLen ? cardLen[i] : 1);
+  };
   for (let i = 0; i < N; i++) {
     if (!surf.has[i] || !groom.cover[i]) continue;
-    const o = i * 3, T = surf.tu, B = surf.tv;
-    const cx = T[o + 1] * B[o + 2] - T[o + 2] * B[o + 1], cy = T[o + 2] * B[o] - T[o] * B[o + 2], cz = T[o] * B[o + 1] - T[o + 1] * B[o];
-    let len = groom.len[i], dens = groom.dens[i];
-    if (amounts) { len = Math.min(2, len * 2 * (amounts[i * 4] / 255)); dens *= amounts[i * 4 + 1] / 255; }
-    const w = Math.hypot(cx, cy, cz) * dens * (0.3 + len * len);
+    const q = i * 3, T = surf.tu, B = surf.tv;
+    const cx = T[q + 1] * B[q + 2] - T[q + 2] * B[q + 1], cy = T[q + 2] * B[q] - T[q] * B[q + 2], cz = T[q] * B[q + 1] - T[q + 1] * B[q];
+    let dens = groom.dens[i] * (cardDens ? cardDens[i] : 1);
+    if (amounts) dens *= amounts[i * 4 + 1] / 255;
+    const len = lenAt(i), area = Math.hypot(cx, cy, cz), w = area * dens * (0.3 + len * len);
     if (w <= 0) continue;
     cand.push(i); wsum += w; wts.push(wsum);
+    tsum += Math.sqrt(area); tn++;
   }
-  const pos = [], nrm = [], uv = [], col = [], idx = [], layers = KINDS.map(() => 0);
-  if (!cand.length) return { pos: new Float32Array(0), nrm: new Float32Array(0), uv: new Float32Array(0), col: new Float32Array(0), idx: new Uint32Array(0), cards: 0, layers };
-  const SEG = 4, tw = 1 / TILES, unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((a) => a / l); };
-  // Layers in order, base first (so the dense cards sit under the rest when drawn in order).
-  const counts = KINDS.map((K) => Math.round(opts.count * K.share));
-  let cards = 0;
-  KINDS.forEach((K, kind) => {
-    for (let c = 0; c < counts[kind]; c++) {
-      // Pick a root (binary search on the running weights), at a random spot inside its pixel.
-      const t0 = r() * wsum;
-      let lo = 0, hi = wts.length - 1;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (wts[m] < t0) lo = m + 1; else hi = m; }
-      const i = cand[lo], o = i * 3;
-      const du = (r() - 0.5) / S, dv = (r() - 0.5) / S;
-      const root = [0, 1, 2].map((q) => surf.pos[o + q] + surf.tu[o + q] * du + surf.tv[o + q] * dv);
-      const n = normalAt(i), [ex, ey] = effDir(i);
-      let D = unit([0, 1, 2].map((q) => surf.tu[o + q] * ex + surf.tv[o + q] * ey));
-      const dn = D[0] * n[0] + D[1] * n[1] + D[2] * n[2];
-      D = unit(D.map((a, q) => a - dn * n[q]));
-      let len = groom.len[i];
-      if (amounts) len = Math.min(2, len * 2 * (amounts[o / 3 * 4] / 255));
-      const L = ctx.furLen * opts.length * len * K.L * (0.8 + 0.4 * r());
-      if (L <= 1e-5) continue;
-      const fly = K.name === "Flyaways";
-      const lift = ((opts.lift * K.lift + 45 * groom.lift[i]) * Math.PI) / 180 * (0.7 + 0.6 * r()) + (fly ? 0.25 * r() : 0);
-      // One width per layer (a little variation only), as the clumps on its tiles are drawn.
-      const W = (L / K.L) * opts.width * K.W * (0.45 + 0.3 * groom.clump[i]) * (0.9 + 0.2 * r());
-      const side = unit([n[1] * D[2] - n[2] * D[1], n[2] * D[0] - n[0] * D[2], n[0] * D[1] - n[1] * D[0]]);
-      // A turn of its own about the skin normal, so cards do not line up like tiles (flyaways more).
-      const turn = (r() - 0.5) * (fly ? 0.9 : 0.35), ct = Math.cos(turn), st = Math.sin(turn);
-      const D2 = D.map((a, q) => a * ct + side[q] * st), S2 = side.map((a, q) => a * ct - D[q] * st);
-      // The strip: rises off the skin at the lift angle, then lies back toward the skin.
-      let dir = unit(D2.map((a, q) => a * Math.cos(lift) + n[q] * Math.sin(lift)));
-      let p = root.map((a, q) => a - n[q] * L * 0.03);              // root tucked into the skin
-      const tile = K.tiles[Math.floor(r() * K.tiles.length)], flip = r() < 0.5, base = pos.length / 3;
-      // Vertex colour: the layer's depth in the coat, darker toward the root, lighter on top
-      // (normal facing up), and a little brightness variation card to card.
-      const vary = 0.92 + 0.16 * r(), top = 0.88 + 0.12 * (0.5 + 0.5 * n[1]);
-      // The fur's colour at the root (stripes, pale areas, painted colour), over the neutral sheet.
-      const rc = ctx.colourAt ? ctx.colourAt(i).map((x) => x / 0.816) : [1, 1, 1];
-      for (let k = 0; k <= SEG; k++) {
-        const f = k / SEG, w = W * (1 - 0.35 * f) * 0.5, v = Math.min(1, K.ao * (0.72 + 0.28 * f) * vary * top);
-        for (const s of [-1, 1]) {
-          pos.push(p[0] + S2[0] * w * s, p[1] + S2[1] * w * s, p[2] + S2[2] * w * s);
-          nrm.push(n[0], n[1], n[2]);
-          uv.push(tile * tw + (((s < 0) !== flip) ? 0.02 : 0.98) * tw, 1 - f * 0.98);
-          col.push(Math.min(1, rc[0] * v), Math.min(1, rc[1] * v), Math.min(1, rc[2] * v));
+  const recs = [], counts = layers.map((L) => (L.on === false ? 0 : Math.round(o.count * L.share)));
+  // The triangle budget: fewer cards (the same share per layer) once it would be passed.
+  const SEG = Math.max(2, Math.min(16, Math.round(o.segments))), want = counts.reduce((a, b) => a + b, 0);
+  let cut = false;
+  if (o.budget > 0 && want * SEG * 2 > o.budget) {
+    const f = o.budget / (want * SEG * 2);
+    for (let k = 0; k < counts.length; k++) counts[k] = Math.floor(counts[k] * f);
+    cut = true;
+  }
+  if (cand.length) {
+    // Clumps: cards whose roots share a cell of this grid gather toward the cell's own centre,
+    // the cell about as wide as the cards are long.
+    const uvPer = tn ? tsum / tn : 1, Luv = (ctx.furLen * o.length) / Math.max(1e-9, uvPer);
+    const G = Math.max(4, Math.min(400, Math.round(1 / Math.max(1e-4, 0.8 * Luv))));
+    const cellCentre = (u, v) => {
+      const cx = Math.floor(u * G), cy = Math.floor(v * G), h = mix32(cx * 73856093 ^ cy * 19349663 ^ (o.seed * 83492791));
+      const uu = (cx + 0.25 + 0.5 * ((h & 1023) / 1023)) / G, vv = (cy + 0.25 + 0.5 * (((h >>> 10) & 1023) / 1023)) / G;
+      const j = Math.min(S - 1, Math.max(0, Math.floor(vv * S))) * S + Math.min(S - 1, Math.max(0, Math.floor(uu * S)));
+      return surf.has[j] ? [surf.pos[j * 3], surf.pos[j * 3 + 1], surf.pos[j * 3 + 2]] : null;
+    };
+    const flowAt = (j, n) => {
+      const [ex, ey] = effDir(j), q = j * 3;
+      const D = [0, 1, 2].map((a) => surf.tu[q + a] * ex + surf.tv[q + a] * ey), dn = dot(D, n);
+      return unit(D.map((a, k) => a - dn * n[k]));
+    };
+    const pixel = (u, v) => Math.min(S - 1, Math.max(0, Math.floor(v * S))) * S + Math.min(S - 1, Math.max(0, Math.floor(u * S)));
+    // A step t (3D, along the surface) at pixel j, as a step on the map.
+    const onMap = (j, t) => {
+      const q = j * 3, T = [surf.tu[q], surf.tu[q + 1], surf.tu[q + 2]], B = [surf.tv[q], surf.tv[q + 1], surf.tv[q + 2]];
+      const a11 = dot(T, T), a22 = dot(B, B), a12 = dot(T, B), b1 = dot(T, t), b2 = dot(B, t), det = a11 * a22 - a12 * a12;
+      if (Math.abs(det) < 1e-20) return [0, 0];
+      return [(b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det];
+    };
+    const curlAmt = (ctx.curl ?? 0) * o.curl, waves = Math.max(0.3, Math.min(6, 1.5 / Math.max(0.15, ctx.curlSize ?? 1)));
+    const ease = 1 - Math.pow(1 - Math.max(0, Math.min(0.98, o.droop)), 4 / SEG);   // the same droop whatever the segments
+    layers.forEach((Ly, kind) => {
+      const K = KINDS[kind], fly = K.name === "Flyaways";
+      for (let c = 0; c < counts[kind]; c++) {
+        // Each card has its own random numbers, so more cards add cards and leave the others be.
+        const r = rnd(mix32((o.seed * 2654435761) ^ mix32(kind * 1000003 + c * 7919 + 1)));
+        const t0 = r() * wsum;
+        let lo = 0, hi = wts.length - 1;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (wts[m] < t0) lo = m + 1; else hi = m; }
+        const i = cand[lo], q = i * 3;
+        const u0 = ((i % S) + r()) / S, v0 = (Math.floor(i / S) + r()) / S;
+        const du = u0 - ((i % S) + 0.5) / S, dv = v0 - (Math.floor(i / S) + 0.5) / S;
+        const root = [0, 1, 2].map((a) => surf.pos[q + a] + surf.tu[q + a] * du + surf.tv[q + a] * dv);
+        const n0 = normalAt(i);
+        const lv = Math.max(0, Math.min(1, o.lengthVar));
+        const L = ctx.furLen * o.length * lenAt(i) * Ly.L * (1 - lv / 2 + lv * r());
+        if (L <= 1e-5) continue;
+        let cl = groom.clump[i];
+        if (amounts) cl = Math.min(1, cl + amounts[i * 4 + 2] / 255);
+        cl = Math.min(1, cl + 0.5 * (ctx.clump ?? 0)) * o.clumping;
+        const lift = ((o.lift * Ly.lift + 45 * groom.lift[i]) * Math.PI) / 180 * (0.7 + 0.6 * r()) + (fly ? 0.25 * r() : 0);
+        const W = (L / Math.max(0.05, Ly.L)) * o.width * Ly.W * (0.45 + 0.3 * groom.clump[i]) * (0.9 + 0.2 * r());
+        // A turn of its own about the skin normal, so cards do not line up like tiles; less in a
+        // clump (its cards lie together).
+        const turn = (r() - 0.5) * (fly ? 0.9 : 0.35) * o.messy * (1 - 0.6 * cl);
+        const tile = K.tiles[Math.floor(r() * K.tiles.length)], flip = r() < 0.5;
+        const vary = 0.92 + 0.16 * r(), top = 0.88 + 0.12 * (0.5 + 0.5 * n0[1]);
+        const rc = ctx.colourAt ? ctx.colourAt(i).map((x) => x / 0.816) : [1, 1, 1];
+        const phase = r() * 6.283, twistA = ((o.twist * Math.PI) / 180) * (r() < 0.5 ? -1 : 1);
+        // The clump's pull: toward its cell's centre, along the skin, growing toward the tip.
+        let pull = null;
+        if (cl > 0.01) {
+          const cc = cellCentre(u0, v0);
+          if (cc) {
+            let d = cc.map((x, a) => x - root[a]);
+            const dn = dot(d, n0);
+            d = d.map((x, a) => x - dn * n0[a]);
+            const l = Math.hypot(...d), m = Math.min(l, 0.5 * L);
+            if (l > 1e-9) pull = d.map((x) => (x / l) * m * cl * 0.8);
+          }
         }
-        dir = unit(dir.map((a, q) => a + (D2[q] - a) * (fly ? 0.25 : 0.45)));
-        p = p.map((a, q) => a + dir[q] * (L / SEG));
+        const D0 = turnAbout(flowAt(i, n0), n0, turn);
+        let dir = unit(D0.map((a, k) => a * Math.cos(lift) + n0[k] * Math.sin(lift)));
+        let p = root.map((a, k) => a - n0[k] * L * o.rootDepth);             // root tucked into the skin
+        let u = u0, v = v0, j = i, n = n0, Dk = D0;
+        const pts = [], sides = [], wid = [], cols = [], tap = Math.min(0.95, o.taper + 0.3 * cl);
+        for (let k = 0; k <= SEG; k++) {
+          const f = k / SEG;
+          // Off the centre line: the curl's wave across the card (it grows in from the root, as hair
+          // only curls once it has some length) and the clump's pull.
+          const sideK = unit(cross(n, Dk));
+          const wave = curlAmt > 0 ? curlAmt * L * 0.09 * Math.min(1, f * 2) * Math.sin(phase + f * waves * 6.283) : 0;
+          const off = [0, 1, 2].map((a) => sideK[a] * wave + (pull ? pull[a] * f * f : 0));
+          pts.push([p[0] + off[0], p[1] + off[1], p[2] + off[2]]);
+          // The card's face: across the hair, turned on its own (Twist) toward the tip.
+          let sd = turnAbout(sideK, dir, twistA * f);
+          sd = unit(sd.map((a, q2) => a - dot(sd, dir) * dir[q2]));
+          // Keep the face on one side all along (else the strip folds into a bow-tie).
+          if (sides.length && dot(sd, sides[sides.length - 1]) < 0) sd = sd.map((a) => -a);
+          sides.push(sd);
+          wid.push(W * (1 - tap * f) * 0.5);
+          const sh = Math.min(1, Ly.ao * (0.72 + 0.28 * f) * vary * top);
+          cols.push([Math.min(1, rc[0] * sh), Math.min(1, rc[1] * sh), Math.min(1, rc[2] * sh)]);
+          if (k === SEG) break;
+          // The next point: on along the hair; the hair lies back toward the skin the way the coat
+          // runs where it now is (Follow: 0 keeps the root's way all along, as before).
+          const step = L / SEG;
+          p = p.map((a, q2) => a + dir[q2] * step);
+          const t = dir.map((a, q2) => a - dot(dir, n) * n[q2]), m = onMap(j, t.map((x) => x * step));
+          const un = u + m[0], vn = v + m[1], jn = pixel(un, vn);
+          if (un >= 0 && un < 1 && vn >= 0 && vn < 1 && surf.has[jn]) { u = un; v = vn; j = jn; n = normalAt(j); }
+          // Stay above the skin: where the body curves away under a card lying close, the skin
+          // would cut through it (wide cards need more room, their edges dip first).
+          const fn = (k + 1) / SEG, clear = Math.min(1, fn * 3) * (0.01 * L + 0.12 * W * (1 - tap * fn) * 0.5) * o.clearance;
+          const h = dot(p.map((a, q2) => a - surf.pos[j * 3 + q2]), n);
+          if (h < clear) p = p.map((a, q2) => a + n[q2] * (clear - h));
+          // The coat's way where the card now is. A sudden turn back means the step crossed onto
+          // another piece of the layout (or a stacked one): keep the way it had.
+          const Df = turnAbout(flowAt(j, n), n, turn);
+          if (dot(Df, Dk) > -0.2) Dk = unit(D0.map((a, q2) => a + (Df[q2] - a) * o.follow));
+          dir = unit(dir.map((a, q2) => a + (Dk[q2] - a) * (fly ? ease * 0.55 : ease)));
+        }
+        recs.push({ k: kind, c, root, pts, sides, wid, cols, n: n0, tile, flip });
       }
-      for (let k = 0; k < SEG; k++) {
-        const a = base + k * 2;
-        idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    });
+  }
+  // Hand edits: removed cards go, reshaped ones take their place (each matched to the card that
+  // now grows nearest where it was, in its layer, so they hold when other settings change).
+  const near = (kind, p, tol) => {
+    let best = -1, bd = tol * tol;
+    recs.forEach((R, x) => {
+      if (R.k !== kind || R.gone) return;
+      const d = (R.root[0] - p[0]) ** 2 + (R.root[1] - p[1]) ** 2 + (R.root[2] - p[2]) ** 2;
+      if (d < bd) { bd = d; best = x; }
+    });
+    return best;
+  };
+  const tol = Math.max(1e-5, 0.6 * ctx.furLen * o.length * 0.05);
+  for (const d of edits.del || []) { const x = near(d.k, d.p, tol); if (x >= 0) recs[x].gone = true; }
+  for (const P of edits.pin || []) {
+    const x = near(P.rec.k, P.rec.root, tol);
+    if (x >= 0) recs[x].gone = true;
+    if (layers[P.rec.k] && layers[P.rec.k].on !== false) recs.push({ ...P.rec, pinned: true, id: P.id });
+  }
+  const live = recs.filter((R) => !R.gone);
+  const out = meshOf(live);
+  out.recs = live; out.cut = cut; out.wanted = want;
+  return out;
+}
+
+// The triangles of the cards (records from buildCards).
+export function meshOf(recs) {
+  const tw = 1 / TILES, layers = KINDS.map(() => 0);
+  let nv = 0, ni = 0;
+  for (const R of recs) { nv += R.pts.length * 2; ni += (R.pts.length - 1) * 6; }
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+  let v = 0, x = 0;
+  for (const R of recs) {
+    const base = v, SEG = R.pts.length - 1;
+    for (let k = 0; k <= SEG; k++) {
+      const f = k / SEG, P = R.pts[k], sd = R.sides[k], w = R.wid[k], C = R.cols[k];
+      for (const s of [-1, 1]) {
+        pos.set([P[0] + sd[0] * w * s, P[1] + sd[1] * w * s, P[2] + sd[2] * w * s], v * 3);
+        nrm.set(R.n, v * 3);
+        uv.set([R.tile * tw + (((s < 0) !== R.flip) ? 0.02 : 0.98) * tw, 1 - f * 0.98], v * 2);
+        col.set(C, v * 3);
+        v++;
       }
-      cards++; layers[kind]++;
     }
-  });
-  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), uv: new Float32Array(uv), col: new Float32Array(col), idx: new Uint32Array(idx), cards, layers };
+    for (let k = 0; k < SEG; k++) { const a = base + k * 2; idx.set([a, a + 1, a + 3, a, a + 3, a + 2], x); x += 6; }
+    layers[R.k]++;
+  }
+  return { pos, nrm, uv, col, idx, cards: recs.length, layers };
 }
 
 // ---- Export: OBJ + MTL + texture sheet in one zip -------------------------------------------

@@ -664,6 +664,59 @@ grooms: hairs gather into small clumps and the small clumps into locks, and a fe
 away from both. The panel's **Clumps**, **Small clumps** and **Flyaways** sliders (shown for these
 furs) set them, and Clump painted on a groom adds to Clumps where it is painted. Sleek coats (seal, cowhide) lie flat and even;
 coats with no guard hairs (chinchilla, rex, angora) are all underfur.
+**Length** is in real millimetres (the longest hairs: guard hairs, or the locks): the panel measures
+the model (`fur_bake.mjs --meshinfo`: its surface per unit of its UV layout, in its own units, told
+apart by its height, or set by **Model height**) and turns the millimetres into the fur's own length
+for one tile, so the hair keeps its length however the fur is tiled or groomed. Layers made before
+keep their exact length until it is changed. Density under 0.8 thins an animal coat until the skin
+shows dark between its hairs; Frosted tips over 0.65 lengthen the pale band and frost the underfur
+too (the presets, all at or inside those, bake as before).
+**Body (from the model)**: five settings that let the coat respond to the body under it, worked out
+from the model's own mesh (`tools/bodymaps.mjs`; no maps need baking in Painter). **Gravity**: long
+hair hangs, falling toward the ground on the flanks and under the belly, more the longer it is.
+**Body variation**: length, thinning and clumps vary in patches laid out on the body in 3D, so they
+run straight across UV seams. **Creases** (occlusion, by rays cast against the whole model, eyes and
+all): in armpits, between the legs and under the chin the fur is shorter, flatter, matted, darker at
+the root, with a deeper AO. **Edge wear** (curvature against the body's own roundness): on ear rims,
+paw edges and the nose bridge the fur wears short and thin, in folds it parts and clumps. **Thin
+parts** (thickness, by rays inward): ears and tail tips carry sparser, shorter fur. They work on the
+model's own layout, so moving one above 0 turns Seamless on; at 0 (the default) a layer bakes exactly
+as before. The maps are made once per mesh (about 3 s) and kept. The Fur groom view's live fur does
+not show them; the bake does.
+**4. Make realistic (AI)**: an AI finishing pass on the baked fur, run by MiniMax H3 image edit in a
+local ComfyUI (`tools/fur_realistic.mjs`, workflow `tools/comfy/h3_fur_realistic.json`; nothing
+leaves the machine). The bake is lit with its own Normal and AO so it reads as a photo, its edges
+padded (wrapped for a tiling coat, mirrored on the model's UVs) and sent in one piece at the map's
+own resolution: H3 is native at about 16 MP, so a 4096 map plus its border (4352 px, 19 MP) goes in
+one go; maps over 4096 go in cross-faded pieces, and small ones are scaled up to at least 4 MP. H3
+is asked for a photo of the real thing, keeping the markings, the direction and the swirls; **Looks
+like** says what that is: Plush toy (a stuffed toy's soft synthetic pile, whatever its pattern),
+Real animal, Faux fur fabric, Rug pile, or your own words. Auto takes an animal's coat for the
+animal presets and faux fur for the rest; the choice is kept with the project. Its photo is used as the hair itself (folded across the edges of a
+tiling coat, so it still tiles), with its broad colour (a 16 px blur)
+pulled back to the bake's, so painted colours and markings stay. **Realism** blends from the plain
+bake (0) to that (1). Normal, Height, Flow and the rest stay as baked; the plain colour is kept as
+`T_Fur_BaseColor_baked.png` and the AI photo as `T_Fur_AIPhoto.png`. It never runs by itself:
+press **Make realistic (AI)** when the groom is done. It works on the full-size bake only; if that
+is still coming (or the last bake was a preview or a smaller stage), it waits for it, then runs. A
+new bake shows the plain colour again until you press it once more. On a groomed coat the seams are mended as soon as the AI's map comes in: the AI paints each
+UV island on its own, so the colour on the two sides of a cut is pulled together from the groom's
+mesh, and the band outside each island takes the other side's pixels. It takes about 1.5 min at 4096 (on an RTX 5090), less for
+smaller maps; while the hair and the layout of the markings stay the same, a change of
+colour or Realism only re-tints, in a moment. If ComfyUI is not running it is started from the
+ComfyUI portable folder (`MOTIFLOOM_COMFY`, or the usual places) and left running; it needs the
+H3 image-edit models installed.
+Every fur type (faux fur and Plush, Shag, Curly and the animal coats) has every setting: each fur
+engine reads them all, in its own terms (on Curly, Clumps is how tight a lock is, Small clumps how
+close its fibres stay and Flyaways how many stray), and each default keeps a coat as it was made.
+As on the Motif Loom Hair panel, the furs also have **Length variation**, **Curl size** (the
+length of a wave), **Lift** (hairs standing up off the skin), **Spread** (how far each hair strays
+from the flow), **Whorls** (swirls in the flow), **Patchiness** (bare patches), **Opacity** (how
+solid each hair is, so the skin shows through), **Colour variation**, **Greys** (a share of grey
+and white hairs), **Roughness**, **Groomed** (a kept coat: even lengths, few strays, flyaways or
+swirls), **Combed** (laid flat along the comb) and **Skin shadow** (how dark the skin between the
+hairs reads); their defaults keep a coat as it was before they existed. The hair panel's Fade has
+no fur match: it shortens hair down the sides of a head, which needs to know where the head is.
 **Softness** (Coarse to Silky, 0.6 by default) sets how much of each hair shows: soft fur has finer
 hairs, lighter gaps, less shade from hair to hair and normals that follow the coat's shape more than
 each hair's edge (0 is the old, wiry look). **Depth** (0.5 by default) is the layering at the size of the locks,
@@ -688,7 +741,9 @@ the same way on every island, so where two islands meet at a seam turned against
 hair points two ways and the cut shows, and no amount of joining can hide it. With this on, a fur
 you have not groomed is combed over the model from its mesh instead: from the head toward the tail
 along the body and down the legs, face and flanks (the comb laid flat on the surface, so it is the
-same on both sides of every seam), drawn as one map over the whole model with Tiling tiles of fur
+same on both sides of every seam). A model that mirrors left to right (across x or z) is combed
+as mirror images on both sides; one that stands upright, like a toy or a figure, has its hair falling
+down and a little toward the back (it is taken to face +z). The map is drawn as one map over the whole model with Tiling tiles of fur
 across it (Resolution goes to 4096), and the seams are joined as below. Groom… takes over when you
 comb it yourself; Remove groom (or unticking it) goes back to the repeated tile.
 On a groomed or seamless fur the map covers the whole model with Tiling tiles of fur across it,
@@ -871,19 +926,24 @@ the project does not grow with every change. Save the project in Painter yoursel
 project's mesh and opens the **Fur groom** view (`app/groom.html`) in its own window (Edge or
 Chrome in app mode, no tabs or address bar; the default browser if neither is found). It cannot
 sit inside a Painter panel: Painter's built-in web view has no GPU, so the live fur would not
-draw. Motif Loom's server is started for it if it is not running. Start with **Flow arrows**:
-drag a few arrows on the model and the whole coat flows their way. The flow is the smoothest one
+draw. Motif Loom's server is started for it if it is not running. Start with **Guide lines**:
+draw a few lines on the model and the whole coat flows their way; a short flick with the same tool
+lays a single arrow, for a small turn. (Flow arrows used to be a tool of their own; they are now
+part of Guide lines, and grooms made with them load and edit as before.) The flow is the smoothest one
 along the model's surface that matches every arrow, so the hair bends evenly from arrow to arrow,
 crosses UV seams, and an arrow only reaches what it is joined to (one leg does not turn the other);
 a separate piece of mesh with no arrow of its own follows the nearest arrows. Drag an arrow's
 dot to move it and its head to turn it; click its dot to select it, then set its **Reach** (how
 far along the surface it holds the hair; shown as a ring) or press Delete to remove it. With
-Mirror on, its mirror image follows. **Guide lines** do the same along a whole stroke: draw down the back or round a
+Mirror on, its mirror image follows. Brush strokes are kept as turns from the flow (like an
+operator stacked on the arrows), so arrows and guide lines still steer combed fur: move or add one
+and the combing turns with it. Clumps gather round scattered centres, across the way the hair
+lies, so they read as locks rather than a grid. **Guide lines** do the same along a whole stroke: draw down the back or round a
 shoulder and the hair follows the curve (the line becomes a row of small arrows along it); click a
 line to remove it. Lines mirror, undo, save and load like arrows. Guide and parting lines are
 drawn with a **Lazy mouse** as in ZBrush (set in the panel, 30 px at first): the line follows a
 point on a string behind the pointer, and is then eased smooth along its length, so it comes out
-smooth. **Show arrows and lines** (or **H**) hides them all to look at the fur; picking a flow
+smooth. **Show guide lines** (or **H**) hides them all to look at the fur; picking a flow
 tool shows them again.
 
 **Hair cards** (in the groom view) give the fur real volume and a broken outline, the way games do:
@@ -897,7 +957,31 @@ clumped, and long hair gets more cards. The sheet is drawn neutral grey and each
 fur's colour at its root through its vertex colour, so stripes, pale areas and painted colours
 carry onto the cards; the vertex colour also darkens cards deep in the coat and toward the root,
 lightens the top and varies a little card to card, so the repeats of one sheet do not show. Show
-hair cards previews them live; Cards, Length, Width, Lift and Seed set them. **Export cards…**
+hair cards previews them live.
+
+Card settings: a **Preset** (As made, Short fur, Long fur, Plush, Game budget), then **Cards**,
+**Length**, **Width**, **Lift**, and the shape: **Segments** (points along each card, 2 to 16; two
+triangles each), **Follow** (how far a card follows the guide lines and combing along its whole
+length: each card walks along the surface and turns with the coat where it is, so long cards wrap
+round shoulders; 0 grows straight on from the root), **Droop** (how fast it falls back toward the
+skin), **Taper**, **Twist** (turns about itself root to tip), **Messy** (random turn off the flow),
+**Length var.**, **Root depth** (sinks the root into the skin), **Off skin** (keeps cards off the
+skin where the body curves under them, so the skin never cuts a card into dark slivers; raise it
+for long, low cards), **Curl** (the fur's Curl as a wave along the card, growing in from the root),
+**Clumping** (cards gather toward shared centres where the fur clumps; clumped cards also lie
+together and taper more), **Budget** (most triangles: past it, fewer cards, each layer keeping its
+share) and **Seed**. Each card has its own random numbers, so more cards add cards and leave the
+others where they were. The **Layers** table sets each layer's share, length, width and lift, and
+its box shows or hides the layer (export takes only the layers shown).
+
+The **Cards** brushes act on the cards only, never on the baked fur: **Card density** (more cards
+here, Alt fewer) and **Card length** (longer, Alt shorter); Erase takes them back too. The **Card**
+tool picks single cards: click one (its outline shows), drag to bend it (the tip follows the
+pointer, the root stays, each segment keeps its length), Delete or Alt-click removes it, and Reset
+card shape or Undo all card edits put them back. Hand edits stay put when other card settings
+change: each is matched to the card that now grows nearest where it was. The card settings,
+painting and edits are saved with the groom (Bake to Painter and Save groom…) and kept in the
+browser between visits; they undo with Ctrl+Z. **Export cards…**
 saves a zip: the cards as an OBJ in the model's own coordinates (vertex colours on the v lines), its
 material, and the sheet's maps: colour with alpha, Normal (OpenGL), Depth, Root and Strand ID, with
 a README. Multiply the vertex colour into Base Color, use the alpha as opacity (alpha test about

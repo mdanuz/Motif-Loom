@@ -27,6 +27,8 @@ import { marksFn, decodeGroom, markAngle, followMask } from "../app/furmarks.js"
 import { Worker } from "node:worker_threads";
 import { seamPortals, seamGroom, seamMask, seamMaps, autoGroom } from "./seams.mjs";
 import os from "node:os";
+import { bodyMaps, bodyOn, bodyGroom, bodyShade } from "./bodymaps.mjs";
+import { png, readPNG } from "./pngio.mjs";
 
 const furPresets = () => Object.fromEntries(Object.entries(MATERIAL_PRESETS)
   .filter(([, p]) => HAIRY.has(p.ground.type))
@@ -36,6 +38,44 @@ const furPresets = () => Object.fromEntries(Object.entries(MATERIAL_PRESETS)
 
 if (process.argv[2] === "--list") {
   process.stdout.write(JSON.stringify(furPresets()));
+  process.exit(0);
+}
+
+// The model's real size on its layout, so fur can be sized in millimetres:
+//   node fur_bake.mjs --meshinfo mesh.obj [textureSet] [heightCm]
+// cmPerUV: centimetres of the model's surface per unit of its UV layout (for the texture set),
+// from its own units (metres, centimetres or millimetres, told apart by its height) or heightCm.
+if (process.argv[2] === "--meshinfo") {
+  const [, , , file, tset = "", hcm = "0"] = process.argv;
+  const text = fs.readFileSync(file, "utf8");
+  const measure = (only) => {
+    const V = [], T = [];
+    let mtl = "", A3 = 0, Auv = 0, lo = Infinity, hi = -Infinity;
+    for (const line of text.split("\n")) {
+      const p = line.trim().split(/\s+/);
+      if (p[0] === "v") { const y = +p[2]; V.push([+p[1], y, +p[3]]); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      else if (p[0] === "vt") T.push([+p[1], +p[2]]);
+      else if (p[0] === "usemtl") mtl = p.slice(1).join(" ");
+      else if (p[0] === "f" && (!only || mtl === only)) {
+        const c = p.slice(1).map((s) => s.split("/").map((x) => +x)).map(([v, t]) => [v > 0 ? v - 1 : V.length + v, t > 0 ? t - 1 : T.length + t]);
+        for (let k = 1; k + 1 < c.length; k++) {
+          const [a, b, d] = [c[0], c[k], c[k + 1]];
+          if (!T[a[1]] || !T[b[1]] || !T[d[1]]) continue;
+          const e1 = [0, 1, 2].map((q) => V[b[0]][q] - V[a[0]][q]), e2 = [0, 1, 2].map((q) => V[d[0]][q] - V[a[0]][q]);
+          A3 += Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2;
+          const u1 = T[b[1]][0] - T[a[1]][0], v1 = T[b[1]][1] - T[a[1]][1], u2 = T[d[1]][0] - T[a[1]][0], v2 = T[d[1]][1] - T[a[1]][1];
+          Auv += Math.abs(u1 * v2 - u2 * v1) / 2;
+        }
+      }
+    }
+    return { A3, Auv, height: hi - lo };
+  };
+  // a texture set named apart from the materials in the file: the whole model
+  let m = measure(tset);
+  if (!(m.Auv > 0) && tset) m = measure("");
+  const heightCm = +hcm, unitMM = heightCm > 0 ? (heightCm * 10) / m.height : m.height < 5 ? 1000 : m.height < 400 ? 10 : 1;
+  const perUV = m.Auv > 0 ? Math.sqrt(m.A3 / m.Auv) : 0;          // model units per UV unit (on average)
+  process.stdout.write(JSON.stringify({ cmPerUV: (perUV * unitMM) / 10, unitMM, modelCm: (m.height * unitMM) / 10, uvShare: m.Auv }));
   process.exit(0);
 }
 
@@ -116,64 +156,8 @@ function addPainted(mask, n, P) {
   }
 }
 
-// PNG writing (8-bit RGB or grey), no dependencies. Fast compression: speed matters more here.
-const CRC = new Int32Array(256).map((_, k) => { let c = k; for (let j = 0; j < 8; j++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c; });
-const crc = (b) => { let c = ~0; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
-const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
-// Each map is compressed on its own thread (zlib's async deflate), all at once; writes resolve
-// to the file name.
-const deflate = (b) => new Promise((res, rej) => zlib.deflate(b, { level: 1 }, (e, d) => (e ? rej(e) : res(d))));
-function png(file, n, rgba, ch, pick) {
-  const row = n * ch + 1, raw = Buffer.alloc(row * n);
-  for (let y = 0; y < n; y++) {
-    raw[y * row] = 0;
-    for (let x = 0; x < n; x++) {
-      const s = (y * n + x) * 4, o = y * row + 1 + x * ch;
-      if (ch === 3) { raw[o] = rgba[s]; raw[o + 1] = rgba[s + 1]; raw[o + 2] = rgba[s + 2]; } else raw[o] = rgba[s + pick];
-    }
-  }
-  const ih = Buffer.alloc(13); ih.writeUInt32BE(n, 0); ih.writeUInt32BE(n, 4); ih[8] = 8; ih[9] = ch === 3 ? 2 : 0;
-  return deflate(raw).then((z) => {
-    fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", z), chunk("IEND", Buffer.alloc(0))]));
-    return file;
-  });
-}
-
 const hairCache = { key: "", store: new Map(), max: 4 };
 let groomLoaded = null;
-// A PNG as RGBA bytes (8 or 16 bits; grey, grey+alpha, RGB or RGBA; not interlaced): the
-// groom amounts painted in Painter arrive as one.
-function readPNG(buf) {
-  let o = 8, w = 0, h = 0, depth = 8, type = 6;
-  const idat = [];
-  while (o < buf.length) {
-    const len = buf.readUInt32BE(o), t = buf.toString("latin1", o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
-    if (t === "IHDR") { w = d.readUInt32BE(0); h = d.readUInt32BE(4); depth = d[8]; type = d[9]; if (d[12]) throw new Error("interlaced PNG"); }
-    else if (t === "IDAT") idat.push(d);
-    else if (t === "IEND") break;
-    o += 12 + len;
-  }
-  const ch = { 0: 1, 2: 3, 4: 2, 6: 4 }[type], bpp = (ch * depth) / 8, stride = w * bpp, raw = zlib.inflateSync(Buffer.concat(idat));
-  if (!ch || (depth !== 8 && depth !== 16)) throw new Error("unsupported PNG");
-  const px = Buffer.alloc(stride * h), out = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const a = x >= bpp ? px[row + x - bpp] : 0, b = y ? px[row - stride + x] : 0, c = x >= bpp && y ? px[row - stride + x - bpp] : 0;
-      let v = raw[src + x];
-      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
-      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
-      px[row + x] = v & 255;
-    }
-  }
-  const B = depth / 8;
-  for (let i = 0; i < w * h; i++) {
-    const g = (k) => px[i * bpp + k * B];
-    const [r, gg, bb, al] = ch === 1 ? [g(0), g(0), g(0), 255] : ch === 2 ? [g(0), g(0), g(0), g(1)] : ch === 3 ? [g(0), g(1), g(2), 255] : [g(0), g(1), g(2), g(3)];
-    out[i * 4] = r; out[i * 4 + 1] = gg; out[i * 4 + 2] = bb; out[i * 4 + 3] = al;
-  }
-  return { w, h, data: out };
-}
 // The groom: groom.bin from the browser view (direction and all), and/or painted.png from
 // Painter (R length, 50% grey = as made; G density, white = full; B clump) with
 // painted_fluff.png (fluff), laid on top: length and density multiply, clump and fluff add.
@@ -236,7 +220,7 @@ function groomOf(G) {
   return (groomLoaded = GR);
 }
 // The groom with the seams' bands filled in, kept while the groom and the map size stay.
-let seamGroomLoaded = null;
+let seamGroomLoaded = null, bodyGroomLoaded = null;
 function seamGroomOf(GR, SP) {
   const key = `${GR.key}|seams${SP.n}|${SP.W}`;
   if (seamGroomLoaded?.key === key) return seamGroomLoaded;
@@ -272,6 +256,19 @@ async function bakeOne(S, outDir, full) {
   mat.wear = { seed: S.seed ?? 1, matted: S.matted ?? 0 };
   if (S.quick) mat.quick = true;
   let GR = groomOf(S.groom);
+  // The body under the fur (gravity, 3D variation, creases, curvature, thickness), from the mesh.
+  let BM = null;
+  if (GR && S.groom.dir && bodyOn(mat.ground)) {
+    const mo = path.join(S.groom.dir, "mesh.obj");
+    if (fs.existsSync(mo)) {
+      try {
+        BM = bodyMaps(mo, GR.S, S.groom.textureSet || "");
+        const k = `${GR.key}|body|${["gravity", "bodyVary", "bodyAO", "bodyCurv", "bodyThick"].map((q) => +mat.ground[q] || 0).join(",")}|${S.seed ?? 1}`;
+        GR = bodyGroomLoaded?.key === k ? bodyGroomLoaded : (bodyGroomLoaded = bodyGroom(GR, BM, mat.ground, S.seed ?? 1));
+      } catch (e) { BM = null; process.stderr.write(`body maps: ${e && e.stack || e}
+`); }
+    }
+  }
   // Seams: from the groom's mesh, the band outside each UV island is the surface across the seam,
   // so hairs grow over the cut and are carried home (tools/seams.mjs). seams: false turns it off.
   let SP = null;
@@ -294,6 +291,7 @@ async function bakeOne(S, outDir, full) {
   if (SP) seamMask(mask, SP);
   hairCache.key = mkey + (SP ? "|seams" : "");
   const r = bake([mask], n, pal, mat, { full, furMaps: !S.quick, hairCache });
+  if (BM) bodyShade(r, n, BM, mat.ground);
   if (SP) seamMaps(r, SP);
   const baked = Date.now() - t0;
   fs.mkdirSync(outDir, { recursive: true });

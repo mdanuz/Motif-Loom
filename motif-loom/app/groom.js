@@ -12,7 +12,7 @@
 // settings, rewritten by the panel when they change). Without ?g, Open OBJ loads a mesh.
 import { presetMaterial, MATERIAL_PRESETS, fbm } from "./material.js";
 import { marksFn, decodeGroom, followMask } from "./furmarks.js";
-import { makeAtlas, buildCards, exportCards, KINDS } from "./groomcards.js";
+import { makeAtlas, buildCards, exportCards, meshOf, KINDS, CARD_DEFAULTS, CARD_PRESETS, cardPreset, layerDefaults } from "./groomcards.js";
 import { hexRGB } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,19 +28,33 @@ const groom = { dx: new Float32Array(N), dy: new Float32Array(N), w: new Float32
 let comb = Math.PI / 2;              // the fur's own comb angle (image space: +y is down the map)
 function resetGroom(i0 = 0, i1 = N) {
   for (let i = i0; i < i1; i++) {
-    groom.dx[i] = Math.cos(comb); groom.dy[i] = Math.sin(comb); groom.w[i] = 0;
+    groom.dx[i] = 1; groom.dy[i] = 0; groom.w[i] = 0;          // no turn from the flow
     groom.len[i] = 1; groom.dens[i] = 1; groom.clump[i] = 0; groom.lift[i] = 0;
   }
 }
 resetGroom();
-// Freeze: 0 free, 1 frozen. Brushes and flow arrows leave frozen areas as they are.
+// Freeze: 0 free, 1 frozen. Brushes and guide lines leave frozen areas as they are.
 const freeze = new Float32Array(N);
 // The way the coat lies before any brush: the fur's comb angle, or the flow arrows' field.
 const baseX = new Float32Array(N).fill(0), baseY = new Float32Array(N).fill(1);
-const effDir = (i) => {
-  const w = groom.w[i], x = (1 - w) * baseX[i] + w * groom.dx[i], y = (1 - w) * baseY[i] + w * groom.dy[i], l = Math.hypot(x, y) || 1;
-  return [x / l, y / l];
+// A brush stroke is kept as a turn from the flow (dx, dy: cos and sin of the turn; w: how much
+// of it), like an operator stacked on the arrows' Surface Comb: moving or adding an arrow still
+// turns combed fur, with the combing carried along on top of it.
+const effOf = (dx, dy, w, i) => {
+  const a = Math.atan2(baseY[i], baseX[i]) + w * Math.atan2(dy, dx);
+  return [Math.cos(a), Math.sin(a)];
 };
+const effDir = (i) => effOf(groom.dx[i], groom.dy[i], groom.w[i], i);
+// Store an absolute direction at i as its turn from the flow there.
+function setRel(i, x, y, w) {
+  const l = Math.hypot(x, y);
+  if (l < 1e-6) return;
+  let d = Math.atan2(y, x) - Math.atan2(baseY[i], baseX[i]);
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  groom.dx[i] = Math.cos(d); groom.dy[i] = Math.sin(d); groom.w[i] = w;
+}
+// Grooms saved before held absolute directions: turn them into turns from the current flow.
+function toRelative() { for (let i = 0; i < N; i++) if (groom.w[i] > 0) setRel(i, groom.dx[i], groom.dy[i], 1); }
 // Turn the hair at i toward direction (tx, ty) by share k of the angle between them. Turning
 // (not blending the two) lets it go all the way round, as Alt-comb needs.
 function turnTo(i, tx, ty, k) {
@@ -51,7 +65,7 @@ function turnTo(i, tx, ty, k) {
   const b = a + d * k;
   setDir(i, Math.cos(b), Math.sin(b));
 }
-const setDir = (i, x, y) => { const l = Math.hypot(x, y); if (l < 1e-6) return; groom.dx[i] = x / l; groom.dy[i] = y / l; groom.w[i] = 1; };
+const setDir = (i, x, y) => setRel(i, x, y, 1);
 
 const b8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
 function encode() {
@@ -67,10 +81,9 @@ function encode() {
 // What Painter bakes: the direction each point ends up with (arrows and brushes together).
 function encodeExport() {
   const out = encode();
-  if (!arrows.length) return out;
   for (let i = 0; i < N; i++) {
     const [ex, ey] = effDir(i), o = i * 8;
-    out[o] = b8((ex + 1) * 127.5); out[o + 1] = b8((ey + 1) * 127.5); out[o + 2] = 255;
+    out[o] = b8((ex + 1) * 127.5); out[o + 1] = b8((ey + 1) * 127.5); out[o + 2] = arrows.length ? 255 : out[o + 2];
   }
   return out;
 }
@@ -104,7 +117,8 @@ function decodeInto(bytes) {
 const MP = 1024, markPaint = new Uint8Array(MP * MP * 3);
 const undo = [], redo = [];
 let dirty = false;
-const snapshot = () => ({ g: encode(), a: JSON.stringify(arrows), pt: JSON.stringify(partings), f: Uint8Array.from(freeze, (v) => Math.round(v * 255)), mp: markPaint.slice() });
+const snapshot = () => ({ g: encode(), a: JSON.stringify(arrows), pt: JSON.stringify(partings), f: Uint8Array.from(freeze, (v) => Math.round(v * 255)), mp: markPaint.slice(),
+  cd: cardDens.slice(), cl: cardLen.slice(), ce: JSON.stringify(cardEdits) });
 function pushUndo() { undo.push(snapshot()); if (undo.length > 20) undo.shift(); redo.length = 0; syncButtons(); }
 function stepHistory(from, to) {
   if (!from.length) return;
@@ -112,6 +126,7 @@ function stepHistory(from, to) {
   const e = from.pop();
   decodeInto(e.g); arrows = JSON.parse(e.a); partings = JSON.parse(e.pt || "[]"); selArrow = null; renderBrush(); for (let i = 0; i < N; i++) freeze[i] = e.f[i] / 255; flowField();
   if (e.mp) { markPaint.set(e.mp); uploadMarks(); }
+  if (e.cd) { cardDens.set(e.cd); cardLen.set(e.cl); cardEdits = JSON.parse(e.ce); selCard = null; renderBrush(); saveCardsLocal(); }
   upload(); markDirty(); syncButtons();
 }
 
@@ -191,12 +206,17 @@ function normalAt(i) {
 }
 // pin: the arrows changed, so frozen areas are first fixed to the way they lie now.
 function flowField(pin = false) {
+  const pinned = [];
   if (pin) for (let i = 0; i < N; i++) {
     const fz = freeze[i];
     if (fz <= 0) continue;
     const [ex, ey] = effDir(i);
-    groom.dx[i] = ex; groom.dy[i] = ey; groom.w[i] = fz >= 0.5 ? 1 : Math.max(groom.w[i], fz * 2);
+    pinned.push([i, ex, ey, fz >= 0.5 ? 1 : Math.max(groom.w[i], fz * 2)]);
   }
+  flowBase();
+  for (const [i, ex, ey, w] of pinned) setRel(i, ex, ey, w);
+}
+function flowBase() {
   const cx = Math.cos(comb), cy = Math.sin(comb);
   for (let i = 0; i < N; i++) { baseX[i] = cx; baseY[i] = cy; }
   if (!arrows.length || !surf) return;
@@ -595,7 +615,7 @@ const lineCount = () => new Set(arrows.filter((A) => A.line).map((A) => A.line))
 const flowStatus = () => {
   const nl = lineCount(), na = arrows.filter((A) => !A.line).length;
   const msg = [na ? `${na} flow arrow${na === 1 ? "" : "s"}` : "", nl ? `${nl} guide line${nl === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
-  status(msg ? `${msg}.` : "No flow arrows or guide lines.");
+  status(msg ? `${msg}.` : "No guide lines.");
 };
 
 // ---- OBJ ------------------------------------------------------------------------------
@@ -713,7 +733,7 @@ function applyFur(S0) {
   while (palette.length < 4) palette.push(palette[0]);
   const old = comb;
   comb = ((mat.ground.angle ?? 90) * Math.PI) / 180;
-  if (old !== comb) { for (let i = 0; i < N; i++) if (!groom.w[i]) { groom.dx[i] = Math.cos(comb); groom.dy[i] = Math.sin(comb); } flowField(); }
+  if (old !== comb) flowField();
   makeMarks();
   makeMats();
   upload();
@@ -774,9 +794,24 @@ void main() {
     // strands toward their clump's centre, then test the strand in that cell.
     vec2 qs = q - d * h * uLean * len * (1.0 - 0.75 * lift);
     qs += vec2(-d.y, d.x) * sin(h * 9.0 + hash(floor(qs)) * 6.28) * uCurl * h * 0.6;
-    float cs = 6.0, k = clamp(clump * h * 0.85, 0.0, 0.85);
-    vec2 cc = (floor(qs / cs) + 0.5) * cs;
-    qs = (qs - cc * k) / (1.0 - k);
+    // Clumps gather round scattered centres (the nearest of a jittered set, as Voronoi cells), so
+    // they are irregular tufts rather than a grid of squares across the layout; the hair's lean
+    // draws each one out along the way it lies.
+    float cs = 6.0, k = clamp(clump * h * 0.8, 0.0, 0.75);
+    if (k > 0.0) {
+      vec2 lq = qs / cs, g0 = floor(lq), best = g0 + 0.5;
+      float bd = 1e9;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 g = g0 + vec2(float(i), float(j));
+        vec2 pt = g + 0.1 + 0.8 * vec2(hash(g + 3.17), hash(g + 7.71));
+        vec2 dd = lq - pt; float e = dot(dd, dd);
+        if (e < bd) { bd = e; best = pt; }
+      }
+      // gathered across the way the hair lies (tips meet), only a little along it, so no stars
+      vec2 cc = best * cs, rel = qs - cc, ay = vec2(-d.y, d.x);
+      float al = dot(rel, d) / (1.0 - 0.3 * k), ac = dot(rel, ay) / (1.0 - k);
+      qs = cc + d * al + ay * ac;
+    }
     vec2 cell = floor(qs), f = fract(qs);
     float r1 = hash(cell), r2 = hash(cell + 17.0), r3 = hash(cell + 31.0), r4 = hash(cell + 57.0);
     if (r4 > dens) discard;
@@ -869,7 +904,11 @@ void main() {
   o = vec4(pow(lin * 1.25, vec3(1.0 / 2.2)), clamp((c.a - 0.08) / 0.5, 0.0, 1.0));
 }`;
 const cardProg = program(VS_CARD, FS_CARD);
-const cardOpt = { show: false, count: 4000, length: 3, width: 1, lift: 10, seed: 3 };
+const cardOpt = { show: false, ...CARD_DEFAULTS, layers: layerDefaults(), preset: "As made" };
+// The card brushes (Card density, Card length: 1 as made, 0..3) and cards removed or reshaped by
+// hand (Card tool), kept apart from the groom: they only change the cards.
+const cardDens = new Float32Array(N).fill(1), cardLen = new Float32Array(N).fill(1);
+let cardEdits = { del: [], pin: [] }, selCard = null;
 let cards = null, cardVao = null, cardKey = "", atlas = null, atlasKey = "", cardTimer = 0;
 const tAtlas = (() => {
   const t = gl.createTexture();
@@ -881,7 +920,9 @@ const tAtlas = (() => {
 })();
 // The hair's length on the model (the same tile length the baker uses, over the tiles across).
 const furLen = () => ((0.015 + 0.13 * (mat.ground.puff ?? 0.6)) / tiles) * (mesh ? mesh.worldPerUV : 1);
-const cardText = () => `${cards.cards} cards, ${cards.idx.length / 3} triangles: ${KINDS.map((K, k) => `${K.name.toLowerCase()} ${cards.layers[k]}`).join(", ")}.`;
+const cardText = () => `${cards.cards} cards, ${cards.idx.length / 3} triangles: ${KINDS.map((K, k) => `${K.name.toLowerCase()} ${cards.layers[k]}`).join(", ")}.`
+  + (cards.cut ? ` Fewer than the ${cardOpt.count} asked for, to stay inside the triangle budget.` : "")
+  + (cardEdits.pin.length || cardEdits.del.length ? ` Edited by hand: ${cardEdits.pin.length} reshaped, ${cardEdits.del.length} removed.` : "");
 function scheduleCards() { if (cardOpt.show) { clearTimeout(cardTimer); cardTimer = setTimeout(makeCards, 250); } }
 function makeCards() {
   if (!mesh || !surf) return;
@@ -896,7 +937,15 @@ function makeCards() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
     gl.generateMipmap(gl.TEXTURE_2D);
   }
-  cards = buildCards({ surf, S, effDir, normalAt, groom, amounts, furLen: furLen(), colourAt }, cardOpt);
+  const g2 = mat.ground;
+  cards = buildCards({ surf, S, effDir, normalAt, groom, amounts, furLen: furLen(), colourAt, curl: g2.curl ?? 0, curlSize: g2.curlSize ?? 1,
+    clump: g2.clump ?? 0, cardDens, cardLen, edits: cardEdits }, cardOpt);
+  if (selCard) selCard = cards.recs.find((R) => R.id && R.id === selCard.id) || null;
+  sendCards();
+  saveCardsLocal();
+}
+// The cards' triangles to the GPU (after building, or while one is reshaped by hand).
+function sendCards() {
   if (!cardVao) cardVao = { vao: gl.createVertexArray(), b: [gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer(), gl.createBuffer()] };
   gl.bindVertexArray(cardVao.vao);
   [["aP", cards.pos, 3], ["aN", cards.nrm, 3], ["aUV", cards.uv, 2], ["aC", cards.col, 3]].forEach(([name, data, size], k) => {
@@ -1217,7 +1266,7 @@ function drawArrows(mvp, model) {
     const w = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
     return [((x / w) * 0.5 + 0.5) * ov.width, (0.5 - (y / w) * 0.5) * ov.height];
   };
-  const on = brush.tool === "arrows", L = ARROW_LEN;
+  const on = brush.tool === "lines", L = ARROW_LEN;
   const one = (A, live) => {
     if (A === selArrow && !live) {
       // Its reach: a ring on the surface round the foot.
@@ -1293,10 +1342,95 @@ function drawArrows(mvp, model) {
     }
   }
   if (dragArrow && dragArrow.arrow) { one(dragArrow.arrow, true); if ($("mirror").checked) one(mirrored(dragArrow.arrow), true); }
+  // The selected card: its outline and centre line.
+  if (selCard && cardOpt.show && brush.tool === "card") {
+    const R = selCard, ed = (s) => R.pts.map((P, k) => proj(P.map((x, q) => x + R.sides[k][q] * R.wid[k] * s)));
+    const a = ed(-1), b = ed(1), c = R.pts.map(proj);
+    ovx.globalAlpha = 1;
+    for (const [col, wd] of [["rgba(0,0,0,.65)", 4], ["#ffd166", 1.8]]) {
+      ovx.strokeStyle = col; ovx.lineWidth = wd * dpr; ovx.lineJoin = ovx.lineCap = "round";
+      ovx.beginPath(); a.forEach((q, k) => (k ? ovx.lineTo(q[0], q[1]) : ovx.moveTo(q[0], q[1])));
+      for (let k = b.length - 1; k >= 0; k--) ovx.lineTo(b[k][0], b[k][1]);
+      ovx.closePath(); ovx.stroke();
+    }
+    ovx.setLineDash([3 * dpr, 3 * dpr]); ovx.strokeStyle = "#ffd166"; ovx.lineWidth = 1 * dpr;
+    ovx.beginPath(); c.forEach((q, k) => (k ? ovx.lineTo(q[0], q[1]) : ovx.moveTo(q[0], q[1]))); ovx.stroke(); ovx.setLineDash([]);
+    ovx.fillStyle = "#ffd166"; const t = c[c.length - 1]; ovx.beginPath(); ovx.arc(t[0], t[1], 4 * dpr, 0, 6.283); ovx.fill();
+  }
   ovx.globalAlpha = 1;
 }
 let selArrow = null, edit = null;
 const ARROW_LEN = 0.065;
+// The card nearest the pointer on screen (its centre line within a few pixels), facing the viewer.
+function cardAt(e) {
+  if (!cards || !cards.recs) return null;
+  const { mvp, model } = matrices(), r = canvas.getBoundingClientRect(), sx = canvas.width / r.width;
+  const x = (e.clientX - r.left) * sx, y = (e.clientY - r.top) * sx;
+  let best = null, bd = 9 * sx, bz = Infinity;
+  const proj = (p) => {
+    const X = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12], Y = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13], W = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
+    return [((X / W) * 0.5 + 0.5) * canvas.width, (0.5 - (Y / W) * 0.5) * canvas.height, W];
+  };
+  for (const R of cards.recs) {
+    if (model[2] * R.n[0] + model[6] * R.n[1] + model[10] * R.n[2] < -0.1) continue;
+    let a = proj(R.pts[0]);
+    for (let k = 1; k < R.pts.length; k++) {
+      const b = proj(R.pts[k]), ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / l2));
+      const d = Math.hypot(a[0] + ex * t - x, a[1] + ey * t - y), z = a[2] + (b[2] - a[2]) * t;
+      // Nearest on screen, and of cards about as near, the one in front.
+      if (d < bd - 1.5 * sx || (d < bd + 1.5 * sx && z < bz)) { bd = Math.min(bd, d); bz = z; best = R; }
+      a = b;
+    }
+  }
+  return best;
+}
+// A card about to be reshaped becomes a kept card (its shape stored with the groom).
+function pinCard(R) {
+  if (R.pinned) return;
+  R.pinned = true; R.id = `c${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+}
+function storePin(R) {
+  const rec = { k: R.k, c: R.c, root: R.root, pts: R.pts, sides: R.sides, wid: R.wid, cols: R.cols, n: R.n, tile: R.tile, flip: R.flip };
+  const j = cardEdits.pin.findIndex((P) => P.id === R.id);
+  const copy = JSON.parse(JSON.stringify(rec));
+  if (j >= 0) cardEdits.pin[j].rec = copy; else cardEdits.pin.push({ id: R.id, rec: copy });
+}
+// Bend a card: its tip moves with the pointer (dx, dy in screen pixels from where the drag
+// started), the root stays, the points between follow more toward the tip; each segment keeps
+// its length, so the card bends instead of stretching.
+function bendCard(R, from, dx, dy) {
+  const { model } = matrices(), tip = from[from.length - 1];
+  const z = model[2] * tip[0] + model[6] * tip[1] + model[10] * tip[2];
+  const perPx = (2 * Math.max(0.1, cam.dist - z) * Math.tan(0.3)) / Math.max(1, canvas.clientHeight);
+  const vx = dx * perPx, vy = -dy * perPx;
+  const move = [model[0] * vx + model[1] * vy, model[4] * vx + model[5] * vy, model[8] * vx + model[9] * vy];
+  const n = from.length - 1, seg = [];
+  for (let k = 1; k <= n; k++) seg.push(Math.hypot(...from[k].map((v, q) => v - from[k - 1][q])));
+  const want = from.map((P, k) => P.map((v, q) => v + move[q] * Math.pow(k / n, 1.6)));
+  const out = [from[0].slice()];
+  for (let k = 1; k <= n; k++) {
+    const d = want[k].map((v, q) => v - out[k - 1][q]), l = Math.hypot(...d) || 1;
+    out.push(out[k - 1].map((v, q) => v + (d[q] / l) * seg[k - 1]));
+  }
+  R.pts = out;
+  R.sides = out.map((P, k) => {
+    const a = out[Math.max(0, k - 1)], b = out[Math.min(n, k + 1)], t = b.map((v, q) => v - a[q]), tl = Math.hypot(...t) || 1;
+    const s0 = R.sides[k], kd = (s0[0] * t[0] + s0[1] * t[1] + s0[2] * t[2]) / (tl * tl);
+    const sd = s0.map((v, q) => v - kd * t[q]), sl = Math.hypot(...sd) || 1;
+    return sd.map((v) => v / sl);
+  });
+}
+function deleteCard() {
+  const R = selCard;
+  if (!R) return;
+  pushUndo();
+  // A reshaped card loses its kept shape, and the card it took the place of goes too.
+  if (R.pinned) cardEdits.pin = cardEdits.pin.filter((P) => P.id !== R.id);
+  cardEdits.del.push({ k: R.k, p: R.root });
+  selCard = null; markDirty(); saveCardsLocal(); makeCards(); renderBrush();
+  status("Card removed.");
+}
 // The arrow whose head is nearest the pointer on screen (within a few pixels), if any.
 function headAt(e) {
   const { mvp, model } = matrices(), r = canvas.getBoundingClientRect(), sx = canvas.width / r.width;
@@ -1422,8 +1556,7 @@ function pick(clientX, clientY, mirror = false) {
 // ---- Brushes ---------------------------------------------------------------------------------
 
 const TOOLS = [
-  ["arrows", "Flow arrows", "Drag on the model to lay an arrow the way the hair should run. The whole coat follows the arrows, blending between them: a few on the back, flanks, legs and head are enough. Drag an arrow's dot to move it, its head to turn it. Click a dot to select it: set how far it reaches, or press Delete to remove it. Then refine with Comb."],
-  ["lines", "Guide lines", "Draw along the model the way the hair runs (down the back, round a shoulder): the hair follows the whole curve, and the coat blends between your lines and arrows. Click a line to remove it."],
+  ["lines", "Guide lines", "Draw along the model the way the hair runs (down the back, round a shoulder): the hair follows the whole curve, and the coat blends between your lines. A short flick makes a single arrow, for a small turn: drag its dot to move it, its head to turn it, click its dot to select it (set its reach, or Delete). Click a line to remove it."],
   ["parting", "Parting lines", "Draw a line the hair should part along, such as down the spine or round the face: the flow on each side is worked out on its own, with a clean edge between, so arrows on one side do not bend the other. Click a line to remove it."],
   ["comb", "Comb", "Drag the way the hair should lie."],
   ["part", "Part", "Draw a parting: the hair falls away from the line on both sides."],
@@ -1434,14 +1567,17 @@ const TOOLS = [
   ["fluff", "Fluff", "Lifts the hair up off the surface. Set how much with Amount."],
   ["len", "Length", "Drag to grow the hair longer, Alt-drag to cut it shorter."],
   ["dens", "Density", "Drag to thin the coat, Alt-drag to fill it back in."],
-  ["freeze", "Freeze", "Paint areas the other brushes and the flow arrows must leave alone, such as the face or paws. Frozen areas show blue. Alt-drag to unfreeze."],
+  ["freeze", "Freeze", "Paint areas the other brushes and the guide lines must leave alone, such as the face or paws. Frozen areas show blue. Alt-drag to unfreeze."],
   ["erase", "Erase", "Back to the plain coat under the brush."],
+  ["card", "Card", "Click a hair card to select it, then drag to bend it: the tip follows the pointer, the root stays put. Delete (or Alt-click) removes a card. Reshaped and removed cards stay that way when you change the card settings."],
+  ["cdens", "Card density", "Drag for more cards here, Alt-drag for fewer. Only the cards change, not the baked fur."],
+  ["clen", "Card length", "Drag to make the cards here longer, Alt-drag shorter. Only the cards change, not the baked fur."],
   ["stripe", "Stripe", "Draw a stripe: it swells in the middle and tapers to points at both ends, as tiger stripes do. Size sets its width. Alt-draw cuts a gap through the stripes instead."],
   ["ink", "Ink", "Paint the markings colour (Ink), for the dark rims round the eyes, the nose, the ear backs. Alt-drag takes ink away."],
   ["pale", "Pale", "Paint the pale colour, for white cheeks, muzzle, the spots over the eyes, belly and inner legs. Stripes still show through it. Alt-drag takes it away."],
   ["unmark", "Clear marks", "Clears the made markings and your painting under the brush, back to the plain coat, so you can draw your own (the face, say). Alt-drag brings the made markings back."],
 ];
-const MARK_TOOLS = ["stripe", "ink", "pale", "unmark"];
+const MARK_TOOLS = ["stripe", "ink", "pale", "unmark"], CARD_TOOLS = ["card", "cdens", "clen"];
 const brush = { lazy: 30, tool: "comb", size: 40, strength: 0.5, amount: { clump: 0.7, fluff: 0.6, len: 1.4, dens: 0.4 }, exact: false };
 const noiseF = (() => {
   // A smooth noise field over the layout, for the Noise brush.
@@ -1485,6 +1621,8 @@ function dab(c, R, d, inv, tool = brush.tool) {
     if (t === "freeze") { freeze[i] += ((ctrl ? 0 : 1) - freeze[i]) * Math.min(1, f * 1.6); continue; }
     f *= 1 - freeze[i];
     if (f <= 0) continue;
+    if (t === "cdens") { cardDens[i] = Math.min(3, Math.max(0, cardDens[i] + (ctrl ? -1 : 1) * f * 0.4)); continue; }
+    if (t === "clen") { cardLen[i] = Math.min(3, Math.max(0.1, cardLen[i] + (ctrl ? -1 : 1) * f * 0.25)); continue; }
     if (t === "comb" && d) {
       turnTo(i, d[0], d[1], Math.min(1, f * 0.9));
     } else if (t === "part" && d) {
@@ -1503,7 +1641,7 @@ function dab(c, R, d, inv, tool = brush.tool) {
         const xx = Math.min(S - 1, Math.max(0, Math.round(x + p))), yy = Math.min(S - 1, Math.max(0, Math.round(y + q))), j = yy * S + xx;
         if (!groom.cover[j]) continue;
         const w = src.w[j];
-        sx += (1 - w) * baseX[j] + w * src.dx[j]; sy += (1 - w) * baseY[j] + w * src.dy[j];
+        const e = effOf(src.dx[j], src.dy[j], w, j); sx += e[0]; sy += e[1];
         sl += src.len[j]; sd += src.dens[j]; sc += src.clump[j]; sf += src.lift[j]; n++;
       }
       if (!n) continue;
@@ -1524,6 +1662,7 @@ function dab(c, R, d, inv, tool = brush.tool) {
       const k = Math.min(1, f * 0.6);
       groom.w[i] *= 1 - k; groom.len[i] += (1 - groom.len[i]) * k; groom.dens[i] += (1 - groom.dens[i]) * k;
       groom.clump[i] *= 1 - k; groom.lift[i] *= 1 - k;
+      cardDens[i] += (1 - cardDens[i]) * k; cardLen[i] += (1 - cardLen[i]) * k;
     }
   }
 }
@@ -1603,10 +1742,24 @@ function uvRadius(at, px, mirror = false) {
   const o = i * 3, { model } = matrices(mirror), P = surf.pos;
   const z = model[2] * P[o] + model[6] * P[o + 1] + model[10] * P[o + 2] + model[14];
   const perPx = (2 * Math.max(0.1, cam.dist - z) * Math.tan(0.3)) / Math.max(1, canvas.clientHeight);
-  const lu = Math.hypot(surf.tu[o], surf.tu[o + 1], surf.tu[o + 2]), lv = Math.hypot(surf.tv[o], surf.tv[o + 1], surf.tv[o + 2]);
+  // The surface's change per u and v is in the mesh's own units; the view scales the mesh to a
+  // common size (the model matrix), so measure it in the same units as the pixels.
+  const sc = Math.hypot(model[0], model[1], model[2]) || 1;
+  const lu = sc * Math.hypot(surf.tu[o], surf.tu[o + 1], surf.tu[o + 2]), lv = sc * Math.hypot(surf.tv[o], surf.tv[o + 1], surf.tv[o + 2]);
   return Math.max(0.0005, Math.min(0.25, (px * perPx) / Math.max(1e-6, Math.sqrt(lu * lv))));
 }
-function brushRadiusUV(e, at, mirror) { return Math.max(0.002, uvRadius(at, brush.size, mirror)); }
+// The brush's size on the map, measured on the surface under the pointer: the map points a brush
+// width away on screen (right and down). Measured this way it holds on stretched layouts and where
+// pieces of the layout are stacked (there the map remembers only one of them).
+function brushRadiusUV(e, at, mirror) {
+  const r = brush.size, d = [];
+  for (const [ox, oy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+    const q = pick(e.clientX + ox, e.clientY + oy, mirror);
+    if (q) { const du = Math.abs(q[0] - at[0]), dv = Math.abs(q[1] - at[1]); if (du < 0.5 && dv < 0.5) d.push(Math.hypot(du, dv)); }
+  }
+  if (d.length >= 2) { d.sort((a, b) => a - b); return Math.max(0.002, Math.min(0.25, d[Math.floor((d.length - 1) / 2)])); }
+  return Math.max(0.002, uvRadius(at, r, mirror));
+}
 function strokeTo(e, si, mirror) {
   const at = pick(e.clientX, e.clientY, mirror);
   if (!at) { strokes[si] = null; return false; }
@@ -1629,7 +1782,7 @@ let mode = null, last = null, painted = false;
 const ring = $("ring");
 function showRing(e) {
   const r = canvas.getBoundingClientRect();
-  const flowTool = brush.tool === "arrows" || brush.tool === "lines" || brush.tool === "parting";
+  const flowTool = brush.tool === "lines" || brush.tool === "parting" || brush.tool === "card";
   // Shift: Smooth (green); Alt: the opposite (red, dashed).
   ring.style.borderColor = e.shiftKey ? "rgba(120,230,140,.9)" : e.altKey || e.ctrlKey ? "rgba(255,120,110,.9)" : "rgba(255,255,255,.75)";
   ring.style.borderStyle = !e.shiftKey && (e.altKey || e.ctrlKey) ? "dashed" : "solid";
@@ -1647,20 +1800,26 @@ canvas.addEventListener("pointerdown", (e) => {
     painted = strokeTo(e, 0, false) || painted;
     if ($("mirror").checked) painted = strokeTo(e, 1, true) || painted;
     if (painted) { upload(); markDirty(); }
-  } else if (mesh && brush.tool === "arrows") {
-    const hk = headAt(e), k = hk >= 0 ? -1 : arrowAt(e), at = pick(e.clientX, e.clientY);
-    if (hk >= 0 || k >= 0) {
-      const A = arrows[hk >= 0 ? hk : k];
+  } else if (mesh && brush.tool === "card") {
+    const R = cardOpt.show && cards ? cardAt(e) : null;
+    if (R && (e.altKey || e.ctrlKey)) { selCard = R; deleteCard(); mode = null; }
+    else if (R) {
+      selCard = R; mode = "cardbend";
+      edit = { R, x: e.clientX, y: e.clientY, moved: false, pts: R.pts.map((q) => q.slice()) };
+      renderBrush(); frame();
+    } else { mode = "orbit"; edit = { x: e.clientX, y: e.clientY, deselect: true }; }
+  } else if (mesh && brush.tool === "lines") {
+    // A single arrow first (its head turns it, its dot moves it), then a line to remove, then a new line.
+    const hk = headAt(e), ka = hk >= 0 ? -1 : arrowAt(e);
+    const k = hk >= 0 || ka >= 0 ? -1 : arrowAt(e, true), at = pick(e.clientX, e.clientY);
+    if (hk >= 0 || ka >= 0) {
+      const A = arrows[hk >= 0 ? hk : ka];
       mode = hk >= 0 ? "turn" : "move";
       edit = { A, twin: $("mirror").checked ? twinOf(A) : null, x: e.clientX, y: e.clientY, moved: false };
-    } else if (at) { mode = "arrow"; dragArrow = { from: at, arrow: null, x: e.clientX, y: e.clientY }; }
-    else mode = "orbit";
-  } else if (mesh && brush.tool === "lines") {
-    const k = arrowAt(e, true), at = pick(e.clientX, e.clientY);
-    if (k >= 0) {
+    } else if (k >= 0) {
       const id = arrows[k].line;
       pushUndo(); arrows = arrows.filter((A) => A.line !== id); flowField(true); upload(); markDirty(); mode = null; syncButtons(); flowStatus();
-    } else if (at) { mode = "line"; dragLine = { screen: [[e.clientX, e.clientY]], lazy: [e.clientX, e.clientY], cur: [e.clientX, e.clientY] }; }
+    } else if (at) { mode = "line"; dragLine = { from: at, screen: [[e.clientX, e.clientY]], lazy: [e.clientX, e.clientY], cur: [e.clientX, e.clientY] }; }
     else mode = "orbit";
   } else if (mesh && brush.tool === "stripe") {
     if (pick(e.clientX, e.clientY)) { mode = "stripe"; dragLine = { screen: [[e.clientX, e.clientY]], lazy: [e.clientX, e.clientY], cur: [e.clientX, e.clientY], inv: e.altKey || e.ctrlKey }; }
@@ -1685,8 +1844,15 @@ canvas.addEventListener("pointermove", (e) => {
   if (!mode) return;
   const dx = (e.clientX - last[0]) / canvas.clientWidth, dy = (e.clientY - last[1]) / canvas.clientHeight;
   last = [e.clientX, e.clientY];
-  if (mode === "orbit") { cam.yaw += dx * 4; cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch + dy * 3)); frame(); }
+  if (mode === "orbit") { if (edit && edit.deselect) edit.deselect = false; cam.yaw += dx * 4; cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch + dy * 3)); frame(); }
   else if (mode === "light") { cam.lightAz -= dx * 4; cam.lightEl = Math.max(0.05, Math.min(1.5, cam.lightEl - dy * 3)); frame(); }
+  else if (mode === "cardbend") {
+    if (!edit.moved && Math.hypot(e.clientX - edit.x, e.clientY - edit.y) < 3) return;
+    if (!edit.moved) { pushUndo(); edit.moved = true; pinCard(edit.R); }
+    bendCard(edit.R, edit.pts, e.clientX - edit.x, e.clientY - edit.y);
+    const m = meshOf(cards.recs);
+    Object.assign(cards, m); sendCards();
+  }
   else if (mode === "arrow") {
     const at = pick(e.clientX, e.clientY);
     if (at && Math.hypot(e.clientX - dragArrow.x, e.clientY - dragArrow.y) > 6) dragArrow.arrow = arrowFrom(dragArrow.from, at) || dragArrow.arrow;
@@ -1758,7 +1924,30 @@ const endDrag = () => {
     }
     dragLine = null; frame();
   }
-  if (mode === "line") {
+  if (mode === "cardbend") {
+    if (edit.moved) { storePin(edit.R); markDirty(); saveCardsLocal(); const cc = $("cardCount"); if (cc) cc.textContent = cardText(); }
+    edit = null;
+  }
+  if (mode === "orbit" && edit && edit.deselect) { selCard = null; renderBrush(); frame(); }
+  if (mode === "orbit") edit = null;
+  // A short flick with Guide lines: a single arrow.
+  const flick = mode === "line" && dragLine && (() => {
+    const P = dragLine.screen.concat([dragLine.cur]);
+    let L = 0;
+    for (let k = 1; k < P.length; k++) L += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
+    return L > 6 && L < 45 ? P[P.length - 1] : null;
+  })();
+  if (flick) {
+    const to = pick(flick[0], flick[1]), A = to ? arrowFrom(dragLine.from, to) : null;
+    if (A) {
+      pushUndo();
+      arrows.push(A);
+      if ($("mirror").checked) arrows.push(mirrored(A));
+      flowField(true); upload(); markDirty(); flowStatus(); renderBrush();
+    }
+    dragLine = null; frame();
+  }
+  if (mode === "line" && dragLine) {
     const line = dragLine ? lineFrom(strokeUVs(dragLine)) : [];
     if (line.length) {
       pushUndo();
@@ -1781,7 +1970,8 @@ addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.type !== "range") return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); stepHistory(e.shiftKey ? redo : undo, e.shiftKey ? undo : redo); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); stepHistory(redo, undo); }
-  else if ((e.key === "Delete" || e.key === "Backspace") && selArrow && brush.tool === "arrows") { e.preventDefault(); removeArrow(selArrow); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && selArrow && brush.tool === "lines") { e.preventDefault(); removeArrow(selArrow); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && selCard && brush.tool === "card") { e.preventDefault(); deleteCard(); }
   else if (e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) { $("showFlow").checked = !$("showFlow").checked; frame(); }
   else if (e.key === "[" || e.key === "]") { brush.size = Math.max(5, Math.min(200, Math.round(brush.size * (e.key === "]" ? 1.15 : 1 / 1.15)))); renderBrush(); }
 });
@@ -1804,12 +1994,16 @@ function renderTools() {
   host.textContent = "";
   for (const [k, label] of TOOLS) {
     if (k === "stripe") host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Markings" }));
+    if (k === "card") host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Cards" }));
     const b = document.createElement("button");
     b.textContent = label; b.className = brush.tool === k ? "on" : "";
     b.onclick = () => {
       brush.tool = k;
       // Picking a flow tool shows the arrows and lines again, so you see what you edit.
-      if (k === "arrows" || k === "lines" || k === "parting") $("showFlow").checked = true;
+      if (k === "lines" || k === "parting") $("showFlow").checked = true;
+      // The card tools need the cards on screen.
+      if (CARD_TOOLS.includes(k) && !cardOpt.show) { cardOpt.show = true; renderCards(); makeCards(); saveCardsLocal(); }
+      if (k !== "card") selCard = null;
       renderTools(); renderBrush(); upload();
     };
     host.append(b);
@@ -1833,16 +2027,36 @@ function renderBrush() {
     frame();
     return;
   }
-  if (brush.tool === "arrows" || brush.tool === "lines") {
-    const ln = brush.tool === "lines";
-    const b = Object.assign(document.createElement("button"), { textContent: ln ? "Remove all lines" : "Remove all arrows" });
+  if (brush.tool === "card") {
+    const add = (label, fn, on = true) => { const b = Object.assign(document.createElement("button"), { textContent: label, disabled: !on }); b.onclick = fn; host.append(b); };
+    add("Remove card", () => deleteCard(), !!selCard);
+    add("Reset card shape", () => {
+      if (!selCard || !selCard.pinned) return;
+      pushUndo(); cardEdits.pin = cardEdits.pin.filter((P) => P.id !== selCard.id); selCard = null;
+      markDirty(); saveCardsLocal(); makeCards(); renderBrush();
+    }, !!(selCard && selCard.pinned));
+    add("Undo all card edits", () => {
+      if (!cardEdits.pin.length && !cardEdits.del.length) return;
+      pushUndo(); cardEdits = { del: [], pin: [] }; selCard = null; markDirty(); saveCardsLocal(); makeCards(); renderBrush();
+    }, !!(cardEdits.pin.length || cardEdits.del.length));
+    $("toolHint").textContent = TOOLS.find((x) => x[0] === "card")[2];
+    frame();
+    return;
+  }
+  if (brush.tool === "lines") {
+    const b = Object.assign(document.createElement("button"), { textContent: "Remove all lines" });
     b.onclick = () => {
-      const keep = arrows.filter((A) => !!A.line !== ln);
+      const keep = arrows.filter((A) => !A.line);
       if (keep.length === arrows.length) return;
       pushUndo(); arrows = keep; flowField(true); upload(); markDirty(); flowStatus();
     };
     host.append(b);
-    if (!ln && selArrow && arrows.includes(selArrow)) {
+    if (arrows.some((A) => !A.line)) {
+      const b2 = Object.assign(document.createElement("button"), { textContent: "Remove all arrows" });
+      b2.onclick = () => { pushUndo(); arrows = arrows.filter((A) => A.line); selArrow = null; flowField(true); upload(); markDirty(); flowStatus(); renderBrush(); };
+      host.append(b2);
+    }
+    if (selArrow && arrows.includes(selArrow)) {
       let t = 0;
       slider(host, "Reach", selArrow.r || REACH, 0.02, 0.3, 0.01, (v) => {
         selArrow.r = v;
@@ -1868,6 +2082,14 @@ function renderBrush() {
     host.append(c);
     if (brush.exact && t === "len") slider(host, "Length", brush.amount.len, 0.05, 2, 0.05, (v) => { brush.amount.len = v; }, (v) => `${v.toFixed(2)}×`);
     if (brush.exact && t === "dens") slider(host, "Density", brush.amount.dens, 0, 1, 0.05, (v) => { brush.amount.dens = v; }, (v) => `${Math.round(v * 100)}%`);
+  }
+  if (t === "cdens" || t === "clen") {
+    const b = Object.assign(document.createElement("button"), { textContent: "Clear card painting" });
+    b.onclick = () => {
+      if (!cardDens.some((v) => v !== 1) && !cardLen.some((v) => v !== 1)) return;
+      pushUndo(); cardDens.fill(1); cardLen.fill(1); markDirty(); saveCardsLocal(); makeCards();
+    };
+    host.append(b);
   }
   if (MARK_TOOLS.includes(t)) {
     const b = Object.assign(document.createElement("button"), { textContent: "Remove all painted marks" });
@@ -1902,8 +2124,8 @@ $("open").onclick = () => $("file").click();
 // point of the new surface. Brush work is painted on the UVs and cannot move to other UVs.
 $("saveGroom").onclick = async () => {
   if (!mesh) return;
-  const data = { kind: "motif-loom-groom", version: 1, S, tiles, uvSig: mesh.uvSig, arrows, partings, groom: b64(encode()),
-    freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, marks: await marksPNG() };
+  const data = { kind: "motif-loom-groom", version: 1, rel: 1, S, tiles, uvSig: mesh.uvSig, arrows, partings, groom: b64(encode()),
+    freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, marks: await marksPNG(), cards: cardSave() };
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })),
     download: `${(G || "groom").replace(/[^\w.-]+/g, "_")}.groom.json` });
   document.body.append(a); a.click(); a.remove();
@@ -1928,14 +2150,16 @@ $("groomFile").onchange = async (e) => {
       for (let i = 0; i < N; i++) freeze[i] = fz ? fz[i] / 255 : 0;
       await readMarksPNG(d.marks);
       if (d.tiles) { tiles = d.tiles; renderView(); makeMats(); }
+      if (cardLoad(d.cards)) { renderCards(); renderBrush(); }
       flowField();
+      if (!d.rel) toRelative();              // saved before strokes were turns from the flow
       status(`Groom loaded: ${f.name}.`);
     } else {
       arrows = (d.arrows || []).map(onSurface).filter(Boolean);
       partings = (d.partings || []).map((pl) => ({ id: pl.id, pts: pl.pts.map(onSurface).filter(Boolean) })).filter((pl) => pl.pts.length > 1);
       flowField(true);
       status(arrows.length ? `Different model: brought over ${arrows.length} flow arrow${arrows.length === 1 ? "" : "s"}. Brush work only loads onto the same model.`
-        : "Different model, and that groom has no flow arrows to bring over.");
+        : "Different model, and that groom has no guide lines to bring over.");
     }
     upload(); markDirty(); syncButtons(); frame();
   } catch (err) { status(String(err.message || err)); }
@@ -1982,7 +2206,7 @@ $("bake").onclick = async () => {
     bakeId = Date.now();
     await put("groom.bin", encodeExport());
     const stripes = undefined;   // markings lie as Painter tiles them, so no stripe coordinates
-    await put("groom.json", JSON.stringify({ S, T: tiles, bakeId, arrows, partings, edit: arrows.length ? editLayer() : undefined, freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, stripes, marks: await marksPNG() }));
+    await put("groom.json", JSON.stringify({ S, T: tiles, bakeId, arrows, partings, edit: editLayer(), rel: 1, freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, stripes, marks: await marksPNG(), cards: cardSave() }));
     dirty = false;
     status("Sent. Painter is baking…");
     waitForPainter(bakeId);
@@ -2045,18 +2269,68 @@ function renderCards() {
   const host = $("cardOpts");
   host.textContent = "";
   const c = Object.assign(document.createElement("label"), { className: "check" }), box = Object.assign(document.createElement("input"), { type: "checkbox", checked: cardOpt.show });
-  box.onchange = () => { cardOpt.show = box.checked; if (box.checked) makeCards(); else frame(); renderCards(); };
+  box.onchange = () => { cardOpt.show = box.checked; if (box.checked) makeCards(); else { selCard = null; frame(); } renderCards(); saveCardsLocal(); };
   c.append(box, " Show hair cards");
   host.append(c);
   if (!cardOpt.show) return;
-  const again = () => { clearTimeout(cardTimer); cardTimer = setTimeout(makeCards, 120); };
-  slider(host, "Cards", cardOpt.count, 200, 30000, 100, (v) => { cardOpt.count = v; again(); }, (v) => `${v}`);
-  slider(host, "Length", cardOpt.length, 0.5, 10, 0.25, (v) => { cardOpt.length = v; again(); }, (v) => `${v.toFixed(2)}×`);
-  slider(host, "Width", cardOpt.width, 0.2, 3, 0.05, (v) => { cardOpt.width = v; again(); }, (v) => `${v.toFixed(2)}×`);
-  slider(host, "Lift", cardOpt.lift, 0, 80, 1, (v) => { cardOpt.lift = v; again(); }, (v) => `${v}°`);
-  slider(host, "Seed", cardOpt.seed, 1, 99, 1, (v) => { cardOpt.seed = v; again(); }, (v) => `${v}`);
+  const again = () => { cardOpt.preset = "Custom"; $("cardPreset").value = "Custom"; clearTimeout(cardTimer); cardTimer = setTimeout(makeCards, 120); };
+  // Presets.
+  const pr = Object.assign(document.createElement("label"), { className: "row" }), sel = Object.assign(document.createElement("select"), { id: "cardPreset" });
+  sel.style.gridColumn = "span 2";
+  for (const name of [...Object.keys(CARD_PRESETS), "Custom"]) sel.append(new Option(name, name));
+  sel.value = cardOpt.preset || "Custom";
+  sel.onchange = () => {
+    if (sel.value === "Custom") return;
+    Object.assign(cardOpt, cardPreset(sel.value, cardOpt));
+    renderCards(); makeCards();
+  };
+  pr.append(Object.assign(document.createElement("span"), { textContent: "Preset" }), sel);
+  host.append(pr);
+  const S1 = (label, key, lo, hi, st, fmt, tip) => {
+    slider(host, label, cardOpt[key], lo, hi, st, (v) => { cardOpt[key] = v; again(); }, fmt);
+    if (tip) host.lastChild.title = tip;
+  };
+  const x = (v) => `${v.toFixed(2)}×`, pc = (v) => `${Math.round(v * 100)}%`, deg = (v) => `${v}°`;
+  S1("Cards", "count", 200, 30000, 100, (v) => `${v}`);
+  S1("Length", "length", 0.5, 10, 0.25, x, "How long the cards are, times the hair's length.");
+  S1("Width", "width", 0.2, 3, 0.05, x);
+  S1("Lift", "lift", 0, 80, 1, deg, "How steeply the cards rise off the skin at the root.");
+  host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Shape" }));
+  S1("Segments", "segments", 2, 16, 1, (v) => `${v}`, "Points along each card. More bend more smoothly round curves (and cost triangles: two per segment).");
+  S1("Follow", "follow", 0, 1, 0.05, pc, "How far each card follows the guide lines and combing along its length. 0: straight on the way it starts at the root.");
+  S1("Droop", "droop", 0, 0.95, 0.05, pc, "How fast the cards fall back toward the skin after the root.");
+  S1("Taper", "taper", 0, 0.95, 0.05, pc, "How much narrower the card is at the tip.");
+  S1("Twist", "twist", 0, 180, 5, deg, "How far each card turns about itself from root to tip.");
+  S1("Messy", "messy", 0, 3, 0.05, x, "How far each card turns off the way the hair lies, at random.");
+  S1("Length var.", "lengthVar", 0, 1, 0.05, pc, "How much card lengths differ, card to card.");
+  S1("Root depth", "rootDepth", 0, 0.2, 0.01, pc, "How far the root sinks into the skin (of the card's length), to hide where it starts.");
+  S1("Off skin", "clearance", 0, 4, 0.1, x, "How far the cards keep off the skin where the body curves under them. Raise it if the skin cuts through cards (flat dark slivers); 0 lets them sink in.");
+  S1("Curl", "curl", 0, 3, 0.05, x, "The fur's Curl, carried onto the cards as a wave (times the fur's own; 0 for straight cards).");
+  S1("Clumping", "clumping", 0, 2, 0.05, x, "How strongly the cards gather where the fur clumps (Clump brush and the fur's Clumps).");
+  S1("Budget", "budget", 0, 200000, 1000, (v) => (v ? `${Math.round(v / 1000)}k` : "off"), "Most triangles the cards may have. Past it, fewer cards are made (each layer keeps its share).");
+  S1("Seed", "seed", 1, 99, 1, (v) => `${v}`);
+  // The layers: a row each.
+  host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Layers" }));
+  const tb = Object.assign(document.createElement("table"), { className: "cardLayers" });
+  tb.innerHTML = "<tr><th></th><th title='Share of the cards'>Share</th><th title='Length, times the cards'>Len</th><th title='Width'>Wid</th><th title='Lift, times the cards'>Lift</th></tr>";
+  const fields = [["share", 0, 1, 0.01, 100, "%"], ["L", 0.1, 3, 0.05, 1, "×"], ["W", 0.1, 3, 0.05, 1, "×"], ["lift", 0, 4, 0.1, 1, "×"]];
+  KINDS.forEach((K, k) => {
+    const Ly = cardOpt.layers[k], tr = document.createElement("tr"), td0 = document.createElement("td");
+    const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: Ly.on !== false, title: `Show ${K.name.toLowerCase()} cards (export takes only the layers shown)` });
+    cb.onchange = () => { Ly.on = cb.checked; again(); };
+    const lab = document.createElement("label");
+    lab.append(cb, ` ${K.name}`); td0.append(lab); tr.append(td0);
+    for (const [key, lo, hi, st, mul, unit] of fields) {
+      const td = document.createElement("td"), inp = Object.assign(document.createElement("input"), { type: "number", min: lo * mul, max: hi * mul, step: st * mul, title: unit });
+      inp.value = +(Ly[key] * mul).toFixed(2);
+      inp.onchange = () => { const v = Math.max(lo, Math.min(hi, (+inp.value || 0) / mul)); Ly[key] = v; inp.value = +(v * mul).toFixed(2); again(); };
+      td.append(inp); tr.append(td);
+    }
+    tb.append(tr);
+  });
+  host.append(tb);
   host.append(Object.assign(document.createElement("p"), { className: "hint", id: "cardCount", textContent: cards ? cardText() : "" }));
-  host.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "Cards grow the way the hair lies, as long as it is (Length brush), lifted by Fluff and wider where clumped, in layers as game hair is built: a dense base near the skin, volume, clumps, thin clumps, then flyaways that break the outline. Long hair gets more cards." }));
+  host.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "Cards grow the way the hair lies and follow the guide lines along their length, as long as the hair is (Length brush), lifted by Fluff, gathered where clumped and waved by Curl. They come in layers, as game hair is built: a dense base near the skin, volume, clumps, thin clumps, then flyaways that break the outline. The Cards brushes paint more or longer cards in places; the Card tool bends or removes single cards." }));
   const b = Object.assign(document.createElement("button"), { textContent: "Export cards…" });
   b.onclick = async () => {
     if (!cards || !cards.cards) { status("No cards to export yet."); return; }
@@ -2073,6 +2347,38 @@ function renderCards() {
   };
   host.append(b);
 }
+
+// ---- Keeping the card settings ------------------------------------------------------------------
+// With the groom (Bake to Painter and Save groom), and in this browser between visits.
+const cardBytes = (a) => (a.some((v) => v !== 1) ? b64(Uint8Array.from(a, (v) => Math.round(Math.min(3, v) * 85))) : undefined);
+function cardSave() {
+  const { show, ...opt } = cardOpt;
+  return { t: Date.now(), show, opt, dens: cardBytes(cardDens), len: cardBytes(cardLen), edits: cardEdits };
+}
+function cardLoad(d) {
+  if (!d || !d.opt) return false;
+  const { layers, ...rest } = d.opt;
+  Object.assign(cardOpt, CARD_DEFAULTS, rest, { show: !!d.show });
+  cardOpt.layers = layerDefaults();
+  if (Array.isArray(layers)) layers.forEach((Ly, k) => { if (cardOpt.layers[k]) Object.assign(cardOpt.layers[k], Ly); });
+  const fill = (arr, t) => {
+    arr.fill(1);
+    if (!t) return;
+    const s2 = atob(t);
+    if (s2.length === N) for (let i = 0; i < N; i++) arr[i] = s2.charCodeAt(i) / 85;
+  };
+  fill(cardDens, d.dens); fill(cardLen, d.len);
+  cardEdits = { del: (d.edits && d.edits.del) || [], pin: (d.edits && d.edits.pin) || [] };
+  selCard = null;
+  return true;
+}
+let cardSaveTimer = 0;
+const cardKeyLocal = () => `motifloom.cards.${G || "local"}`;
+function saveCardsLocal() {
+  clearTimeout(cardSaveTimer);
+  cardSaveTimer = setTimeout(() => { try { localStorage.setItem(cardKeyLocal(), JSON.stringify(cardSave())); } catch {} }, 800);
+}
+function cardsLocal() { try { return JSON.parse(localStorage.getItem(cardKeyLocal()) || "null"); } catch { return null; } }
 
 async function start() {
   renderTools(); renderBrush(); renderView(); syncButtons(); renderCards();
@@ -2093,12 +2399,23 @@ async function start() {
         if (meta.freeze) { const t = atob(meta.freeze); if (t.length === N) for (let i = 0; i < N; i++) freeze[i] = t.charCodeAt(i) / 255; }
         if (Array.isArray(meta.partings)) partings = meta.partings;
         if (meta.marks) await readMarksPNG(meta.marks);
-        if (Array.isArray(meta.arrows) && meta.arrows.length) { arrows = meta.arrows; if (meta.edit) readEditLayer(meta.edit); flowField(); }
+        if (Array.isArray(meta.arrows) && meta.arrows.length) arrows = meta.arrows;
+        // Cards: as last sent with the groom, or as last left here if that is newer.
+        const lc = cardsLocal(), mc = meta.cards;
+        cardLoad(lc && (!mc || (lc.t || 0) > (mc.t || 0)) ? lc : mc);
+        flowField();
+        if (meta.edit) readEditLayer(meta.edit);
+        if (!(meta.rel && meta.edit)) toRelative();       // saved before strokes were turns from the flow
         renderView(); makeMats(); upload();
       }
     }
+    if (!(gb.ok && gj.ok)) cardLoad(cardsLocal());
+    renderCards(); renderBrush();
+    if (cardOpt.show) makeCards();
     setInterval(pollFur, 2000);
   } catch (err) { $("drop").textContent = String(err.message || err); }
 }
 start();
-window.furGroom = { groom, brush, cam, view, pick, dab, upload, frame, drawStripe, stripePath, uploadMarks, markPaint, get mesh() { return mesh; } };
+window.furGroom = { groom, brush, cam, view, pick, dab, upload, frame, drawStripe, stripePath, uploadMarks, markPaint, flowField, effDir, uvRadius, get surf() { return surf; }, get arrows() { return arrows; }, get mesh() { return mesh; },
+  cardOpt, cardDens, cardLen, makeCards, renderCards, matrices, get cards() { return cards; }, get cardEdits() { return cardEdits; },
+  get selCard() { return selCard; }, set selCard(R) { selCard = R; }, cardAt, bendCard, pinCard, storePin, deleteCard, sendCards };

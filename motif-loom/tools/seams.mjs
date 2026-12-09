@@ -218,13 +218,37 @@ export function seamMaps(r, SP) {
   for (const i of pairs) copy(src[i], i, M.subarray(i * 4, i * 4 + 4), false, now);
 }
 
+// The model's mirror plane, if it has one: { ax: 0 (x) or 2 (z), c: where it crosses }, when
+// nearly every point has a twin across it (within 1% of the model's size).
+function mirrorAxis(pos, lo, hi) {
+  const tol = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.01 || 1e-6;
+  const grid = new Map(), cell = (p) => p.map((x) => Math.floor(x / tol));
+  pos.forEach((p, i) => { const k = cell(p).join(","); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+  const near = (q) => {
+    const c = cell(q);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) {
+      const L = grid.get(`${c[0] + a},${c[1] + b},${c[2] + d}`);
+      if (L) for (const i of L) { const p = pos[i]; if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < tol) return true; }
+    }
+    return false;
+  };
+  const step = Math.max(1, Math.floor(pos.length / 4000));
+  let best = null;
+  for (const ax of [0, 2]) for (const c of [0, (lo[ax] + hi[ax]) / 2]) {
+    let hit = 0, n = 0;
+    for (let i = 0; i < pos.length; i += step) { const q = [...pos[i]]; q[ax] = 2 * c - q[ax]; n++; if (near(q)) hit++; }
+    if (hit / n > 0.9 && (!best || hit / n > best.score)) best = { ax, c, score: hit / n };
+  }
+  return best;
+}
+
 // A coat combed over the model when nothing is groomed: the hair runs from the head toward the
 // tail along the body and down the legs, the face and the flanks, the way an animal's coat lies.
 // Worked out in 3D (a comb direction laid flat on the surface everywhere), so it is the same on
 // both sides of every UV seam, where a tile repeated over the layout turns with each island.
 // Returns groom channels (S x S) like a groom from the Fur groom view.
 export function autoGroom(objFile, S, textureSet = "") {
-  const key = `auto|${objFile}|${fs.statSync(objFile).mtimeMs}|${S}|${textureSet}`;
+  const key = `auto2|${objFile}|${fs.statSync(objFile).mtimeMs}|${S}|${textureSet}`;
   if (cache.has(key)) return cache.get(key);
   const tris = readOBJ(fs.readFileSync(objFile, "utf8"), textureSet);
   // Positions by welded point, from the OBJ again (readOBJ keeps only the weld ids).
@@ -245,19 +269,31 @@ export function autoGroom(objFile, S, textureSet = "") {
     const n = vcross(vsub(pos[t[1].w], pos[t[0].w]), vsub(pos[t[2].w], pos[t[0].w]));
     for (const c of t) for (let q = 0; q < 3; q++) nrm[c.w][q] += n[q];
   }
-  // The body: the longer of the two level axes (y is up); the head is the end that stands higher.
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of pos) for (let q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], p[q]); hi[q] = Math.max(hi[q], p[q]); }
-  const ax = hi[0] - lo[0] >= hi[2] - lo[2] ? 0 : 2, span = hi[ax] - lo[ax] || 1;
-  let topA = -Infinity, topB = -Infinity;
-  for (const p of pos) {
-    const f = (p[ax] - lo[ax]) / span;
-    if (f < 0.25) topA = Math.max(topA, p[1]);
-    if (f > 0.75) topB = Math.max(topB, p[1]);
-  }
+  // The model's mirror (left and right), if it has one: across x or z, at 0 or the middle.
+  // The comb then runs in that plane, so both sides lie as mirror images of each other.
+  const mirror = mirrorAxis(pos, lo, hi);
+  // The body: the longer of the two level axes (y is up), never the mirror's; the head is the end
+  // that stands higher.
+  const ax = mirror ? 2 - mirror.ax : hi[0] - lo[0] >= hi[2] - lo[2] ? 0 : 2, span = hi[ax] - lo[ax] || 1;
   const back = [0, 0, 0];
-  back[ax] = topA > topB ? 1 : -1;                                // from the head toward the tail
-  const comb = unit([back[0], -0.8, back[2]]);
+  let comb;
+  if (mirror && hi[1] - lo[1] > 1.1 * span) {
+    // Standing up (a toy, a figure): the hair falls down, a little toward the back. A standing
+    // model faces +z (Maya's and Painter's front, and Blender's once exported y-up).
+    back[ax] = -1;
+    comb = unit([back[0] * 0.35, -1, back[2] * 0.35]);
+  } else {
+    let topA = -Infinity, topB = -Infinity;
+    for (const p of pos) {
+      const f = (p[ax] - lo[ax]) / span;
+      if (f < 0.25) topA = Math.max(topA, p[1]);
+      if (f > 0.75) topB = Math.max(topB, p[1]);
+    }
+    back[ax] = topA > topB ? 1 : -1;                                // from the head toward the tail
+    comb = unit([back[0], -0.8, back[2]]);
+  }
   const N = S * S, G = { dx: new Float32Array(N), dy: new Float32Array(N), w: new Float32Array(N), len: new Float32Array(N).fill(1),
     dens: new Float32Array(N).fill(1), clump: new Float32Array(N), lift: new Float32Array(N), cover: new Float32Array(N) };
   for (const t of tris) {

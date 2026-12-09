@@ -286,9 +286,29 @@ SLIDERS = [
     ("soft", "Softness", 0, 1, 0.01, "fur shag curly"),
     ("thick", "Thickness", 0.3, 3, 0.05, "fur shag curly"), ("tipWidth", "Tip width", 0.05, 1, 0.01, "fur shag curly"),
     ("tip", "Frosted tips", 0, 1, 0.01, "fur shag curly"), ("angle", "Comb angle", -180, 180, 5, "fur shag curly"),
-    ("clump", "Clumps", 0, 1, 0.01, "pelt"), ("clump2", "Small clumps", 0, 1, 0.01, "pelt"),
-    ("stray", "Flyaways", 0, 0.15, 0.005, "pelt"), ("depth", "Depth", 0, 1, 0.01, "pelt"),
+    ("clump", "Clumps", 0, 1, 0.01, "fur pelt"), ("clump2", "Small clumps", 0, 1, 0.01, "pelt"),
+    ("stray", "Flyaways", 0, 0.15, 0.005, "fur pelt"), ("depth", "Depth", 0, 1, 0.01, "pelt"),
+    # as the Motif Loom Hair panel has them
+    ("lengthVar", "Length variation", 0, 1, 0.01, "fur shag pelt"), ("curlSize", "Curl size", 0.2, 3, 0.05, "fur shag pelt"),
+    ("lift", "Lift", 0, 1, 0.01, "fur shag pelt"), ("spread", "Spread", 0, 1, 0.01, "fur shag pelt"),
+    ("whorls", "Whorls", 0, 1, 0.01, "fur shag pelt"), ("patchy", "Patchiness", 0, 1, 0.01, "fur shag pelt"),
+    ("opacity", "Opacity", 0.2, 1, 0.01, "fur shag pelt"), ("colourVar", "Colour variation", 0, 1, 0.01, "fur shag pelt"),
+    ("greys", "Greys", 0, 1, 0.01, "fur shag pelt"), ("roughness", "Roughness", 0.1, 1, 0.01, "fur shag curly"),
+    ("groomed", "Groomed", 0, 1, 0.01, "fur shag pelt"), ("combed", "Combed", 0, 1, 0.01, "fur shag pelt"),
+    ("skinShadow", "Skin shadow", 0, 1, 0.01, "fur shag pelt"),
+    # The body under the fur, worked out from the model (tools/bodymaps.mjs); 0 leaves the fur as it was.
+    ("gravity", "Gravity", 0, 1, 0.01, "fur shag curly pelt"), ("bodyVary", "Body variation", 0, 1, 0.01, "fur shag curly pelt"),
+    ("bodyAO", "Creases", 0, 1, 0.01, "fur shag curly pelt"), ("bodyCurv", "Edge wear", 0, 1, 0.01, "fur shag curly pelt"),
+    ("bodyThick", "Thin parts", 0, 1, 0.01, "fur shag curly pelt"),
 ]
+BODY_KEYS = ("gravity", "bodyVary", "bodyAO", "bodyCurv", "bodyThick")
+BODY_TIPS = {
+    "gravity": "Long hair hangs: on the flanks and under the belly it falls toward the ground, more the longer it is.",
+    "bodyVary": "Length, thinning and clumps vary in patches laid out on the body in 3D, so they run across UV seams unbroken.",
+    "bodyAO": "In creases (armpits, between the legs, under the chin) the fur is shorter, flatter, matted and darker at the root.",
+    "bodyCurv": "On high rounded spots (ear rims, paw edges, the nose bridge) the fur wears short and thin; in folds it parts and clumps.",
+    "bodyThick": "Thin parts (ears, tail tips) carry sparser, shorter fur.",
+}
 _dock = None
 
 
@@ -328,6 +348,10 @@ def _meta_set(uid, value):
         project.Metadata(META).set(f"fur_{uid}", value)
     except Exception:
         pass
+
+
+LOOKS = [("auto", "Auto (from the fur)"), ("plush", "Plush toy"), ("animal", "Real animal"),
+         ("faux", "Faux fur fabric"), ("rug", "Rug pile"), ("custom", "Your own words…")]
 
 
 def _hex(c):
@@ -410,16 +434,31 @@ class SliderBox(QtWidgets.QWidget):
         d = self.default
         self.r.setEnabled(d is not None and abs(self.b.value() - d) > self.step * 0.01)
 
-    def setValue(self, x):
+    def setValue(self, x, emit=True):
         self._sync = True
         self.b.setValue(x)
         self.s.setValue(round((self.b.value() - self.lo) / self.step))
         self._sync = False
         self._lit()
-        self.valueChanged.emit(self.value())
+        if emit:
+            self.valueChanged.emit(self.value())
 
     def isSliderDown(self):
         return self.s.isSliderDown()
+
+
+class _WheelGuard(QtCore.QObject):
+    """Wheel over an unfocused control: scroll the list it sits in instead."""
+    def __init__(self, scroll):
+        super().__init__(scroll)
+        self.scroll = scroll
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Wheel and not obj.hasFocus():
+            bar = self.scroll.verticalScrollBar()
+            bar.setValue(bar.value() - ev.angleDelta().y() // 2)
+            return True
+        return False
 
 
 class FurPanel(QtWidgets.QWidget):
@@ -497,6 +536,50 @@ class FurPanel(QtWidgets.QWidget):
         btns.addWidget(self.new_btn)
         btns.addWidget(self.upd_btn)
         form.addRow("3.", btns)
+        # 4. Make realistic: an AI finishing pass (MiniMax H3 in a local ComfyUI) on the baked colour.
+        rrow = QtWidgets.QHBoxLayout()
+        self.real_btn = QtWidgets.QPushButton("Make realistic (AI)")
+        self.real_btn.setToolTip("Press when the groom is done: a local AI (MiniMax H3 in ComfyUI) turns the full-size bake's\n"
+                                 "colour into a photo of real hair, with its broad colour pulled back to this fur's own colours\n"
+                                 "and markings. Normal, Height and the rest stay as baked. It never runs by itself: a new bake\n"
+                                 "shows the plain colour again until you press it. About 1.5 min at 4096; ComfyUI is started\n"
+                                 "for you if it is not running.")
+        self.real_btn.clicked.connect(self.realistic_clicked)
+        self.real_on, self.ai_waiting = False, False
+        self.real_amt = SliderBox(0, 1, 0.05, 2, value=1.0)
+        self.real_amt.setToolTip("Realism: 0 = the plain bake, 1 = the AI's real hair in this fur's colours.\n"
+                                 "Changes the realistic colour at once; it does not run the AI again.")
+        self.real_amt.valueChanged.connect(lambda _v: None if self.real_amt.isSliderDown() else self.real_timer.start())
+        self.real_timer = QtCore.QTimer(self, singleShot=True, interval=400)
+        self.real_amt.sliderReleased.connect(lambda: self.real_timer.start())
+        self.real_timer.timeout.connect(lambda: self.real_on and self.ai_proc is None and self.make_realistic())
+        rrow.addWidget(self.real_btn)
+        rrow.addWidget(self.real_amt, 1)
+        form.addRow("4.", rrow)
+        # What the fur is on, so the AI makes the right kind of real: a plush toy, an animal, ...
+        lrow = QtWidgets.QHBoxLayout()
+        self.look = QtWidgets.QComboBox()
+        for key, label in LOOKS:
+            self.look.addItem(label, key)
+        self.look.setToolTip("What the AI should make the fur look like. Auto: an animal's coat for the animal presets,\n"
+                             "faux fur fabric for the rest. Pick Plush toy for a teddy or any stuffed toy, whatever its pattern.")
+        self.look_text = QtWidgets.QLineEdit(placeholderText="e.g. a worn vintage teddy bear's mohair")
+        self.look_text.hide()
+        lrow.addWidget(self.look)
+        lrow.addWidget(self.look_text, 1)
+        form.addRow("Looks like", lrow)
+        try:
+            saved = project.Metadata(META).get("look") if project.is_open() else None
+        except Exception:
+            saved = None
+        if saved:
+            i = self.look.findData(saved.get("look"))
+            self.look.setCurrentIndex(max(0, i))
+            self.look_text.setText(saved.get("describe", ""))
+        self.look_text.setVisible(self.look.currentData() == "custom")
+        self.look.currentIndexChanged.connect(self.look_changed)
+        self.look_text.editingFinished.connect(self.look_changed)
+        self.ai_proc, self.ai_again = None, False
         # Optional grooming
         gb = QtWidgets.QHBoxLayout()
         self.groom_btn = QtWidgets.QPushButton("Comb direction…")
@@ -526,9 +609,15 @@ class FurPanel(QtWidgets.QWidget):
         self.more = QtWidgets.QWidget()
         more_lay = QtWidgets.QVBoxLayout(self.more)
         more_lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.more)
-        self.more.hide()
-        self.more_btn.toggled.connect(lambda on: (self.more.setVisible(on), self.more_btn.setArrowType(
+        # More settings scroll inside the panel, so the dock can be any height (it has 30+ rows).
+        self.more_scroll = QtWidgets.QScrollArea(widgetResizable=True)
+        self.more_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.more_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.more_scroll.setMinimumHeight(160)
+        self.more_scroll.setWidget(self.more)
+        lay.addWidget(self.more_scroll, 100)    # takes the room the stretch below would
+        self.more_scroll.hide()
+        self.more_btn.toggled.connect(lambda on: (self.more_scroll.setVisible(on), self.more_btn.setArrowType(
             QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)))
         form2 = QtWidgets.QFormLayout()
         more_lay.addLayout(form2)
@@ -540,6 +629,30 @@ class FurPanel(QtWidgets.QWidget):
             self.sliders[key] = (s, v, lo, step, types, form2.labelForField(w), w)
             s.valueChanged.connect(lambda _=0, k=key: self.slider_moved(k))
             s.sliderReleased.connect(lambda: self.changed())
+            if key in BODY_TIPS:
+                s.setToolTip(BODY_TIPS[key] + "\nWorks on the model's own layout (turns Seamless on).")
+                if key == BODY_KEYS[0]:
+                    head = QtWidgets.QLabel("Body (from the model)")
+                    head.setStyleSheet("color: #9a968e; margin-top: 8px;")
+                    form2.insertRow(form2.rowCount() - 1, head)
+        # Length in real millimetres: turned into the fur's own length (a share of one fur tile) from
+        # how big a tile is on the model, so it stays the same however the fur is tiled or groomed.
+        # The 0..1 length (puff) is kept, hidden, for layers made before.
+        self.length_mm = SliderBox(0.5, 200, 0.5, 1, " mm")
+        self.length_mm.setToolTip("How long the hair is on the model, in millimetres (the longest hairs: guard hairs, or the locks).")
+        self.length_mm.valueChanged.connect(lambda _=0: self.changed(quick=self.length_mm.isSliderDown()))
+        self.length_mm.sliderReleased.connect(lambda: self.changed())
+        form2.insertRow(0, "Length", self.length_mm)
+        s0, *_rest = self.sliders["puff"]
+        self.sliders["puff"][5].setVisible(False)
+        self.sliders["puff"][6].setVisible(False)
+        self.model_h = SliderBox(0, 600, 1, 0, " cm")
+        self.model_h.setToolTip("How tall the model is, so the fur is its real size on it.\n0: worked out from the model's units.")
+        self.model_h.setDefault(0)
+        self.model_h.valueChanged.connect(lambda _=0: None if self.model_h.isSliderDown() else self.model_height_changed())
+        self.model_h.sliderReleased.connect(self.model_height_changed)
+        form2.insertRow(1, "Model height", self.model_h)
+        self.mesh_infos = {}
         self.colours = {}
         crow = QtWidgets.QHBoxLayout()
         for key, label in (("coat", "Coat"), ("marks", "Markings"), ("pale", "Pale"), ("tipColour", "Tips")):
@@ -621,6 +734,13 @@ class FurPanel(QtWidgets.QWidget):
         self.below.toggled.connect(lambda _=0: self._sync_mode())
         self.below.hide()
         lay.addStretch(1)
+        # The wheel over More settings scrolls the list; it only moves a slider, box or menu that
+        # has been clicked first (otherwise scrolling would change settings on the way down).
+        self.wheel_guard = _WheelGuard(self.more_scroll)
+        for w in self.more.findChildren(QtWidgets.QWidget):
+            if isinstance(w, (QtWidgets.QAbstractSlider, QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox)):
+                w.setFocusPolicy(QtCore.Qt.StrongFocus)
+                w.installEventFilter(self.wheel_guard)
         self.loading = True
         self.load_presets()
         self.fur.currentIndexChanged.connect(self.preset_changed)
@@ -664,16 +784,26 @@ class FurPanel(QtWidgets.QWidget):
         g, t = p["ground"], p["type"]
         defaults = {"puff": 0.6, "curl": 0.3, "density": 1, "guard": 0.4 if t == "fur" else 0, "thick": 1, "soft": 0.6,
                     "tipWidth": {"shag": 1, "curly": 0.3}.get(t, 0.4), "tip": 0, "angle": 90,
-                    "clump": 0.5, "clump2": 0.5, "stray": 0.03, "depth": 0.5}
+                    "clump": 0.5, "clump2": 0.5, "stray": 0.03, "depth": 0.5,
+                    "lengthVar": 0.35, "curlSize": 1, "lift": 0, "spread": 0.3, "whorls": 0, "patchy": 0,
+                    "opacity": 1, "colourVar": 0.25, "greys": 0, "groomed": 0, "combed": 0, "skinShadow": 0.5,
+                    "gravity": 0, "bodyVary": 0, "bodyAO": 0, "bodyCurv": 0, "bodyThick": 0,
+                    "roughness": {"shag": 0.85, "curly": 0.8}.get(t, round(0.66 + 0.14 * g.get("soft", 0.6), 2))}
         for key, (s, v, lo, step, types, lab, w) in self.sliders.items():
             val = g.get(key, defaults[key])
             s.setDefault(val)
             s.setValue(val)
-            show = t in types.split() or ("pelt" in types.split() and bool(g.get("pelt")))
+            # Every fur has every setting (each fur engine reads them all; their defaults keep a coat as made).
+            # Length is set in millimetres (the row above); its 0..1 value stays hidden.
+            show = key != "puff"
             lab.setVisible(show)
             w.setVisible(show)
             self._show(key)
         self.sliders["curl"][5].setText("Crimp" if t == "curly" else "Curl")
+        mm = round(self.puff_to_mm(g.get("puff", defaults["puff"])), 1)
+        self.kept_puff = None
+        self.length_mm.setDefault(mm)
+        self.length_mm.setValue(mm)
         pal = p["palette"]
         for key, c in zip(("coat", "marks", "pale"), pal):
             self.set_colour(key, c)
@@ -716,10 +846,89 @@ class FurPanel(QtWidgets.QWidget):
             self.set_colour(key, _hex(c))
             self.changed()
 
+    # -- real sizes --------------------------------------------------------------------------
+    # Each fur engine sets its longest hairs to (a + b * puff) of one fur tile.
+    def _len_ab(self):
+        p = self.presets.get(self.fur.currentData()) or {}
+        t, pelt = p.get("type", "fur"), bool((p.get("ground") or {}).get("pelt"))
+        if pelt:
+            return 0.015, 0.13
+        return {"shag": (0.035, 0.11), "curly": (0.05, 0.13)}.get(t, (0.012 * 1.55, 0.09 * 1.55))   # fur: its guard hairs
+
+    def tile_mm(self, s=None):
+        """How long one tile of fur is on the model, in mm (its layout's size over the tiles)."""
+        info = self.mesh_info()
+        if not info or not info.get("cmPerUV"):
+            return 300.0                                       # unknown: the nominal 30 cm tile
+        if s is not None:
+            tiles = (s.get("groom") or {}).get("T") or (max(1, round(s.get("tiling", 1))) if s.get("seamless") else s.get("tiling", 1))
+        elif self.groom:
+            tiles = self.groom.get("T") or max(1, round(self.tiling.value()))
+        else:
+            tiles = self.tiling.value()
+        return info["cmPerUV"] * 10.0 / max(0.05, float(tiles))
+
+    def mm_to_puff(self, mm, s=None):
+        a, b = self._len_ab()
+        return max(-0.9 * a / b, min(3.0, (mm / self.tile_mm(s) - a) / b))
+
+    def puff_to_mm(self, puff, s=None):
+        a, b = self._len_ab()
+        return max(0.5, (a + b * puff) * self.tile_mm(s))
+
+    def mesh_info(self):
+        """The model's real size per unit of its UV layout, measured once per texture set and height."""
+        try:
+            if not project.is_open():
+                return None
+            fill = self.layer()
+            tset = str((fill.get_stack() if fill is not None else ts.get_active_stack()).material().name())
+        except Exception:
+            return None
+        key = (project.file_path() or project.name() or "", tset, int(self.model_h.value()))
+        if key in self.mesh_infos:
+            return self.mesh_infos[key]
+        info = None
+        try:
+            obj = os.path.join(self.groom["dir"], "mesh.obj") if self.groom and self.groom.get("dir") else ""
+            if not obj or not os.path.exists(obj):
+                name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in os.path.splitext(os.path.basename(project.file_path() or project.name() or "project"))[0])[:50]
+                d = os.path.join(_root(), "exports", "_painter_fur", "meshinfo", f"{name}_{tset}")
+                os.makedirs(d, exist_ok=True)
+                obj = os.path.join(d, "mesh.obj")
+                if not os.path.exists(obj):
+                    import substance_painter.export as ex
+                    opt = ex.MeshExportOption.BaseMesh if ex.scene_is_triangulated() else ex.MeshExportOption.TriangulatedMesh
+                    ex.export_mesh(obj, opt)
+            import subprocess
+            out = subprocess.run([_node(), os.path.join(_root(), "tools", "fur_bake.mjs"), "--meshinfo", obj, tset, str(int(self.model_h.value()))],
+                                 capture_output=True, text=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            info = json.loads(out.stdout)
+        except Exception as e:
+            self.status.setText(f"Could not measure the model for real sizes: {e}")
+        self.mesh_infos[key] = info
+        return info
+
+    def model_height_changed(self):
+        if self.loading:
+            return
+        mm = self.length_mm.value()          # keep the hair its length in mm
+        self.mesh_infos.clear()
+        info = self.mesh_info()
+        if info:
+            self.status.setText(f"The model reads as {info.get('modelCm', 0) / 100:.2f} m tall; one tile of fur is {self.tile_mm() / 10:.1f} cm.")
+        self.length_mm.setValue(mm, emit=False)
+        self.changed()
+
     def settings(self):
         g = {}
         for key, (s, v, lo, step, types, *_ ) in self.sliders.items():
             g[key] = round(s.value(), 4)
+        g["lengthMM"] = round(self.length_mm.value(), 2)
+        g["puff"] = round(self.mm_to_puff(g["lengthMM"]), 4)
+        kp = getattr(self, "kept_puff", None)
+        if kp and abs(kp[0] - g["lengthMM"]) < 1e-6 and abs(kp[2] - self.tile_mm()) < 1e-6:
+            g["puff"] = kp[1]                 # an older layer, its length untouched: exactly as it was
         g["tipColour"] = self.colours["tipColour"][1]
         c = [self.colours[k][1] for k in ("coat", "marks", "pale")]
         return {"preset": self.fur.currentData(), "size": int(self.size.currentText()), "ground": g,
@@ -727,6 +936,7 @@ class FurPanel(QtWidgets.QWidget):
                 "markFollow": False,          # markings lie as Painter tiles them (following the hair is removed)
                 "seed": int(self.seed.value()), "matted": round(self.matted.value(), 3),
                 "tiling": self.tiling.value(), "fuzz": round(self.fuzz.value(), 3), "seamless": self.seamless.isChecked(),
+                "modelHeight": round(self.model_h.value()),
                 **({"groom": dict(self.groom)} if self.groom else {})}
 
     def apply_settings(self, s):
@@ -738,6 +948,16 @@ class FurPanel(QtWidgets.QWidget):
         for key, (sl, v, lo, step, *_ ) in self.sliders.items():
             if key in s.get("ground", {}):
                 sl.setValue(s["ground"][key])
+        self.model_h.setValue(s.get("modelHeight", 0), emit=False)
+        self.tiling.setValue(s.get("tiling", 1))
+        gr = s.get("ground", {})
+        if gr.get("lengthMM") is not None:
+            self.length_mm.setValue(gr["lengthMM"], emit=False)
+        elif gr.get("puff") is not None:
+            # made before lengths were in millimetres: the length it had, as it lay on the model; its
+            # exact 0..1 length is kept until the length is changed, so it bakes as before
+            self.length_mm.setValue(round(self.puff_to_mm(gr["puff"], s), 1), emit=False)
+            self.kept_puff = (self.length_mm.value(), gr["puff"], self.tile_mm(s))
         cols = s.get("colours") or []
         for key, c in zip(("coat", "marks", "pale"), cols):
             self.set_colour(key, c)
@@ -798,6 +1018,9 @@ class FurPanel(QtWidgets.QWidget):
 
     def slider_moved(self, key):
         self._show(key)
+        # The body's effects need the model's layout (the mesh beside the groom).
+        if key in BODY_KEYS and not self.loading and self.sliders[key][0].value() > 0 and not self.groom:
+            self.ensure_auto()
         self.changed(quick=self.sliders[key][0].isSliderDown())
 
     def live(self):
@@ -836,7 +1059,7 @@ class FurPanel(QtWidgets.QWidget):
     def server(self):
         root = _root()
         # Motif Loom updated (the baker's code changed on disk): start a fresh baker with it.
-        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("tools", "seams.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
+        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("tools", "pngio.mjs"), ("tools", "seams.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
                      if os.path.exists(os.path.join(root, *p)))
         if self.srv is not None and self.srv.state() != QtCore.QProcess.NotRunning:
             if code == getattr(self, "srv_code", code):
@@ -891,6 +1114,149 @@ class FurPanel(QtWidgets.QWidget):
             return
         self.send(s)
 
+    # -- make realistic ----------------------------------------------------------------------------
+    # tools/fur_realistic.mjs on this layer's bake folder: it rewrites T_Fur_BaseColor.png (the plain
+    # bake kept as T_Fur_BaseColor_baked.png), then the BaseColor texture is reloaded.
+    def realistic_clicked(self):
+        """Make realistic, on the full-size bake: if that is still coming, once it is in."""
+        if not project.is_open():
+            return
+        if self.layer() is None and not self.find_fur_layer():
+            return
+        full = self.settings().get("size")
+        folder = self.fur_folder(self.layer())
+        try:
+            with open(os.path.join(folder, "fur.json"), encoding="utf-8") as f:
+                baked = json.load(f).get("size")
+        except Exception:
+            baked = None
+        if self.busy is not None or getattr(self, "stages", None) or self.queued is not None or baked != full:
+            self.ai_waiting = True
+            self.say(f"Fur: Make realistic starts when the {full} px bake is in…")
+            if self.busy is None and not getattr(self, "stages", None):
+                self.want_quick = False
+                self.bake()
+            return
+        self.make_realistic()
+
+    def fur_folder(self, fill):
+        """This fur layer's bake folder: from this session, else as kept with the project."""
+        if fill is None:
+            return None
+        f = self.folders.get(fill.uid())
+        if f is None:
+            try:
+                f = project.Metadata(META).get(f"folder_{fill.uid()}")
+            except Exception:
+                f = None
+            if f and os.path.isdir(f):
+                self.folders[fill.uid()] = f
+        return f
+
+    def look_changed(self, *_a):
+        self.look_text.setVisible(self.look.currentData() == "custom")
+        try:
+            project.Metadata(META).set("look", {"look": self.look.currentData(), "describe": self.look_text.text()})
+        except Exception:
+            pass
+        if self.real_on:
+            self.say("Fur: press Make realistic to use the new look.", busy=False, hold=6000)
+
+    def make_realistic(self):
+        if not project.is_open():
+            return
+        fill = self.layer()
+        folder = self.fur_folder(fill)
+        if not folder or not os.path.exists(os.path.join(folder, "T_Fur_BaseColor.png")):
+            self.say("Fur: grow or update the fur first, then it can be made realistic.", busy=False, hold=6000)
+            return
+        if self.busy is not None:
+            self.ai_waiting = True      # a bake is running: the pass follows the full-size one
+            return
+        if self.ai_proc is not None:
+            self.ai_again = True        # running: once more when it is done (the Realism changed)
+            return
+        try:
+            node = _node()
+        except Exception as e:
+            self.say(str(e), busy=False, hold=8000)
+            return
+        p = QtCore.QProcess(self)
+        p.setWorkingDirectory(os.path.join(_root(), "tools"))
+        p.setProcessChannelMode(QtCore.QProcess.SeparateChannels)
+        self.ai_proc, self.ai_buf, self.ai_res, self.ai_fill, self.ai_t0 = p, b"", None, fill.uid(), time.time()
+        p.readyReadStandardOutput.connect(self.ai_read)
+        p.finished.connect(self.ai_done)
+        self.say("Fur: making it realistic (AI)…")
+        p.start(node, ["fur_realistic.mjs", folder, "--strength", f"{self.real_amt.value():.2f}",
+                       "--look", self.look.currentData() or "auto", "--describe", self.look_text.text().strip(),
+                       "--named", "0" if self.mine.isChecked() else "1"])
+
+    def ai_read(self):
+        p = self.ai_proc
+        if p is None:
+            return
+        self.ai_buf += bytes(p.readAllStandardOutput())
+        while b"\x0a" in self.ai_buf:
+            line, self.ai_buf = self.ai_buf.split(b"\x0a", 1)
+            try:
+                res = json.loads(line.decode("utf-8"))
+            except ValueError:
+                continue
+            if "ok" in res:
+                self.ai_res = res
+            elif res.get("msg"):
+                self.say("Fur: " + res["msg"])
+
+    def ai_done(self, *_a):
+        p, self.ai_proc = self.ai_proc, None
+        if p is None:
+            return
+        self.ai_read_rest(p)
+        res = self.ai_res or {"ok": False, "error": bytes(p.readAllStandardError()).decode("utf-8", "replace").strip()[-300:] or "the AI pass stopped"}
+        fill = self.layer()
+        if res.get("ok") and fill is not None and fill.uid() == self.ai_fill:
+            self.reload_colour(fill)
+            self.real_on = True
+            self.say(f"Fur: realistic in {time.time() - self.ai_t0:.0f} s.", busy=False, hold=6000)
+        elif not res.get("ok"):
+            self.say("Fur: could not make it realistic: " + str(res.get("error")), busy=False, hold=12000)
+        if self.ai_again:
+            self.ai_again = False
+            QtCore.QTimer.singleShot(0, self.make_realistic)
+
+    def ai_read_rest(self, p):
+        try:
+            self.ai_proc = p
+            self.ai_read()
+        finally:
+            self.ai_proc = None
+
+    def stop_ai(self):
+        p, self.ai_proc, self.ai_again = getattr(self, "ai_proc", None), None, False
+        if p is not None:
+            try:
+                p.finished.disconnect()
+                p.kill()
+                p.waitForFinished(2000)
+            except Exception:
+                pass
+
+    def reload_colour(self, fill):
+        """Show the rewritten T_Fur_BaseColor.png: imported afresh and set on the layer (Painter does
+        not always pick up a rewritten file by reloading it)."""
+        stack = ts.get_active_stack()
+        ch = next((c for c in CHANNELS["BaseColor"] if stack.has_channel(c)), None)
+        folder = self.fur_folder(fill)
+        try:
+            res = resource.import_project_resource(os.path.join(folder, "T_Fur_BaseColor.png"), resource.Usage.TEXTURE,
+                                                   name=f"MotifLoomFur_{fill.uid()}_BaseColor", group="Motif Loom Fur")
+            fill.set_source(ch, res.identifier())
+            self.res.setdefault(fill.uid(), {}).pop("BaseColor", None)   # the next bake imports its own
+            self.ignore_until = time.time() + 1.5
+        except Exception as e:
+            self.say(f"Fur: could not load the colour: {e}", busy=False, hold=8000)
+
     def stop_baker(self):
         """Stop the bake in progress (it is out of date); the next request starts a fresh baker."""
         try:
@@ -916,6 +1282,7 @@ class FurPanel(QtWidgets.QWidget):
             if key is not None:
                 self.folders[key] = out
         self.busy = (self.req_id, s, time.time())
+        self.stop_ai()
         self.say(("Fur: quick preview" if s.get("quick") else f"Fur: baking at {s['size']} px") + f" ({self.fur.currentText()})…")
         srv.write((json.dumps({"id": self.req_id, "settings": s, "out": out}) + chr(10)).encode("utf-8"))
 
@@ -959,6 +1326,14 @@ class FurPanel(QtWidgets.QWidget):
                              busy=bool(more), hold=6000)
                     if s.get("groom") and not s.get("quick"):
                         self.groom_report(s, True, size=s["size"], seconds=round(time.time() - t0, 1))
+                    if self.real_on:          # the bake replaced the realistic colour
+                        self.real_on = False
+                        if not self.ai_waiting:
+                            self.say(f"Fur updated: {what}. Press Make realistic again when the groom is done.", busy=bool(more), hold=8000)
+                    final = not s.get("quick") and not more and queued is None and s["size"] == self.settings().get("size")
+                    if self.ai_waiting and final:
+                        self.ai_waiting = False
+                        QtCore.QTimer.singleShot(0, self.make_realistic)
             except Exception as e:
                 self.say(f"Fur: could not bake: {e}", busy=False, hold=8000)
                 if s.get("groom"):
@@ -1011,6 +1386,10 @@ class FurPanel(QtWidgets.QWidget):
         self._aniso(stack, fill, maps, reload_ids)
         self._masks(fill, maps, reload_ids)
         self.folders[fill.uid()] = os.path.dirname(next(iter(maps.values())))
+        try:                                       # kept with the project, for Make realistic later
+            project.Metadata(META).set(f"folder_{fill.uid()}", self.folders[fill.uid()])
+        except Exception:
+            pass
         if reload_ids:
             self.reload(reload_ids)
         _fuzz(stack, fill, {"palette": [s["colours"][0]]}, [])
