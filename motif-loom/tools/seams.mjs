@@ -205,16 +205,23 @@ export function seamMaps(r, SP) {
       r.aniso[to * 4] = (an / (2 * Math.PI)) * 255 + 0.5;
     }
   };
+  // 0. Broad colour: soft patches of colour (variation, markings) are laid out on each island on
+  //    its own, so they rarely agree across a cut. Near a seam both sides' broad colour is eased
+  //    halfway toward the other's, fading out over a wide band; each hair keeps its own detail.
+  levelSeams(r, orig, ["alb", "orm"].filter((k) => r[k]), SP);
   // 1. Hairs across: near a seam each side shows some of the other side's own hairs at the same
   //    point on the model (drawn in its band), whole hairs at a time, half and half at the seam
   //    and none a little way in. Choosing (not "whichever stands higher") keeps the height, the
   //    shading and the density the same as away from the seam, whichever way the hair runs.
+  //    Between hairs (no strand) the choice is made pixel by pixel, at the same odds, so the
+  //    side keeps its own mix of hair and gaps (choosing only hairs would lighten the seam).
   const F = Math.max(3, W * 0.7), ID = orig.strandId;
   for (const i of pairs) {
     const d = dist[i];
     if (d >= F) continue;
     const j = src[i], w = 0.5 * (1 - d / F);
-    const key = ID ? (ID[i * 4] | (ID[i * 4 + 1] << 8) | (ID[i * 4 + 2] << 16)) + 1 : j;
+    const id = ID ? ID[i * 4] | (ID[i * 4 + 1] << 8) | (ID[i * 4 + 2] << 16) : 0;
+    const key = id ? id : 0x9e3779b9 ^ j;
     const h = (Math.imul(key, 2654435761) >>> 0) / 4294967296;    // the same for a whole hair
     if (h < w) copy(i, j, M.subarray(i * 4, i * 4 + 4), true, orig);
   }
@@ -222,6 +229,74 @@ export function seamMaps(r, SP) {
   const now = {};
   for (const k of [...scalar, ...vector]) now[k] = r[k];
   for (const i of pairs) copy(src[i], i, M.subarray(i * 4, i * 4 + 4), false, now);
+}
+
+// Step 0 of seamMaps. For each pixel of the band outside an island (i, drawn by this island) and
+// the other island's pixel at the same point (src[i]): the difference of their broad colour
+// (blurred over B px, inside and band only). Pixels inside the island within R px of its band
+// take half of it, less the further in.
+function levelSeams(r, O, keys, SP) {
+  const { n, inside, src, pairs } = SP;
+  if (!keys.length || !pairs.length) return;
+  const R = Math.max(3 * SP.W, Math.round(n / 64)), B = Math.max(6, Math.round(n / 256));
+  const N = n * n, valid = new Float32Array(N);
+  for (let i = 0; i < N; i++) if (inside[i]) valid[i] = 1;
+  for (const i of pairs) valid[i] = 1;
+  const blur = (a) => {                                     // box blur, rows then columns
+    const t = new Float32Array(N), u = new Float32Array(N);
+    for (let y = 0; y < n; y++) {
+      const o = y * n;
+      let s = 0;
+      for (let x = 0; x <= B && x < n; x++) s += a[o + x];
+      for (let x = 0; x < n; x++) {
+        t[o + x] = s;
+        if (x + B + 1 < n) s += a[o + x + B + 1];
+        if (x - B >= 0) s -= a[o + x - B];
+      }
+    }
+    for (let x = 0; x < n; x++) {
+      let s = 0;
+      for (let y = 0; y <= B && y < n; y++) s += t[y * n + x];
+      for (let y = 0; y < n; y++) {
+        u[y * n + x] = s;
+        if (y + B + 1 < n) s += t[(y + B + 1) * n + x];
+        if (y - B >= 0) s -= t[(y - B) * n + x];
+      }
+    }
+    return u;
+  };
+  const wv = blur(valid);
+  // Nearest band pixel of its own island, for pixels inside within R (a breadth-first walk).
+  const from = new Int32Array(N).fill(-1), steps = new Uint16Array(N);
+  let front = [];
+  for (const i of pairs) { from[i] = i; front.push(i); }
+  for (let d = 1; d <= R && front.length; d++) {
+    const next = [];
+    for (const i of front) {
+      const x = i % n, y = (i / n) | 0;
+      for (const j of [x > 0 ? i - 1 : -1, x < n - 1 ? i + 1 : -1, y > 0 ? i - n : -1, y < n - 1 ? i + n : -1]) {
+        if (j < 0 || !inside[j] || from[j] >= 0) continue;
+        from[j] = from[i]; steps[j] = d; next.push(j);
+      }
+    }
+    front = next;
+  }
+  for (const k of keys) {
+    const a = O[k], out = r[k];
+    for (let c = 0; c < 3; c++) {
+      const ch = new Float32Array(N);
+      for (let i = 0; i < N; i++) if (valid[i]) ch[i] = a[i * 4 + c];
+      const lp = blur(ch), mean = (i) => (wv[i] > 0 ? lp[i] / wv[i] : a[i * 4 + c]);
+      const D = new Float32Array(N);
+      for (const i of pairs) D[i] = mean(src[i]) - mean(i);
+      for (let j = 0; j < N; j++) {
+        const i = from[j];
+        if (i < 0 || !inside[j]) continue;
+        const f = 0.5 * (1 - steps[j] / (R + 1));
+        out[j * 4 + c] = Math.max(0, Math.min(255, out[j * 4 + c] + D[i] * f));
+      }
+    }
+  }
 }
 
 // The model's mirror plane, if it has one: { ax: 0 (x) or 2 (z), c: where it crosses }, when
