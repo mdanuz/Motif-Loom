@@ -205,12 +205,18 @@ export function seamMaps(r, SP) {
       r.aniso[to * 4] = (an / (2 * Math.PI)) * 255 + 0.5;
     }
   };
-  // 1. Hairs across: the band outside this island is the other island's surface; where its hair
-  //    stands higher than the other island's own (less likely the further in), it lies on top.
-  const ZO = orig.loft || orig.height;
+  // 1. Hairs across: near a seam each side shows some of the other side's own hairs at the same
+  //    point on the model (drawn in its band), whole hairs at a time, half and half at the seam
+  //    and none a little way in. Choosing (not "whichever stands higher") keeps the height, the
+  //    shading and the density the same as away from the seam, whichever way the hair runs.
+  const F = Math.max(3, W * 0.7), ID = orig.strandId;
   for (const i of pairs) {
-    const j = src[i], m = M.subarray(i * 4, i * 4 + 4);
-    if (ZO[i * 4] > ZO[j * 4] + 255 * 0.45 * (dist[i] / W)) copy(i, j, m, true, orig);
+    const d = dist[i];
+    if (d >= F) continue;
+    const j = src[i], w = 0.5 * (1 - d / F);
+    const key = ID ? (ID[i * 4] | (ID[i * 4 + 1] << 8) | (ID[i * 4 + 2] << 16)) + 1 : j;
+    const h = (Math.imul(key, 2654435761) >>> 0) / 4294967296;    // the same for a whole hair
+    if (h < w) copy(i, j, M.subarray(i * 4, i * 4 + 4), true, orig);
   }
   // 2. The band outside each island shows the other side as it now is.
   const now = {};
