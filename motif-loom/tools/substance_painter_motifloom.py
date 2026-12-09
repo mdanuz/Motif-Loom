@@ -550,6 +550,8 @@ class FurPanel(QtWidgets.QWidget):
         self.real_amt.setToolTip("Realism: 0 = the plain bake, 1 = the AI's real hair in this fur's colours.\n"
                                  "Changes the realistic colour at once; it does not run the AI again.")
         self.real_amt.valueChanged.connect(lambda _v: None if self.real_amt.isSliderDown() else self.real_timer.start())
+        self.rest, self.rest_timer = None, QtCore.QTimer(self, singleShot=True, interval=1500)
+        self.rest_timer.timeout.connect(self.apply_rest)
         self.real_timer = QtCore.QTimer(self, singleShot=True, interval=400)
         self.real_amt.sliderReleased.connect(lambda: self.real_timer.start())
         self.real_timer.timeout.connect(lambda: self.real_on and self.ai_proc is None and self.make_realistic())
@@ -1269,6 +1271,8 @@ class FurPanel(QtWidgets.QWidget):
         self.srv, self.busy, self.queued, self.buf, self.stages, self.paint_full = None, None, None, b"", [], False
 
     def send(self, s):
+        self.rest_timer.stop()           # a newer bake is coming: its maps replace these
+        self.rest = None
         try:
             srv = self.server()
         except Exception as e:
@@ -1307,7 +1311,14 @@ class FurPanel(QtWidgets.QWidget):
                     self.last_draft = _draft_key(s) if s.get("quick") else None
                     was_new = self.make_new
                     ta = time.time()
-                    self.apply(res["maps"], s)
+                    # The base colour only, at once; the other maps (Normal, Roughness, AO, shine,
+                    # masks) once the full-size bake is in and nothing more is coming, so each change
+                    # loads one map into Painter instead of seven.
+                    final = not s.get("quick") and queued is None and not getattr(self, "stages", None)                         and s["size"] == self.settings().get("size")
+                    self.apply(res["maps"], s, only=("BaseColor",))
+                    self.rest = (res["maps"], s) if final else None
+                    if final:
+                        self.rest_timer.start()
                     ta = time.time() - ta
                     self.make_new = False
                     if was_new and self.seamless.isChecked() and not self.groom:
@@ -1347,7 +1358,11 @@ class FurPanel(QtWidgets.QWidget):
             else:
                 self.paint_full = False
 
-    def apply(self, maps, s):
+    def apply(self, maps, s, only=None):
+        """Load the bake into the fur layer. only: just these maps (the base colour while you are
+        still changing things; the rest follow once it settles, see apply_rest)."""
+        if only is not None:
+            maps = {k: v for k, v in maps.items() if k in only}
         stack = ts.get_active_stack()
         fill = self.layer()
         if fill is None:
@@ -1385,6 +1400,10 @@ class FurPanel(QtWidgets.QWidget):
             fill.set_source(ch, res.identifier())
         self._aniso(stack, fill, maps, reload_ids)
         self._masks(fill, maps, reload_ids)
+        if only is not None and "BaseColor" not in maps:
+            if reload_ids:
+                self.reload(reload_ids)
+            return
         self.folders[fill.uid()] = os.path.dirname(next(iter(maps.values())))
         try:                                       # kept with the project, for Make realistic later
             project.Metadata(META).set(f"folder_{fill.uid()}", self.folders[fill.uid()])
@@ -1398,6 +1417,21 @@ class FurPanel(QtWidgets.QWidget):
         _meta_set(fill.uid(), s)
         self.ignore_until = time.time() + 1.5      # the layer changes made here are not painting
 
+
+    def apply_rest(self):
+        """The bake's other maps, once the base colour has settled."""
+        if self.rest is None:
+            return
+        if self.busy is not None or self.queued is not None or getattr(self, "stages", None):
+            return                       # another bake is on its way; its own maps follow it
+        maps, s = self.rest
+        self.rest = None
+        try:
+            t = time.time()
+            self.apply(maps, s, only=tuple(k for k in maps if k != "BaseColor"))
+            self.say(f"Fur: all maps in ({time.time() - t:.1f} s).", busy=False, hold=3000)
+        except Exception as e:
+            self.say(f"Fur: could not load the other maps: {e}", busy=False, hold=8000)
 
     def _masks(self, fill, maps, reload_ids):
         """Strand ID and Root maps into the project (shelf, group Motif Loom Fur), to use as masks:

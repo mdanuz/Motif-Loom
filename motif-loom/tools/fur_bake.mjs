@@ -83,6 +83,9 @@ if (process.argv[2] === "--meshinfo") {
 // band of rows into arrays shared with this thread, which waits for them all. MOTIF_THREADS=1
 // draws them here, one at a time, as before.
 const THREADS = Math.max(1, Math.min(31, +(process.env.MOTIF_THREADS || 0) || os.cpus().length - 2));
+// The bake runs beside Painter: at below-normal priority it still takes every idle core, but
+// Painter's viewport and brushes always come first, so the 3D view stays smooth while it works.
+try { os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed: as is */ }
 let pool = null;
 const sharedGroom = new Map();
 const shareOf = (a) => { const b = new a.constructor(new SharedArrayBuffer(a.byteLength)); b.set(a); return b; };
