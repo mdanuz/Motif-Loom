@@ -1126,7 +1126,7 @@ function setMesh(m) {
 
 // ---- Camera -----------------------------------------------------------------------------
 
-const cam = { yaw: 0.4, pitch: 0.2, dist: 3.2, lightAz: 0.8, lightEl: 0.7 };
+const cam = { yaw: 0.4, pitch: 0.2, dist: 3.2, lightAz: 0.8, lightEl: 0.7, panX: 0, panY: 0 };
 const M4 = {
   mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
   persp(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]); },
@@ -1139,7 +1139,7 @@ function matrices(mirror = false) {
   const w = canvas.width, h = canvas.height;
   let model = M4.mul(M4.rotX(cam.pitch), M4.rotY(cam.yaw));
   if (mirror) model = M4.mul(model, M4.scale(-1, 1, 1));
-  const mvp = M4.mul(M4.persp(0.6, w / h, 0.05, 50), M4.mul(M4.trans(0, 0, -cam.dist), model));
+  const mvp = M4.mul(M4.persp(0.6, w / h, 0.05, 50), M4.mul(M4.trans(cam.panX, cam.panY, -cam.dist), model));
   return { model, mvp };
 }
 const lightDir = () => [Math.cos(cam.lightEl) * Math.cos(cam.lightAz), Math.sin(cam.lightEl), Math.cos(cam.lightEl) * Math.sin(cam.lightAz)];
@@ -1196,7 +1196,7 @@ function draw() {
   gl.uniform3fv(U("uTipC"), hexRGB(g.tipColour || "#f3efe8"));
   gl.uniform3fv(U("uL"), lightDir());
   // The camera in model-independent world space: the view only moves back along z.
-  gl.uniform3fv(U("uCam"), [0, 0, cam.dist]);
+  gl.uniform3fv(U("uCam"), [-cam.panX, -cam.panY, cam.dist]);
   gl.bindVertexArray(mesh.vao);
   const n = view.shells;
   gl.uniform1f(U("uPlain"), 0);
@@ -1506,7 +1506,7 @@ function arrowAt(e, lineTool = false) {
 let pickKey = "";
 const picks = [{}, {}];
 function pickBuffers() {
-  const key = [cam.yaw, cam.pitch, cam.dist, canvas.width, canvas.height].join(",");
+  const key = [cam.yaw, cam.pitch, cam.dist, cam.panX, cam.panY, canvas.width, canvas.height].join(",");
   if (key === pickKey) return;
   pickKey = key;
   const w = canvas.width, h = canvas.height;
@@ -1794,7 +1794,9 @@ canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   last = [e.clientX, e.clientY];
-  if (e.button === 2 || e.button === 1) mode = e.shiftKey ? "light" : "orbit";
+  // Middle-drag (or Ctrl + right-drag) pans; right-drag turns; Shift + right-drag moves the light.
+  if (e.button === 1 || (e.button === 2 && (e.ctrlKey || e.metaKey))) mode = "pan";
+  else if (e.button === 2) mode = e.shiftKey ? "light" : "orbit";
   else if (mesh && e.shiftKey && pick(e.clientX, e.clientY)) {
     // Shift + drag: smooth, whatever tool is in hand.
     mode = "paint"; pushUndo(); strokes[0] = strokes[1] = null; painted = false;
@@ -1846,6 +1848,11 @@ canvas.addEventListener("pointermove", (e) => {
   const dx = (e.clientX - last[0]) / canvas.clientWidth, dy = (e.clientY - last[1]) / canvas.clientHeight;
   last = [e.clientX, e.clientY];
   if (mode === "orbit") { if (edit && edit.deselect) edit.deselect = false; cam.yaw += dx * 4; cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch + dy * 3)); frame(); }
+  else if (mode === "pan") {
+    // The model follows the pointer: one screen height is the view's height at the model's centre.
+    const span = 2 * cam.dist * Math.tan(0.3);
+    cam.panX += dx * span * (canvas.clientWidth / Math.max(1, canvas.clientHeight)); cam.panY -= dy * span; frame();
+  }
   else if (mode === "light") { cam.lightAz -= dx * 4; cam.lightEl = Math.max(0.05, Math.min(1.5, cam.lightEl - dy * 3)); frame(); }
   else if (mode === "cardbend") {
     if (!edit.moved && Math.hypot(e.clientX - edit.x, e.clientY - edit.y) < 3) return;
@@ -1974,6 +1981,7 @@ addEventListener("keydown", (e) => {
   else if ((e.key === "Delete" || e.key === "Backspace") && selArrow && brush.tool === "lines") { e.preventDefault(); removeArrow(selArrow); }
   else if ((e.key === "Delete" || e.key === "Backspace") && selCard && brush.tool === "card") { e.preventDefault(); deleteCard(); }
   else if (e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) { $("showFlow").checked = !$("showFlow").checked; frame(); }
+  else if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) { cam.panX = cam.panY = 0; cam.dist = 3.2; frame(); }
   else if (e.key === "[" || e.key === "]") { brush.size = Math.max(5, Math.min(200, Math.round(brush.size * (e.key === "]" ? 1.15 : 1 / 1.15)))); renderBrush(); }
 });
 
@@ -1990,6 +1998,42 @@ function slider(host, label, value, min, max, step, onInput, fmt) {
   row.append(name, input, out);
   host.append(row);
 }
+// Line icons for the brushes and buttons (24 x 24, drawn in the text colour).
+const ICONS = {
+  lines: '<path d="M4 19c3-1 4-6 7-8s6-1 8-6"/><path d="M15 4.5l4 .5-.8 3.9"/>',
+  parting: '<path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M10 6C7 8 5 12 4.5 17M14 6c3 2 5 6 5.5 11M9 10c-1.5 2-2 4-2 7M15 10c1.5 2 2 4 2 7"/>',
+  comb: '<path d="M4 7h16v3H4z"/><path d="M6 10v8M9 10v8M12 10v8M15 10v8M18 10v8"/>',
+  part: '<path d="M12 4v16"/><path d="M9 8L5 12l4 4M15 8l4 4-4 4"/>',
+  smooth: '<path d="M3 9c2-3 4 3 6 0s4 3 6 0 4 3 6 0"/><path d="M3 16h18"/>',
+  noise: '<path d="M3 13l2-4 2 7 2-9 2 8 2-6 2 7 2-5 2 4 2-2"/>',
+  twist: '<path d="M12 12a2 2 0 1 1 2 2 4 4 0 0 1-6-1 6 6 0 0 1 4-7 8 8 0 0 1 8 6"/>',
+  clump: '<path d="M5 20c2-5 5-9 7-16M12 20V4M19 20c-2-5-5-9-7-16M8.5 20c1-5 2.5-10 3.5-16M15.5 20c-1-5-2.5-10-3.5-16"/>',
+  fluff: '<path d="M4 20c1-4 0-7-1-9M8 20c1-5 1-8 0-11M12 20c0-5 1-9 2-12M16 20c0-4 2-7 4-9"/><path d="M17 3l3 3M20 3l-3 3"/>',
+  len: '<path d="M12 21V8"/><path d="M8 7l4-4 4 4"/><path d="M6 21h12"/>',
+  dens: '<circle cx="6" cy="6" r="1.3"/><circle cx="12" cy="6" r="1.3"/><circle cx="18" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="6" cy="18" r="1.3"/><circle cx="12" cy="18" r="1.3"/><circle cx="18" cy="18" r="1.3"/>',
+  freeze: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+  erase: '<path d="M14.5 4.5l5 5-9 9H6l-2.5-2.5z"/><path d="M10 9l5 5M10.5 18.5H20"/>',
+  card: '<path d="M7 20c-1-6 1-12 5-17l3 1c-3 5-4 10-3 16z"/>',
+  cdens: '<path d="M4 20c-.5-5 1-10 4-14l2.5 1C8 11 7 15 7.5 20zM10.5 20c-.5-5 1-10 4-14l2.5 1c-2.5 4-3.5 8-3 13zM17 20c0-4 1-8 3-11"/>',
+  clen: '<path d="M6 21c-1-6 1-11 4-16l2.5 1C10 11 9 16 9.5 21z"/><path d="M18 20V6M15 9l3-3 3 3"/>',
+  stripe: '<path d="M4 19C8 13 14 8 20 5 16 11 10 16 4 19z"/>',
+  ink: '<path d="M12 3c3 4.5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6.5 6-11z" fill="currentColor" fill-opacity=".85"/>',
+  pale: '<path d="M12 3c3 4.5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6.5 6-11z"/><path d="M9 14.5a3 3 0 0 0 3 3"/>',
+  unmark: '<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+  clear: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>',
+  save: '<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M4 16v4h16v-4"/>',
+  load: '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 16v4h16v-4"/>',
+  open: '<path d="M3 7V5h6l2 2h10v12H3z"/><path d="M3 10h18"/>',
+  bake: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 1 2.5 2.5 3 .5-3-.5-5.5.5-8z"/>',
+};
+const icon = (k) => ICONS[k] ? `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>` : "";
+// The fixed buttons get their icons once.
+for (const [id, k] of [["undo", "undo"], ["redo", "redo"], ["clear", "clear"], ["saveGroom", "save"], ["loadGroom", "load"], ["open", "open"], ["bake", "bake"]]) {
+  const b = document.getElementById(id);
+  if (b && !b.querySelector(".ico")) { b.insertAdjacentHTML("afterbegin", icon(k)); b.classList.add("withIco"); }
+}
 function renderTools() {
   const host = $("tools");
   host.textContent = "";
@@ -1997,7 +2041,8 @@ function renderTools() {
     if (k === "stripe") host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Markings" }));
     if (k === "card") host.append(Object.assign(document.createElement("div"), { className: "toolGroup", textContent: "Cards" }));
     const b = document.createElement("button");
-    b.textContent = label; b.className = brush.tool === k ? "on" : "";
+    b.innerHTML = `${icon(k)}<span>${label}</span>`; b.className = `tool${brush.tool === k ? " on" : ""}`;
+    b.title = TOOLS.find((x) => x[0] === k)[2];
     b.onclick = () => {
       brush.tool = k;
       // Picking a flow tool shows the arrows and lines again, so you see what you edit.

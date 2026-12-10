@@ -799,6 +799,19 @@ class FurPanel(QtWidgets.QWidget):
                                   "seed, matting and fuzz (the groom, tiling and resolution stay).")
         self.reset_btn.clicked.connect(self.reset_fur)
         mb.addWidget(self.reset_btn)
+        # My furs: save the fur as it is now, under a name, for any project (data/my_furs.json).
+        self.my_btn = QtWidgets.QToolButton(text="My furs ▾")
+        self.my_btn.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.my_btn.setToolTip("Save this fur as it is (sliders, length, colours, markings, seed, matting, fuzz)\n"
+                               "under a name. Saved furs are listed under MY FURS in the Fur list, in every project,\n"
+                               "and Reset fur goes back to the saved values. Rename or delete them here.")
+        my_menu = QtWidgets.QMenu(self.my_btn)
+        my_menu.addAction("Save fur as…", self.save_my_fur)
+        self.my_rename = my_menu.addAction("Rename this saved fur…", self.rename_my_fur)
+        self.my_delete = my_menu.addAction("Delete this saved fur", self.delete_my_fur)
+        my_menu.aboutToShow.connect(self._my_menu_state)
+        self.my_btn.setMenu(my_menu)
+        mb.addWidget(self.my_btn)
         mb.addWidget(self.edit_btn)
         mb.addWidget(self.ungroom_btn)
         more_lay.addLayout(mb)
@@ -847,7 +860,153 @@ class FurPanel(QtWidgets.QWidget):
                         it.setEnabled(False)
             last = g
             self.fur.addItem(("    " if p["group"] == "animal" else "") + p["label"], k)
+        self._add_my_furs()
         self.preset_changed()
+
+    # -- my furs (saved by name, for any project) -------------------------------------------------
+    def _my_path(self):
+        return os.path.join(_root(), "data", "my_furs.json")
+
+    def read_my_furs(self):
+        try:
+            with open(self._my_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            return [e for e in (d.get("furs") or []) if isinstance(e, dict) and e.get("id") and e.get("settings")]
+        except Exception:
+            return []
+
+    def write_my_furs(self, furs):
+        path = self._my_path()
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"kind": "motif-loom-my-furs", "version": 1, "furs": furs}, f, indent=1)
+        os.replace(tmp, path)
+
+    def _my_preset(self, e):
+        """A saved fur as a preset: its base fur with the saved settings as its own."""
+        b = self.presets.get(e.get("base")) or next((p for p in self.presets.values() if not p.get("my")), {})
+        s = e["settings"]
+        g = {**(b.get("ground") or {}), **(s.get("ground") or {})}
+        g.pop("lengthMM", None)
+        # The saved length: real millimetres if the model's height was set when it was saved (and
+        # is set here); otherwise in proportion to the model, as saved.
+        g["mm"] = (s.get("ground") or {}).get("lengthMM") if s.get("modelHeight") else None
+        cols = (s.get("colours") or b.get("palette") or ["#888888"] * 3)[:3]
+        return {**b, "label": e["name"], "group": "my", "sub": "My furs", "ground": g, "palette": cols + [cols[0]],
+                "markings": s.get("markings") or "none", "markScale": s.get("markScale", 3), "my": e,
+                "hint": f"Your saved fur, made from {b.get('label', '').strip() or 'a fur'}{(', saved ' + e['saved']) if e.get('saved') else ''}."}
+
+    def _add_my_furs(self):
+        for k in [k for k in self.presets if k.startswith("my:")]:
+            del self.presets[k]
+        furs = self.read_my_furs()
+        if not furs:
+            return
+        self.fur.insertSeparator(self.fur.count())
+        self.fur.addItem("MY FURS", None)
+        it = self.fur.model().item(self.fur.count() - 1)
+        if it is not None:
+            it.setEnabled(False)
+        for e in sorted(furs, key=lambda e: e["name"].lower()):
+            k = "my:" + e["id"]
+            self.presets[k] = self._my_preset(e)
+            self.fur.addItem("    " + e["name"], k)
+
+    def _refill_furs(self, select):
+        """The Fur list again (after a save, rename or delete), on `select`, without a bake."""
+        self.fur.blockSignals(True)
+        h = self.fur.findText("MY FURS")
+        if h >= 0:
+            start = h - 1 if h > 0 and self.fur.itemData(h - 1) is None and not self.fur.itemText(h - 1) else h
+            while self.fur.count() > start:
+                self.fur.removeItem(self.fur.count() - 1)
+        self._add_my_furs()
+        i = self.fur.findData(select)
+        if i >= 0:
+            self.fur.setCurrentIndex(i)
+        self.fur.blockSignals(False)
+
+    def _my_menu_state(self):
+        mine = (self.fur.currentData() or "").startswith("my:")
+        self.my_rename.setEnabled(mine)
+        self.my_delete.setEnabled(mine)
+
+    def _base_key(self):
+        k = self.fur.currentData()
+        p = self.presets.get(k) or {}
+        return p["my"].get("base") if p.get("my") else k
+
+    def save_my_fur(self):
+        cur = self.presets.get(self.fur.currentData()) or {}
+        name, ok = QtWidgets.QInputDialog.getText(self, "Save fur", "Name for this fur:",
+                                                  text=cur["label"].strip() if cur.get("my") else "")
+        name = (name or "").strip()
+        if not ok or not name:
+            return
+        s = self.settings()
+        keep = {k: s[k] for k in ("ground", "colours", "markings", "markScale", "markAngle", "seed", "matted", "fuzz", "modelHeight") if k in s}
+        furs = self.read_my_furs()
+        same = next((e for e in furs if e["name"].lower() == name.lower()), None)
+        if same is not None:
+            if QtWidgets.QMessageBox.question(self, "Save fur", f"Replace your saved fur “{same['name']}”?") != QtWidgets.QMessageBox.Yes:
+                return
+            e = same
+        else:
+            import uuid
+            e = {"id": uuid.uuid4().hex[:10]}
+            furs.append(e)
+        e.update(name=name, base=s["preset"], saved=time.strftime("%Y-%m-%d"), settings=keep)
+        try:
+            self.write_my_furs(furs)
+        except Exception as ex:
+            self.status.setText(f"Could not save the fur: {ex}")
+            return
+        self._refill_furs("my:" + e["id"])
+        p = self.presets["my:" + e["id"]]
+        self.hint.setText(p["hint"])
+        self._my_defaults(p)
+        self.status.setText(f"Saved “{name}”: it is under MY FURS in the Fur list, in every project.")
+
+    def rename_my_fur(self):
+        k = self.fur.currentData() or ""
+        furs = self.read_my_furs()
+        e = next((x for x in furs if "my:" + x["id"] == k), None)
+        if e is None:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(self, "Rename fur", "New name:", text=e["name"])
+        name = (name or "").strip()
+        if not ok or not name or name == e["name"]:
+            return
+        if any(x is not e and x["name"].lower() == name.lower() for x in furs):
+            self.status.setText(f"You already have a saved fur called “{name}”.")
+            return
+        e["name"] = name
+        self.write_my_furs(furs)
+        self._refill_furs(k)
+        self.status.setText(f"Renamed to “{name}”.")
+
+    def delete_my_fur(self):
+        k = self.fur.currentData() or ""
+        furs = self.read_my_furs()
+        e = next((x for x in furs if "my:" + x["id"] == k), None)
+        if e is None:
+            return
+        if QtWidgets.QMessageBox.question(self, "Delete fur", f"Delete your saved fur “{e['name']}”?\n"
+                                          "Layers made with it keep their settings.") != QtWidgets.QMessageBox.Yes:
+            return
+        base = e.get("base")
+        self.write_my_furs([x for x in furs if x is not e])
+        self._refill_furs(base)            # the layer keeps its values; the list shows the fur it came from
+        self.status.setText(f"Deleted “{e['name']}”. This layer keeps its settings.")
+
+    def _my_defaults(self, p):
+        """What Reset goes back to for the seed, matting, fuzz and markings angle: a saved fur's own
+        values, else the panel's usual ones (the values themselves are left as they are)."""
+        if not hasattr(self, "_orig_defaults"):
+            self._orig_defaults = {w: w.default for w in (self.mangle, self.seed, self.matted, self.fuzz)}
+        s = (p.get("my") or {}).get("settings") or {}
+        for w, key in ((self.mangle, "markAngle"), (self.seed, "seed"), (self.matted, "matted"), (self.fuzz, "fuzz")):
+            w.setDefault(s[key] if p.get("my") and key in s else self._orig_defaults[w])
 
     def preset_changed(self):
         k = self.fur.currentData()
@@ -888,10 +1047,16 @@ class FurPanel(QtWidgets.QWidget):
             self.set_colour(key, c)
         self.set_colour("tipColour", g.get("tipColour", "#f2eee4"))
         # The animal furs bring their markings (a leopard its rosettes); the others keep yours.
-        if p["group"] == "animal" and not (self.groom or {}).get("below"):
+        if p["group"] in ("animal", "my") and not (self.groom or {}).get("below"):
             self.marks.setCurrentIndex(max(0, self.marks.findData(p.get("markings") or "none")))
             self.mscale.setDefault(int(p.get("markScale") or 3))
             self.mscale.setValue(int(p.get("markScale") or 3))
+        self._my_defaults(p)
+        if p.get("my"):
+            ms = p["my"]["settings"]
+            for w, key in ((self.mangle, "markAngle"), (self.seed, "seed"), (self.matted, "matted"), (self.fuzz, "fuzz")):
+                if key in ms:
+                    w.setValue(ms[key])
         self.hint.setText(p.get("hint", ""))
         self.loading = was
         self.changed()
@@ -903,7 +1068,7 @@ class FurPanel(QtWidgets.QWidget):
         was, self.loading = self.loading, True
         for w in (self.mangle, self.seed, self.matted, self.fuzz):
             w.reset()
-        if p["group"] == "animal":
+        if p["group"] in ("animal", "my"):
             self.marks.setCurrentIndex(max(0, self.marks.findData(p.get("markings") or "none")))
         self.loading = was
         self.preset_changed()           # sliders, colours, tips, markings and size; then one bake
@@ -1016,7 +1181,8 @@ class FurPanel(QtWidgets.QWidget):
             g["puff"] = kp[1]                 # an older layer, its length untouched: exactly as it was
         g["tipColour"] = self.colours["tipColour"][1]
         c = [self.colours[k][1] for k in ("coat", "marks", "pale")]
-        return {"preset": self.fur.currentData(), "size": int(self.size.currentText()), "ground": g,
+        mine = (self.presets.get(self.fur.currentData()) or {}).get("my")
+        return {"preset": self._base_key(), **({"myFur": mine["id"]} if mine else {}), "size": int(self.size.currentText()), "ground": g,
                 "colours": c + [c[0]], "markings": self.marks.currentData(), "markScale": int(self.mscale.value()), "markAngle": int(self.mangle.value()),
                 "markFollow": False,          # markings lie as Painter tiles them (following the hair is removed)
                 "seed": int(self.seed.value()), "matted": round(self.matted.value(), 3),
@@ -1026,7 +1192,9 @@ class FurPanel(QtWidgets.QWidget):
 
     def apply_settings(self, s):
         self.loading = True
-        i = self.fur.findData(s.get("preset"))
+        i = self.fur.findData("my:" + s["myFur"]) if s.get("myFur") else -1
+        if i < 0:
+            i = self.fur.findData(s.get("preset"))       # a saved fur since deleted: the fur it came from
         if i >= 0:
             self.fur.setCurrentIndex(i)
             self.preset_changed()

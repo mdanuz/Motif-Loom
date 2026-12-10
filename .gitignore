@@ -11,3 +11,7 @@ __pycache__/
 .claude/settings.local.json
 Thumbs.db
 desktop.ini
+
+# Furs saved by name in the Painter panel (My furs): personal, kept out of the repository
+/motif-loom/data/my_furs.json
+/motif-loom/data/my_furs.json.tmp
