@@ -2,7 +2,7 @@
 // coordinate (u, v). Periodic, so the maps tile. Shared by the command-line fur baker (the
 // Painter fur generator) and the Fur groom view, so the live view shows the same markings.
 // Returns [ink, 0, pale] in 0..1, or null for no markings.
-export const MARKINGS = ["none", "stripes", "tiger", "spots", "rosettes", "patches"];
+export const MARKINGS = ["none", "stripes", "tiger", "spots", "rosettes", "patches", "classic", "tortie", "calico"];
 
 // The markings' angle in degrees (S.markAngle; older settings: markTurn 90). Tiger stripes are drawn
 // at any angle; the other markings, which are made from repeating waves, turn to the nearest
@@ -16,7 +16,32 @@ export function marksFn(S) {
   }
   const T = Math.PI * 2, ms = Math.max(1, Math.round(S.markScale ?? 3)), seed = (S.seed ?? 1) * 1.37;
   const h2 = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453; return s - Math.floor(s); };
+  // Soft periodic noise (a sum of waves whole numbers of times round the tile, so it tiles): -1..1.
+  const wave = (k, sd) => {
+    const W = [];
+    for (let q = 0; q < 12; q++) {
+      let a = Math.round((h2(q, sd) - 0.5) * 2 * k), b = Math.round((h2(sd, q + 3) - 0.5) * 2 * k);
+      if (!a && !b) a = 1;
+      W.push([a, b, T * h2(q + sd, 11), 1 / (1 + q * 0.2)]);
+    }
+    const tot = W.reduce((t, w) => t + w[3], 0);
+    return (u, v) => W.reduce((t, [a, b, ph, w]) => t + w * Math.sin(T * (a * u + b * v) + ph), 0) / tot * 2.2;
+  };
+  const warp = wave(2, 5), blot = wave(Math.max(2, ms), 9), fine = wave(ms * 3, 13), big = wave(Math.max(1, ms - 1), 21), big2 = wave(Math.max(1, ms - 1), 33);
   return {
+    // Classic (blotched) tabby: broad dark swirls round a few centres, bent by a slow warp.
+    classic: (u, v) => {
+      const k = Math.max(1, Math.round(ms / 3)), cu = u * k + 0.1 * warp(u, v), cv = v * k + 0.1 * warp(v, u);
+      const d = Math.hypot(cu - Math.floor(cu) - 0.5, cv - Math.floor(cv) - 0.5);
+      return [Math.sin(T * (3 * d) + 0.8 * blot(u, v)) > 0.55 ? 1 : 0, 0, 0];
+    },
+    // Tortoiseshell: black and orange (Pale) mixed in fine, uneven mottles (the coat is the black).
+    tortie: (u, v) => [0, fine(u, v) + 0.7 * blot(u, v) > 0.15 ? 1 : 0, 0],
+    // Calico: separate black (Markings) and orange (Pale) patches on a white coat.
+    calico: (u, v) => {
+      const a = big(u, v), b = big2(u, v);
+      return a > 0.45 ? [1, 0, 0] : b > 0.4 ? [0, 1, 0] : [0, 0, 0];
+    },
     stripes: (u, v) => [Math.sin(T * (ms * u + 0.3 * Math.sin(T * v * 2 + seed))) > 0 ? 1 : 0, 0, 0],
     tiger: S.markings === "tiger" ? tigerStripes(ms, S.seed ?? 1, Math.round(ang)) : null,
     spots: (u, v) => {

@@ -278,7 +278,8 @@ class _Toast(QtWidgets.QLabel):
 
 META = "motifloom"
 MARKINGS = [("none", "None"), ("stripes", "Stripes"), ("tiger", "Tiger stripes"), ("spots", "Spots"),
-            ("rosettes", "Rosettes"), ("patches", "Patches")]
+            ("rosettes", "Rosettes"), ("patches", "Patches"), ("classic", "Classic tabby swirls"),
+            ("tortie", "Tortoiseshell mottle"), ("calico", "Calico patches")]
 # Sliders: key in the ground settings, label, low, high, step, and which fur types show it.
 SLIDERS = [
     ("puff", "Length", 0, 1, 0.01, "fur shag curly"), ("curl", "Curl", 0, 1, 0.01, "fur shag curly"),
@@ -301,6 +302,49 @@ SLIDERS = [
     ("bodyAO", "Creases", 0, 1, 0.01, "fur shag curly pelt"), ("bodyCurv", "Edge wear", 0, 1, 0.01, "fur shag curly pelt"),
     ("bodyThick", "Thin parts", 0, 1, 0.01, "fur shag curly pelt"),
 ]
+# What each slider does, in plain words (shown when the mouse rests on it or on its name).
+SLIDER_TIPS = {
+    "curl": "How wavy each hair is. 0: straight. 1: strongly waved or curled (on wool, the crimp).\nCurl size sets how big each wave is.",
+    "density": "How many hairs grow in each patch of skin. Low: thin coat, skin shows dark between hairs.\nHigh: thick, packed coat (chinchilla, sheared beaver).",
+    "guard": "The long, coarser top hairs lying over the soft underfur. 0: underfur only, an even plush.\n1: many long guard hairs, as on a fox or a wolf.",
+    "soft": "How fine and soft the coat looks. Low: each hair reads crisp and separate, with darker gaps.\nHigh: finer hairs, lighter gaps, a soft, blurry coat.",
+    "thick": "How thick each hair is. Low: fine, silky hair. High: coarse, wiry hair.",
+    "tipWidth": "How the hair ends. Low: tapers to a sharp point (most animal hair).\nHigh: stays thick to a blunt end (cut or sheared hair).",
+    "tip": "Pale tips: the end of each hair turns the Tips colour, as on silver fox or a grizzled coat.\nHigher makes the pale band longer.",
+    "angle": "Which way the hair points across the texture (0° right, 90° down), before any groom.\nOn a seamless or groomed model the groom decides the direction instead.",
+    "clump": "Hairs gather into locks (wet or tufted look). 0: every hair on its own. 1: big, separate locks\nwith dark gaps between them.",
+    "clump2": "Small clumps inside each lock: hairs pair up into fine strands. Higher looks more textured.",
+    "stray": "A few hairs that stick out of the flow at odd angles. 0: tidy coat. Higher: messy, flyaway.",
+    "depth": "How deep the coat looks: the gaps between locks go dark and each hair darkens toward the skin.\nLow: flat and even. High: deep, layered fur.",
+    "lengthVar": "How much hair lengths differ from hair to hair. 0: all the same length, like a clipped pile.\nHigh: long and short hairs mixed, a natural, uneven coat.",
+    "curlSize": "How big each wave or curl is. Low: tight, small curls. High: loose, wide waves.",
+    "lift": "How far the hair stands up from the skin. 0: lies flat. 1: stands up, fluffy and full.\nCombed flattens it again.",
+    "spread": "How much each hair strays from its neighbours' direction. Low: hairs run neatly side by side.\nHigh: they cross and fan out, a rougher coat.",
+    "whorls": "Swirls in the flow of the hair, like cowlicks. 0: none. Higher: more and stronger swirls.",
+    "patchiness": "",
+    "patchy": "Thin and bare patches in the coat. 0: even everywhere. Higher: worn or shedding patches.",
+    "opacity": "How solid each hair is. 1: solid. Lower: hairs let light and the colour below through,\nlike very fine, wispy wool.",
+    "colourVar": "How much the colour changes from hair to hair and patch to patch. 0: one flat colour.\nHigh: lively mix of lighter and darker hairs.",
+    "greys": "Mixes in grey or white hairs among the coloured ones (an older or grizzled coat).",
+    "roughness": "Shine of the hair. Low: glossy, with a bright highlight (mink, seal). High: matte (wool, underfur).",
+    "groomed": "How kept the coat is. 0: natural, uneven lengths, flyaways and swirls.\n1: brushed and even, like a cared-for coat or a fur garment.",
+    "combed": "How flat the hair is combed along its direction. 0: natural lie. 1: smoothed flat and sleek.",
+    "skinShadow": "How dark the skin and the roots look between the hairs. Low: light gaps, an airy coat.\nHigh: dark gaps, a deep coat.",
+}
+del SLIDER_TIPS["patchiness"]
+OTHER_TIPS = {
+    "fur": "The kind of fur to grow. Each one sets every slider below to match that coat (you can change them after).",
+    "colours": "The fur's own colours (with The fur's own chosen):\nCoat: the main colour. Markings: the stripes or spots. Pale: the belly and lighter hairs.\nTips: the colour of the hair ends (see Frosted tips).",
+    "marks": "A pattern over the coat in the Markings colour: stripes, tiger stripes, spots, rosettes (leopard)\nor patches (cowhide, calico). None: one coat colour.",
+    "mscale": "How big the markings are. Low: many small marks. High: few large ones.",
+    "seed": "A different random layout of the same fur: other markings, clumps and swirls, same settings.",
+    "matted": "Matted, tangled patches where the hair has felted together, as in a neglected coat.\n0: none.",
+    "tiling": "How many times the fur tile repeats across the model's UVs (on a seamless or groomed model,\nhow many tiles of hair detail are spread over it). Higher: smaller hair detail. Changes at once,\nwith no re-bake.",
+    "fuzz": "A soft sheen at the edges of the model, where you look across the hair (Painter 2026's Fuzz).\n0: none. Changes at once, with no re-bake.",
+    "size": "The size of the baked maps. Higher is sharper hair but slower to bake and load.\nA seamless or groomed fur needs 4096 to look sharp.",
+    "auto": "On: every change re-bakes the fur by itself (a quick preview first, then full size).\nOff: changes wait until you press Update.",
+    "ungroom": "Throw away this layer's groom (the combed direction) and go back to the plain repeated tile.",
+}
 BODY_KEYS = ("gravity", "bodyVary", "bodyAO", "bodyCurv", "bodyThick")
 BODY_TIPS = {
     "gravity": "Long hair hangs: on the flanks and under the belly it falls toward the ground, more the longer it is.",
@@ -509,6 +553,8 @@ class FurPanel(QtWidgets.QWidget):
         lay.addLayout(form)
         self.fur = QtWidgets.QComboBox()
         form.addRow("1. Fur", self.fur)
+        self.fur.setToolTip(OTHER_TIPS["fur"])
+        form.labelForField(self.fur).setToolTip(OTHER_TIPS["fur"])
         self.hint = QtWidgets.QLabel(wordWrap=True)
         self.hint.setStyleSheet("color: #999;")
         lay.addWidget(self.hint)
@@ -631,8 +677,12 @@ class FurPanel(QtWidgets.QWidget):
             self.sliders[key] = (s, v, lo, step, types, form2.labelForField(w), w)
             s.valueChanged.connect(lambda _=0, k=key: self.slider_moved(k))
             s.sliderReleased.connect(lambda: self.changed())
+            if key in SLIDER_TIPS:
+                s.setToolTip(SLIDER_TIPS[key])
+                form2.labelForField(w).setToolTip(SLIDER_TIPS[key])
             if key in BODY_TIPS:
                 s.setToolTip(BODY_TIPS[key] + "\nWorks on the model's own layout (turns Seamless on).")
+                form2.labelForField(w).setToolTip(s.toolTip())
                 if key == BODY_KEYS[0]:
                     head = QtWidgets.QLabel("Body (from the model)")
                     head.setStyleSheet("color: #9a968e; margin-top: 8px;")
@@ -645,6 +695,7 @@ class FurPanel(QtWidgets.QWidget):
         self.length_mm.valueChanged.connect(lambda _=0: self.changed(quick=self.length_mm.isSliderDown()))
         self.length_mm.sliderReleased.connect(lambda: self.changed())
         form2.insertRow(0, "Length", self.length_mm)
+        form2.labelForField(self.length_mm).setToolTip(self.length_mm.toolTip())
         s0, *_rest = self.sliders["puff"]
         self.sliders["puff"][5].setVisible(False)
         self.sliders["puff"][6].setVisible(False)
@@ -654,6 +705,7 @@ class FurPanel(QtWidgets.QWidget):
         self.model_h.valueChanged.connect(lambda _=0: None if self.model_h.isSliderDown() else self.model_height_changed())
         self.model_h.sliderReleased.connect(self.model_height_changed)
         form2.insertRow(1, "Model height", self.model_h)
+        form2.labelForField(self.model_h).setToolTip(self.model_h.toolTip())
         self.mesh_infos = {}
         self.colours = {}
         crow = QtWidgets.QHBoxLayout()
@@ -663,6 +715,9 @@ class FurPanel(QtWidgets.QWidget):
             crow.addWidget(b)
             self.colours[key] = [b, "#888888"]
         form2.addRow("Colours", crow)
+        form2.labelForField(crow).setToolTip(OTHER_TIPS["colours"])
+        for k in self.colours:
+            self.colours[k][0].setToolTip(OTHER_TIPS["colours"])
         self.colour_rows = [form2.labelForField(crow)]
         self.marks = QtWidgets.QComboBox()
         for k, t in MARKINGS:
@@ -692,13 +747,21 @@ class FurPanel(QtWidgets.QWidget):
         self.mfollow.setVisible(False)
         self.seed = num(SliderBox(1, 999, 1, 0, value=1))
         form2.addRow("Seed", self.seed)
+        for w, k in ((self.marks, "marks"), (self.mscale, "mscale"), (self.seed, "seed")):
+            w.setToolTip(OTHER_TIPS[k])
+            form2.labelForField(w).setToolTip(OTHER_TIPS[k])
+        form2.labelForField(self.mangle).setToolTip(self.mangle.toolTip())
         self.colour_rows += [form2.labelForField(w) for w in (self.marks, self.mscale, self.mangle, self.seed)]
         self.colour_rows += [self.marks, self.mscale, self.mangle, self.seed] + [self.colours[k][0] for k in self.colours]
         self.matted = num(SliderBox(0, 1, 0.01, value=0))
         form2.addRow("Matting", self.matted)
+        self.matted.setToolTip(OTHER_TIPS["matted"])
+        form2.labelForField(self.matted).setToolTip(OTHER_TIPS["matted"])
         # Live controls: no re-bake.
         self.tiling = num(SliderBox(0.25, 32, 0.25, value=1), live=True)
         form2.addRow("Tiling", self.tiling)
+        self.tiling.setToolTip(OTHER_TIPS["tiling"])
+        form2.labelForField(self.tiling).setToolTip(OTHER_TIPS["tiling"])
         self.seamless = QtWidgets.QCheckBox("Seamless on the model", checked=True)
         self.seamless.setToolTip("Comb the coat over the model (nose to tail, down the legs) instead of repeating a flat\n"
                                  "tile over the UVs, so the hair lies the same way on both sides of every UV seam and\n"
@@ -708,12 +771,17 @@ class FurPanel(QtWidgets.QWidget):
         form2.addRow("", self.seamless)
         self.fuzz = num(SliderBox(0, 1, 0.01, value=0.85), live=True)
         form2.addRow("Fuzz", self.fuzz)
+        self.fuzz.setToolTip(OTHER_TIPS["fuzz"])
+        form2.labelForField(self.fuzz).setToolTip(OTHER_TIPS["fuzz"])
         self.size = QtWidgets.QComboBox()
         for s in ("1024", "2048", "4096"):
             self.size.addItem(s)
         self.size.setCurrentText("2048")
         form2.addRow("Resolution", self.size)
+        self.size.setToolTip(OTHER_TIPS["size"])
+        form2.labelForField(self.size).setToolTip(OTHER_TIPS["size"])
         self.auto = QtWidgets.QCheckBox("Re-bake as I change these settings", checked=True)
+        self.auto.setToolTip(OTHER_TIPS["auto"])
         more_lay.addWidget(self.auto)
         mb = QtWidgets.QHBoxLayout()
         self.edit_btn = QtWidgets.QPushButton("Edit selected")
@@ -722,6 +790,7 @@ class FurPanel(QtWidgets.QWidget):
         self.ungroom_btn = QtWidgets.QPushButton("Remove groom")
         self.ungroom_btn.clicked.connect(self.remove_groom)
         self.ungroom_btn.setEnabled(False)
+        self.ungroom_btn.setToolTip(OTHER_TIPS["ungroom"])
         self.reset_btn = QtWidgets.QPushButton("Reset fur")
         self.reset_btn.setToolTip("Put every setting back to this fur's preset: sliders, colours, markings,\n"
                                   "seed, matting and fuzz (the groom, tiling and resolution stay).")
@@ -802,7 +871,9 @@ class FurPanel(QtWidgets.QWidget):
             w.setVisible(show)
             self._show(key)
         self.sliders["curl"][5].setText("Crimp" if t == "curly" else "Curl")
-        mm = round(self.puff_to_mm(g.get("puff", defaults["puff"])), 1)
+        # The real length of this coat (animal furs have one, from hair measurements), else the
+        # length its 0..1 setting gives on this model.
+        mm = float(g["mm"]) if g.get("mm") else round(self.puff_to_mm(g.get("puff", defaults["puff"])), 1)
         self.kept_puff = None
         self.length_mm.setDefault(mm)
         self.length_mm.setValue(mm)
