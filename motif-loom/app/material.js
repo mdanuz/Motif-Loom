@@ -821,7 +821,7 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   // Groomed (0 natural .. 1 kept: even lengths, few strays and flyaways, no swirls) and Combed
   // (laid flat along the comb), as on the Motif Loom Hair panel.
   const groomK = g.groomed ?? 0, combK = g.combed ?? 0;
-  const clump2 = g.clump2 ?? 0.5, stray = (g.stray ?? 0.03) * (1 - groomK);
+  const clump2 = g.clump2 ?? 0.5, stray = (g.stray ?? 0.03) * (1 - 0.5 * groomK);
   // Softness: real hairs are finer than a pixel and light scatters between them, so a soft coat
   // shows less of each hair: finer hairs, lighter gaps, gentler shade from hair to hair.
   const soft = g.soft ?? 0.6;
@@ -872,6 +872,10 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   const UV = GR && GR.uvs ? GR.uvs : null, uvMax = UV ? GR.uvMax : 1, dMore = densMore(GR), uvMore = (UV ? GR.uvMore : 1) * dMore;
   const nU = Math.round(Math.min(220000 * cap * uvMore, (2.4 * densN) / (Lu * 2 * Ru) * (quick ? 0.35 : 1) * uvMore));
   const nG = Math.round(Math.min(90000 * cap * uvMore, (2.95 * guard * Math.sqrt(densN)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1) * uvMore));
+  // Flyaways (Flyaways): hairs of their own, drawn last so they lie over the coat, whatever the
+  // share of guard hairs (a coat of underfur alone gets them too). At 0.15, about one hair in
+  // eight of a guard coat's count.
+  const nF = stray > 0 ? Math.round(Math.min(30000 * cap * uvMore, (0.85 * stray * Math.sqrt(densN)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1) * uvMore)) : 0;
   const LC = Math.max(3, Math.round(1 / (Lg * (0.3 + 0.25 * (1 - clumpK))))); // locks across the tile
   const LC2 = Math.round(LC * 2.6);                                     // small clumps across the tile
   const rnd = (a, b) => (hash(a, b, 491) + 1) / 2;
@@ -898,8 +902,8 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   };
   // Guard strands kept (for the realistic pass): as many as are drawn, which on an uneven layout
   // is about the plain count, not the roots scattered.
-  const recN = uvMore > 1 ? Math.ceil((nG / uvMore) * 2 * dMore) + 64 : nG;
-  const P = 8, rec = keep ? new Float32Array(recN * (P * 3 + 4)) : null;
+  const recN = uvMore > 1 ? Math.ceil(((nG + nF) / uvMore) * 2 * dMore) + 64 : nG + nF;
+  const P = 8, rec = keep ? new Float32Array(Math.max(1, recN) * (P * 3 + 4)) : null;
   let nrec = 0;
   if (!drawn) {
   // Skin between the hairs: dark.
@@ -917,14 +921,14 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
     const L0 = labelAt(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1), RK = root ? rootKey(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1) : 0;
     const mt = mats ? clamp01((mats[at(ru, rv)] - (1.3 - 1.8 * matted)) * 1.5) : 0;
     const off = ((isG ? 0.08 * (0.4 + 0.6 * loose) : 0.35 * (0.5 + 0.5 * loose)) * hash(f, 7, 493) + (isG ? 0.32 * (0.25 + 0.75 * loose) * hash(ci, cj, 435) : 0)) * spreadK // its own lean, and its lock's
-      + (fly ? 0.55 * hash(f, 33, 499) : 0);                            // a flyaway goes its own way
+      + (fly ? (0.6 + 0.6 * rnd(f, 34)) * Math.sign(hash(f, 33, 499) || 1) : 0);   // a flyaway goes its own way, 35-70 degrees off
     const gv = greys > 0 && rnd(f, 41) < greys ? (rnd(f, 42) < 0.5 ? 1 : 2) : 0;   // grey or white hair
-    const wAmp = fly ? 0.05 * L : (isG ? 0.25 + 1.2 * wave * wave : 1.1) * wave * L * 0.12, wN = (fly ? 0.25 + 0.2 * rnd(f, 5) : isG ? 0.6 + rnd(f, 5) : 2 + 3 * rnd(f, 5)) / curlSize, wPh = rnd(f, 6) * 6.283;
+    const wAmp = fly ? 0.1 * L : (isG ? 0.25 + 1.2 * wave * wave : 1.1) * wave * L * 0.12, wN = (fly ? 0.25 + 0.2 * rnd(f, 5) : isG ? 0.6 + rnd(f, 5) : 2 + 3 * rnd(f, 5)) / curlSize, wPh = rnd(f, 6) * 6.283;
     // Each lock its own shade, more so the more the hair gathers into locks (Clumps).
-    const tone = (1 + 0.16 * cvar * (0.45 + 0.55 * loose) * hash(f, 11, 495)) * (1 + (0.03 + 0.1 * ck) * cvar * (0.4 + 0.6 * loose) * hash(ci, cj, 497)) * (1 - 0.25 * mt);
+    const tone = (fly ? 1.1 : 1) * (1 + 0.16 * cvar * (0.45 + 0.55 * loose) * hash(f, 11, 495)) * (1 + (0.03 + 0.1 * ck) * cvar * (0.4 + 0.6 * loose) * hash(ci, cj, 497)) * (1 - 0.25 * mt);
     // pale tip band, as a share of the length; past Frosted tips 0.65 it grows longer
     const band = isG ? (0.12 + 0.25 * rnd(f, 12)) * (rnd(f, 14) < 0.85 ? 1 : 0) * Math.max(1, 1 + 1.2 * (tipAmt - 0.65)) : 0;
-    const layer = fly ? 0.75 : isG ? 0.4 + 0.12 * rnd(f, 9) : 0.12 + 0.18 * rnd(f, 9);
+    const layer = fly ? 0.95 : isG ? 0.4 + 0.12 * rnd(f, 9) : 0.12 + 0.18 * rnd(f, 9);
     const sidF = rnd(f, 13), steps = Math.max(2, Math.ceil(L / step));
     let X = ru, Y = rv, a = flowAt(ru, rv) + off, out = nrec * (P * 3 + 4), nj = 0;
     // Pull toward the lock: the hair's sideways offset from the lock axis, closed toward the tip.
@@ -1024,14 +1028,20 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   }
   for (let f = 0; f < nG; f++) {
     const id = f + 7919 * 31, ru = rnd(id, 1), rv = rnd(id, 2);
-    const fly = rnd(id, 31) < stray;
-    const L = groomed(id, ru, rv, Lg * (0.975 + lenVar * 0.8 * (2 * rnd(id, 3) - 1)) * (fly ? 1.15 : 1));
+    const fly = false;                   // the flyaways are drawn after, on their own
+    const L = groomed(id, ru, rv, Lg * (0.975 + lenVar * 0.8 * (2 * rnd(id, 3) - 1)));
     if (!(L > 0) || far(rv, L)) continue;
     const [, , ci, cj, cx, cy] = voronoi(ru, rv, LC, 0.45, 433);
     const [, , , , sx, sy] = voronoi(ru, rv, LC2, 0.45, 439);
     // Clump painted on the groom (the Clump brush, or the Fur clump channel in Painter) adds to it.
     const ck = GR ? Math.min(1, clumpK + GR.clump[gi(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1)]) : clumpK;
     hair(id, true, ru, rv, L, Rg * (0.75 + 0.5 * rnd(id, 4)) * (fly ? 0.8 : 1) * gS, ci, cj, cx, cy, sx, sy, ck, fly);
+  }
+  for (let f = 0; f < nF; f++) {
+    const id = f + 104729 * 7, ru = rnd(id, 1), rv = rnd(id, 2);
+    const L = groomed(id, ru, rv, Lg * (1.05 + 0.35 * rnd(id, 3)));
+    if (!(L > 0) || far(rv, L)) continue;
+    hair(id, true, ru, rv, L, Rg * (0.55 + 0.35 * rnd(id, 4)) * gS, 0, 0, ru, rv, ru, rv, 0, true);
   }
   }
   if (band) return null;
