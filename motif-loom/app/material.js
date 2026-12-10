@@ -632,7 +632,8 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   // Root thickness scales the strand; tip thickness is the tip's width as a share of the root.
   const thick = g.thick ?? 1, tipW = Math.max(0.05, Math.min(1, g.tipWidth ?? (shag ? 1 : 0.4)));
   const Rt = ((shag ? 0.0055 : 0.0008) * s * thick) / Math.sqrt(dens);   // strand radius at the root
-  const under = Math.min(250000 * Math.min(16, TT * TT), Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt)));
+  const uvMore = GR && GR.uvs ? GR.uvMore : 1;   // an uneven UV layout: see the pelt's hairs
+  const under = Math.min(250000 * Math.min(16, TT * TT) * uvMore, Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt) * uvMore));
   const guards = Math.round(under * 0.06 * guard);
   // locks across the tile: bigger the more the hair is clumped (as made at Clumps 0.5)
   const lockK = Math.max(0.5, 1 + 2 * (clumpG - 0.5)), partK = Math.max(0, clumpG - 0.5) * 1.1;
@@ -683,6 +684,7 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
     if (GR) {
       const k = gi(ru, rv);
       if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
+      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * uvMore * q * q > 1) continue; L *= q; }
       clump = GR.clump[k]; lift = Math.min(1, liftG + GR.lift[k]);
       L *= GR.len[k] * (1 - 0.45 * GR.lift[k]);
       if (L * n < 1) continue;
@@ -852,8 +854,12 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   const cap = Math.min(16, TT * TT) * (quick ? 0.35 : 1);
   // Density below 0.8 thins the coat faster (the hairs overlap, so fewer must go for the skin to show).
   const densN = dens < 0.8 ? 0.8 * (dens / 0.8) ** 2 : dens;
-  const nU = Math.round(Math.min(220000 * cap, (2.4 * densN) / (Lu * 2 * Ru) * (quick ? 0.35 : 1)));
-  const nG = Math.round(Math.min(90000 * cap, (2.95 * guard * Math.sqrt(densN)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1)));
+  // An uneven UV layout (groom.uvs, tools/uvscale.mjs): where it is laid out small, hairs are
+  // drawn shorter, finer and more of them, so on the model they are the same size everywhere.
+  // Roots are scattered for the place that needs the most, and thinned to each place's share.
+  const UV = GR && GR.uvs ? GR.uvs : null, uvMore = UV ? GR.uvMore : 1, uvMax = UV ? GR.uvMax : 1;
+  const nU = Math.round(Math.min(220000 * cap * uvMore, (2.4 * densN) / (Lu * 2 * Ru) * (quick ? 0.35 : 1) * uvMore));
+  const nG = Math.round(Math.min(90000 * cap * uvMore, (2.95 * guard * Math.sqrt(densN)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1) * uvMore));
   const LC = Math.max(3, Math.round(1 / (Lg * (0.3 + 0.25 * (1 - clumpK))))); // locks across the tile
   const LC2 = Math.round(LC * 2.6);                                     // small clumps across the tile
   const rnd = (a, b) => (hash(a, b, 491) + 1) / 2;
@@ -878,7 +884,10 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
     for (const q of [r - 1, r, r + 1]) d = Math.min(d, q < bv0 ? bv0 - q : q > bv1 ? q - bv1 : 0);
     return d > reach;
   };
-  const P = 8, rec = keep ? new Float32Array(nG * (P * 3 + 4)) : null;
+  // Guard strands kept (for the realistic pass): as many as are drawn, which on an uneven layout
+  // is about the plain count, not the roots scattered.
+  const recN = UV ? Math.ceil((nG / uvMore) * 2) + 64 : nG;
+  const P = 8, rec = keep ? new Float32Array(recN * (P * 3 + 4)) : null;
   let nrec = 0;
   if (!drawn) {
   // Skin between the hairs: dark.
@@ -972,31 +981,34 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
         }
         }
       }
-      while (rec && isG && nj < P && Math.round((nj * steps) / (P - 1)) === k) {
+      while (rec && isG && nrec < recN && nj < P && Math.round((nj * steps) / (P - 1)) === k) {
         rec[out + nj * 3] = X; rec[out + nj * 3 + 1] = Y; rec[out + nj * 3 + 2] = 0.5 * Math.sin(1.571 * t) * Lg * (0.6 + 0.4 * layer);
         nj++;
       }
     }
-    if (rec && isG) {
+    if (rec && isG && nrec < recN) {
       rec[out + P * 3] = L0; rec[out + P * 3 + 1] = R; rec[out + P * 3 + 2] = 1; rec[out + P * 3 + 3] = tone;
       nrec++;
     }
   };
+  let gS = 1;                                                            // the last hair's layout size
   const groomed = (f, ru, rv, L) => {
+    gS = 1;
     if (patches && rnd(f, 23) > 1 - patchy * (1 - sst(-0.6, 0.6, patches[at(ru, rv)]))) return 0;
     L *= 1 - 0.45 * liftG;
     if (!GR) return L;
     const k = gi(ru, rv);
     if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) return 0;
+    if (UV) { gS = UV[k]; if (rnd(f, 61) * uvMore * gS * gS > 1) return 0; L *= gS; }
     L *= GR.len[k] * (1 - 0.45 * GR.lift[k]);
     return L * n < 1 ? 0 : L;
   };
   // Underfur first, then the guard hairs over it.
   for (let f = 0; f < nU; f++) {
     const ru = rnd(f, 1), rv = rnd(f, 2);
-    if (far(rv, 2 * Lu * 1.4)) continue;
+    if (far(rv, 2 * Lu * 1.4 * uvMax)) continue;
     const L = groomed(f, ru, rv, Lu * (1 + lenVar * 1.14 * (2 * rnd(f, 3) - 1)));
-    if (L > 0 && !far(rv, L)) hair(f, false, ru, rv, L, Ru * (0.8 + 0.4 * rnd(f, 4)), 0, 0, 0, 0);
+    if (L > 0 && !far(rv, L)) hair(f, false, ru, rv, L, Ru * (0.8 + 0.4 * rnd(f, 4)) * gS, 0, 0, 0, 0);
   }
   for (let f = 0; f < nG; f++) {
     const id = f + 7919 * 31, ru = rnd(id, 1), rv = rnd(id, 2);
@@ -1007,7 +1019,7 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
     const [, , , , sx, sy] = voronoi(ru, rv, LC2, 0.45, 439);
     // Clump painted on the groom (the Clump brush, or the Fur clump channel in Painter) adds to it.
     const ck = GR ? Math.min(1, clumpK + GR.clump[gi(((ru % 1) + 1) % 1, ((rv % 1) + 1) % 1)]) : clumpK;
-    hair(id, true, ru, rv, L, Rg * (0.75 + 0.5 * rnd(id, 4)) * (fly ? 0.8 : 1), ci, cj, cx, cy, sx, sy, ck, fly);
+    hair(id, true, ru, rv, L, Rg * (0.75 + 0.5 * rnd(id, 4)) * (fly ? 0.8 : 1) * gS, ci, cj, cx, cy, sx, sy, ck, fly);
   }
   }
   if (band) return null;
@@ -1090,7 +1102,8 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
     return Math.atan2(vy, vx);
   };
   const W0 = 0.085 * Lt;                                                 // a lock's half width
-  const big = Math.min(40000 * Math.min(16, TT * TT), Math.round((1.9 * dens) / (Lt * 2 * W0)));
+  const uvMore = GR && GR.uvs ? GR.uvMore : 1;   // an uneven UV layout: see the pelt's hairs
+  const big = Math.min(40000 * Math.min(16, TT * TT) * uvMore, Math.round((1.9 * dens) / (Lt * 2 * W0) * uvMore));
   const fluff = Math.round(big * 0.7), total = big + fluff;
   // Draft (mat.quick, for previews while a slider moves): a third of the fibres, thicker, in longer steps.
   const quick = !!mat.quick, P = 8, depthK = 0.5, stepPx = quick ? 1.1 : 0.6;
@@ -1107,6 +1120,7 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
     if (GR) {
       const k = gi(ru, rv);
       if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
+      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * uvMore * q * q > 1) continue; L *= q; }
       glift = Math.min(1, liftG + GR.lift[k]);
       L *= GR.len[k] * (1 - 0.4 * GR.lift[k]);
       if (L * n < 1) continue;

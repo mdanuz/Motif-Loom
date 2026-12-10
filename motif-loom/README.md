@@ -746,6 +746,11 @@ as mirror images on both sides; one that stands upright, like a toy or a figure,
 down and a little toward the back (it is taken to face +z). The map is drawn as one map over the whole model with Tiling tiles of fur
 across it (Resolution goes to 4096), and the seams are joined as below. Groom… takes over when you
 comb it yourself; Remove groom (or unticking it) goes back to the repeated tile.
+On a groomed or seamless fur the hair is the same real size on every UV island, however the layout
+is scaled (`tools/uvscale.mjs`): where an island is laid out small for its size on the model (often
+the head), its hairs are drawn shorter, finer and more of them; where one is given extra room (often
+the legs), longer and fewer. Only the size is evened out: a stretched or skewed layout still
+stretches the hair, and locks and swirls keep their size in the layout.
 On a groomed or seamless fur the map covers the whole model with Tiling tiles of fur across it,
 so its hairs are that many times smaller in the map than on a tile; the normals' strength and the
 softening blurs (colour, height, AO) are scaled with it, so the light matches the colour as it does

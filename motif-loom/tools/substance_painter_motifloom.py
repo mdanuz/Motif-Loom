@@ -1144,7 +1144,7 @@ class FurPanel(QtWidgets.QWidget):
     def server(self):
         root = _root()
         # Motif Loom updated (the baker's code changed on disk): start a fresh baker with it.
-        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("tools", "pngio.mjs"), ("tools", "seams.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
+        code = tuple(os.path.getmtime(os.path.join(root, *p)) for p in (("tools", "fur_bake.mjs"), ("tools", "pngio.mjs"), ("tools", "seams.mjs"), ("tools", "uvscale.mjs"), ("tools", "bodymaps.mjs"), ("app", "material.js"), ("app", "furmarks.js"))
                      if os.path.exists(os.path.join(root, *p)))
         if self.srv is not None and self.srv.state() != QtCore.QProcess.NotRunning:
             if code == getattr(self, "srv_code", code):

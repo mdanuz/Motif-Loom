@@ -28,6 +28,7 @@ import { Worker } from "node:worker_threads";
 import { seamPortals, seamGroom, seamMask, seamMaps, autoGroom } from "./seams.mjs";
 import os from "node:os";
 import { bodyMaps, bodyOn, bodyGroom, bodyShade } from "./bodymaps.mjs";
+import { uvScale, uvGroom } from "./uvscale.mjs";
 import { png, readPNG } from "./pngio.mjs";
 
 const furPresets = () => Object.fromEntries(Object.entries(MATERIAL_PRESETS)
@@ -96,6 +97,7 @@ function groomShared(GR) {
   if (!g) {
     g = { S: GR.S, T: GR.T, key: GR.key };
     for (const k of ["dx", "dy", "w", "len", "dens", "clump", "lift", "cover"]) g[k] = shareOf(GR[k]);
+    if (GR.uvs) { g.uvs = shareOf(GR.uvs); g.uvMore = GR.uvMore; g.uvMax = GR.uvMax; }   // the layout's size
     sharedGroom.clear(); sharedGroom.set(GR.key, g);
   }
   return g;
@@ -259,6 +261,16 @@ async function bakeOne(S, outDir, full) {
   mat.wear = { seed: S.seed ?? 1, matted: S.matted ?? 0 };
   if (S.quick) mat.quick = true;
   let GR = groomOf(S.groom);
+  // The same real hair size on every UV island, however the layout is scaled (tools/uvscale.mjs).
+  // uvEven: false draws it as laid out, as before.
+  if (GR && S.groom.dir && S.uvEven !== false) {
+    const mo = path.join(S.groom.dir, "mesh.obj");
+    if (fs.existsSync(mo)) {
+      try { GR = uvGroom(GR, uvScale(mo, GR.S, S.groom.textureSet || "")); }
+      catch (e) { process.stderr.write(`uv size: ${e && e.stack || e}
+`); }
+    }
+  }
   // The body under the fur (gravity, 3D variation, creases, curvature, thickness), from the mesh.
   let BM = null;
   if (GR && S.groom.dir && bodyOn(mat.ground)) {
@@ -278,7 +290,7 @@ async function bakeOne(S, outDir, full) {
   const obj = GR && S.seams !== false && S.groom.dir ? path.join(S.groom.dir, "mesh.obj") : null;
   if (obj && fs.existsSync(obj)) {
     try {
-      const Lg = (0.015 + 0.13 * (mat.ground.puff ?? 0.6)) / GR.T;
+      const Lg = (0.015 + 0.13 * (mat.ground.puff ?? 0.6)) / GR.T * (GR.uvMax || 1);
       SP = seamPortals(obj, n, Math.max(6, Math.min(n / 10, Math.ceil(1.3 * Lg * n) + 4)), S.groom.textureSet || "");
       if (!SP.pairs.length) SP = null;
       else GR = seamGroomOf(GR, SP);
