@@ -700,7 +700,10 @@ class FurPanel(QtWidgets.QWidget):
         self.sliders["puff"][5].setVisible(False)
         self.sliders["puff"][6].setVisible(False)
         self.model_h = SliderBox(0, 600, 1, 0, " cm")
-        self.model_h.setToolTip("How tall the model is, so the fur is its real size on it.\n0: worked out from the model's units.")
+        self.model_h.setToolTip("How tall the model is, so the fur is its real size on it.\n0: worked out from the model's units.\n"
+                                "Animal furs take their real hair length (a cat's 25 mm) once this is set; at 0 they keep\n"
+                                "the length they were made with, in proportion to the model, since models are often built\n"
+                                "bigger or smaller than life.")
         self.model_h.setDefault(0)
         self.model_h.valueChanged.connect(lambda _=0: None if self.model_h.isSliderDown() else self.model_height_changed())
         self.model_h.sliderReleased.connect(self.model_height_changed)
@@ -871,9 +874,12 @@ class FurPanel(QtWidgets.QWidget):
             w.setVisible(show)
             self._show(key)
         self.sliders["curl"][5].setText("Crimp" if t == "curly" else "Curl")
-        # The real length of this coat (animal furs have one, from hair measurements), else the
-        # length its 0..1 setting gives on this model.
-        mm = float(g["mm"]) if g.get("mm") else round(self.puff_to_mm(g.get("puff", defaults["puff"])), 1)
+        # The real length of this coat (animal furs have one, from hair measurements), but only
+        # once Model height says how big the model really is: models are often built at another
+        # scale (a cat 1 m tall), where real hair comes out far too short and the fur turns lumpy.
+        # Until then the fur keeps the length it was made with, in proportion to the model.
+        real = g.get("mm") and self.model_h.value() > 0
+        mm = float(g["mm"]) if real else round(self.puff_to_mm(g.get("puff", defaults["puff"])), 1)
         self.kept_puff = None
         self.length_mm.setDefault(mm)
         self.length_mm.setValue(mm)
@@ -986,6 +992,12 @@ class FurPanel(QtWidgets.QWidget):
         if self.loading:
             return
         mm = self.length_mm.value()          # keep the hair its length in mm
+        # A coat with a real hair length, still at its starting length: now the model's size is
+        # known, it takes its real length (and that becomes what Reset goes back to).
+        g = (self.presets.get(self.fur.currentData()) or {}).get("ground") or {}
+        if g.get("mm") and self.model_h.value() > 0 and abs(mm - self.length_mm.default) < 0.05:
+            mm = float(g["mm"])
+            self.length_mm.setDefault(mm)
         self.mesh_infos.clear()
         info = self.mesh_info()
         if info:
