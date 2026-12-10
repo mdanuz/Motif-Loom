@@ -293,7 +293,7 @@ export function bodyGroom(GR, BM, g, seed = 1) {
       const t = 1 - BM.thick[j];
       dens *= 1 - 0.5 * th * t; len *= 1 - 0.4 * th * t;
     }
-    out.len[i] = Math.max(0.02, Math.min(2, len)); out.dens[i] = Math.max(0, Math.min(1, dens));
+    out.len[i] = Math.max(0.02, Math.min(2, len)); out.dens[i] = Math.max(0, Math.min(2, dens));
     out.clump[i] = Math.max(0, clump); out.lift[i] = Math.max(0, Math.min(1, lift));
   }
   return out;

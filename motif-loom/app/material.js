@@ -632,7 +632,8 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
   // Root thickness scales the strand; tip thickness is the tip's width as a share of the root.
   const thick = g.thick ?? 1, tipW = Math.max(0.05, Math.min(1, g.tipWidth ?? (shag ? 1 : 0.4)));
   const Rt = ((shag ? 0.0055 : 0.0008) * s * thick) / Math.sqrt(dens);   // strand radius at the root
-  const uvMore = GR && GR.uvs ? GR.uvMore : 1;   // an uneven UV layout: see the pelt's hairs
+  // An uneven UV layout and a groom painted thicker than made: see the pelt's hairs.
+  const dMore = densMore(GR), uvMore = (GR && GR.uvs ? GR.uvMore : 1) * dMore;
   const under = Math.min(250000 * Math.min(16, TT * TT) * uvMore, Math.round(((shag ? 2.2 : 2.6) * dens) / (Lt * 2 * Rt) * uvMore));
   const guards = Math.round(under * 0.06 * guard);
   // locks across the tile: bigger the more the hair is clumped (as made at Clumps 0.5)
@@ -683,8 +684,8 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
     if (liftG > 0) L *= 1 - 0.45 * liftG;
     if (GR) {
       const k = gi(ru, rv);
-      if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
-      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * uvMore * q * q > 1) continue; L *= q; }
+      if (!GR.cover[k] || rnd(f, 21) * dMore > GR.dens[k]) continue;
+      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * GR.uvMore * q * q > 1) continue; L *= q; }
       clump = GR.clump[k]; lift = Math.min(1, liftG + GR.lift[k]);
       L *= GR.len[k] * (1 - 0.45 * GR.lift[k]);
       if (L * n < 1) continue;
@@ -794,6 +795,17 @@ function strands(mat, n, s, labelAt, zones, F, keep) {
 // is cut into bands of rows and each core draws, in the usual order, only the hairs that reach its
 // band and only the pixels inside it, so the result is the same as drawing them all in one go.
 let peltParallel = null;
+// A groom painted thicker than made (Density above 1, up to 2): the most any place needs, so roots
+// are scattered for it and each place keeps its share. 1 for every groom that only thins.
+function densMore(GR) {
+  if (!GR) return 1;
+  if (GR._dm == null) {
+    let m = 1;
+    for (let i = 0; i < GR.dens.length; i++) if (GR.cover[i] && GR.dens[i] > m) m = GR.dens[i];
+    GR._dm = Math.min(2, m);
+  }
+  return GR._dm;
+}
 export function setPeltParallel(fn) { peltParallel = fn; }
 // One band (rows y0..y1) of the hairs, for a worker: labels is the label of each pixel's centre.
 export function peltBand(mat, n, s, labels, F, band) {
@@ -857,7 +869,7 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   // An uneven UV layout (groom.uvs, tools/uvscale.mjs): where it is laid out small, hairs are
   // drawn shorter, finer and more of them, so on the model they are the same size everywhere.
   // Roots are scattered for the place that needs the most, and thinned to each place's share.
-  const UV = GR && GR.uvs ? GR.uvs : null, uvMore = UV ? GR.uvMore : 1, uvMax = UV ? GR.uvMax : 1;
+  const UV = GR && GR.uvs ? GR.uvs : null, uvMax = UV ? GR.uvMax : 1, dMore = densMore(GR), uvMore = (UV ? GR.uvMore : 1) * dMore;
   const nU = Math.round(Math.min(220000 * cap * uvMore, (2.4 * densN) / (Lu * 2 * Ru) * (quick ? 0.35 : 1) * uvMore));
   const nG = Math.round(Math.min(90000 * cap * uvMore, (2.95 * guard * Math.sqrt(densN)) / (Lg * 2 * Rg) * (quick ? 0.35 : 1) * uvMore));
   const LC = Math.max(3, Math.round(1 / (Lg * (0.3 + 0.25 * (1 - clumpK))))); // locks across the tile
@@ -886,7 +898,7 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
   };
   // Guard strands kept (for the realistic pass): as many as are drawn, which on an uneven layout
   // is about the plain count, not the roots scattered.
-  const recN = UV ? Math.ceil((nG / uvMore) * 2) + 64 : nG;
+  const recN = uvMore > 1 ? Math.ceil((nG / uvMore) * 2 * dMore) + 64 : nG;
   const P = 8, rec = keep ? new Float32Array(recN * (P * 3 + 4)) : null;
   let nrec = 0;
   if (!drawn) {
@@ -998,8 +1010,8 @@ function pelt(mat, n, s, labelAt, zones, F, keep, band = null) {
     L *= 1 - 0.45 * liftG;
     if (!GR) return L;
     const k = gi(ru, rv);
-    if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) return 0;
-    if (UV) { gS = UV[k]; if (rnd(f, 61) * uvMore * gS * gS > 1) return 0; L *= gS; }
+    if (!GR.cover[k] || rnd(f, 21) * dMore > GR.dens[k]) return 0;
+    if (UV) { gS = UV[k]; if (rnd(f, 61) * GR.uvMore * gS * gS > 1) return 0; L *= gS; }
     L *= GR.len[k] * (1 - 0.45 * GR.lift[k]);
     return L * n < 1 ? 0 : L;
   };
@@ -1102,7 +1114,8 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
     return Math.atan2(vy, vx);
   };
   const W0 = 0.085 * Lt;                                                 // a lock's half width
-  const uvMore = GR && GR.uvs ? GR.uvMore : 1;   // an uneven UV layout: see the pelt's hairs
+  // An uneven UV layout and a groom painted thicker than made: see the pelt's hairs.
+  const dMore = densMore(GR), uvMore = (GR && GR.uvs ? GR.uvMore : 1) * dMore;
   const big = Math.min(40000 * Math.min(16, TT * TT) * uvMore, Math.round((1.9 * dens) / (Lt * 2 * W0) * uvMore));
   const fluff = Math.round(big * 0.7), total = big + fluff;
   // Draft (mat.quick, for previews while a slider moves): a third of the fibres, thicker, in longer steps.
@@ -1119,8 +1132,8 @@ function locks(mat, n, s, labelAt, zones, F, keep) {
     let glift = liftG;
     if (GR) {
       const k = gi(ru, rv);
-      if (!GR.cover[k] || rnd(f, 21) > GR.dens[k]) continue;
-      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * uvMore * q * q > 1) continue; L *= q; }
+      if (!GR.cover[k] || rnd(f, 21) * dMore > GR.dens[k]) continue;
+      if (GR.uvs) { const q = GR.uvs[k]; if (rnd(f, 61) * GR.uvMore * q * q > 1) continue; L *= q; }
       glift = Math.min(1, liftG + GR.lift[k]);
       L *= GR.len[k] * (1 - 0.4 * GR.lift[k]);
       if (L * n < 1) continue;

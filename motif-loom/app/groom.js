@@ -73,7 +73,7 @@ function encode() {
   for (let i = 0; i < N; i++) {
     const o = i * 8;
     out[o] = b8((groom.dx[i] + 1) * 127.5); out[o + 1] = b8((groom.dy[i] + 1) * 127.5); out[o + 2] = b8(groom.w[i] * 255);
-    out[o + 3] = b8((groom.len[i] / 2) * 255); out[o + 4] = b8(groom.dens[i] * 255); out[o + 5] = b8(groom.clump[i] * 255);
+    out[o + 3] = b8((groom.len[i] / 2) * 255); out[o + 4] = b8(groom.dens[i] * 127.5);   // 0..2 (dens2) out[o + 5] = b8(groom.clump[i] * 255);
     out[o + 6] = b8(groom.lift[i] * 255); out[o + 7] = groom.cover[i] ? 255 : 0;
   }
   return out;
@@ -105,8 +105,9 @@ function readEditLayer(b64) {
     groom.dx[i] = t.charCodeAt(i * 3) / 127.5 - 1; groom.dy[i] = t.charCodeAt(i * 3 + 1) / 127.5 - 1; groom.w[i] = t.charCodeAt(i * 3 + 2) / 255;
   }
 }
-function decodeInto(bytes) {
-  const d = decodeGroom(bytes, S, 1);
+// dens2: the bytes hold density 0..2 (everything saved since; undo snapshots too), else 0..1.
+function decodeInto(bytes, dens2 = true) {
+  const d = decodeGroom(bytes, S, 1, "", dens2 ? 2 : 1);
   for (const k of ["dx", "dy", "w", "len", "dens", "clump", "lift"]) groom[k].set(d[k]);
 }
 
@@ -782,7 +783,7 @@ void main() {
   }
   vec4 a = texture(tA, vUV); vec4 b = texture(tB, vUV);
   vec2 d = normalize(mix(vec2(cos(uComb), sin(uComb)), a.rg * 2.0 - 1.0, a.b) + 1e-5);
-  float len = a.a * 2.0, dens = b.r, clump = b.g, lift = b.b, h = uH;
+  float len = a.a * 2.0, dens = b.r * 2.0, clump = b.g, lift = b.b, h = uH;
   // Matting (as the baker): mats press the hair a little off the groom, shorter and darker.
   vec2 wm = texture(tW, vUV).rg; float mt = wm.r;
   if (mt > 0.0) { float ma = atan(d.y, d.x) + 0.5 * (wm.g * 8.0 - 4.0); d = normalize(mix(d, vec2(cos(ma), sin(ma)), mt) + 1e-5); len *= 1.0 - 0.35 * mt; }
@@ -1002,7 +1003,7 @@ function upload() {
     if (P) { len = Math.min(2, len * 2 * (P[o] / 255)); dens *= P[o + 1] / 255; clump = Math.min(1, clump + P[o + 2] / 255); lift = Math.min(1, lift + P[o + 3] / 255); }
     const [ex, ey] = effDir(i);
     bufA[o] = b8((ex + 1) * 127.5); bufA[o + 1] = b8((ey + 1) * 127.5); bufA[o + 2] = b8(arrows.length ? 255 : groom.w[i] * 255); bufA[o + 3] = b8((len / 2) * 255);
-    bufB[o] = b8(dens * 255); bufB[o + 1] = b8(clump * 255); bufB[o + 2] = b8(lift * 255); bufB[o + 3] = groom.cover[i] ? 255 : 0;
+    bufB[o] = b8(dens * 127.5); bufB[o + 1] = b8(clump * 255); bufB[o + 2] = b8(lift * 255); bufB[o + 3] = groom.cover[i] ? 255 : 0;
   }
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tA);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, bufA);
@@ -1566,7 +1567,7 @@ const TOOLS = [
   ["clump", "Clump", "Gathers hairs into tufts. Set how much with Amount."],
   ["fluff", "Fluff", "Lifts the hair up off the surface. Set how much with Amount."],
   ["len", "Length", "Drag to grow the hair longer, Alt-drag to cut it shorter."],
-  ["dens", "Density", "Drag to thin the coat, Alt-drag to fill it back in."],
+  ["dens", "Density", "Drag to thin the coat, Alt-drag to thicken it, up to twice as dense as made."],
   ["freeze", "Freeze", "Paint areas the other brushes and the guide lines must leave alone, such as the face or paws. Frozen areas show blue. Alt-drag to unfreeze."],
   ["erase", "Erase", "Back to the plain coat under the brush."],
   ["card", "Card", "Click a hair card to select it, then drag to bend it: the tip follows the pointer, the root stays put. Delete (or Alt-click) removes a card. Reshaped and removed cards stay that way when you change the card settings."],
@@ -1650,10 +1651,10 @@ function dab(c, R, d, inv, tool = brush.tool) {
       groom.len[i] += (sl / n - groom.len[i]) * k; groom.dens[i] += (sd / n - groom.dens[i]) * k;
       groom.clump[i] += (sc / n - groom.clump[i]) * k; groom.lift[i] += (sf / n - groom.lift[i]) * k;
     } else if ((t === "len" || t === "dens") && !brush.exact) {
-      // Build up stroke by stroke: Length grows (Ctrl cuts), Density thins (Ctrl fills in).
+      // Build up stroke by stroke: Length grows (Ctrl cuts), Density thins (Ctrl thickens, to 2x).
       const k = f * 0.06;
       if (t === "len") groom.len[i] = Math.min(2, Math.max(0.05, groom.len[i] + (ctrl ? -2 : 2) * k));
-      else groom.dens[i] = Math.min(1, Math.max(0, groom.dens[i] + (ctrl ? 1 : -1) * k));
+      else groom.dens[i] = Math.min(2, Math.max(0, groom.dens[i] + (ctrl ? 1 : -1) * k));
     } else if (t === "clump" || t === "fluff" || t === "len" || t === "dens") {
       const key = t === "fluff" ? "lift" : t, k = Math.min(1, f * 0.35);
       const target = inv ? (t === "len" || t === "dens" ? 1 : 0) : brush.amount[t];   // the opposite: back to as made
@@ -2124,7 +2125,7 @@ $("open").onclick = () => $("file").click();
 // point of the new surface. Brush work is painted on the UVs and cannot move to other UVs.
 $("saveGroom").onclick = async () => {
   if (!mesh) return;
-  const data = { kind: "motif-loom-groom", version: 1, rel: 1, S, tiles, uvSig: mesh.uvSig, arrows, partings, groom: b64(encode()),
+  const data = { kind: "motif-loom-groom", version: 1, rel: 1, S, tiles, uvSig: mesh.uvSig, arrows, partings, groom: b64(encode()), dens2: 1,
     freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, marks: await marksPNG(), cards: cardSave() };
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })),
     download: `${(G || "groom").replace(/[^\w.-]+/g, "_")}.groom.json` });
@@ -2143,7 +2144,7 @@ $("groomFile").onchange = async (e) => {
     pushUndo();
     const bytes = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
     if (d.S === S && d.uvSig && d.uvSig === mesh.uvSig) {
-      decodeInto(bytes(d.groom));
+      decodeInto(bytes(d.groom), !!d.dens2);
       arrows = d.arrows || [];
       partings = d.partings || [];
       const fz = d.freeze ? bytes(d.freeze) : null;
@@ -2206,7 +2207,7 @@ $("bake").onclick = async () => {
     bakeId = Date.now();
     await put("groom.bin", encodeExport());
     const stripes = undefined;   // markings lie as Painter tiles them, so no stripe coordinates
-    await put("groom.json", JSON.stringify({ S, T: tiles, bakeId, arrows, partings, edit: editLayer(), rel: 1, freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, stripes, marks: await marksPNG(), cards: cardSave() }));
+    await put("groom.json", JSON.stringify({ S, T: tiles, bakeId, dens2: 1, arrows, partings, edit: editLayer(), rel: 1, freeze: freeze.some((v) => v > 0) ? b64(Uint8Array.from(freeze, (v) => Math.round(v * 255))) : undefined, stripes, marks: await marksPNG(), cards: cardSave() }));
     dirty = false;
     status("Sent. Painter is baking…");
     waitForPainter(bakeId);
@@ -2395,7 +2396,7 @@ async function start() {
     if (gb.ok && gj.ok) {
       const meta = await gj.json();
       if (meta.S === S) {
-        decodeInto(new Uint8Array(await gb.arrayBuffer())); tiles = meta.T || tiles;
+        decodeInto(new Uint8Array(await gb.arrayBuffer()), !!meta.dens2); tiles = meta.T || tiles;
         if (meta.freeze) { const t = atob(meta.freeze); if (t.length === N) for (let i = 0; i < N; i++) freeze[i] = t.charCodeAt(i) / 255; }
         if (Array.isArray(meta.partings)) partings = meta.partings;
         if (meta.marks) await readMarksPNG(meta.marks);

@@ -97,6 +97,7 @@ function groomShared(GR) {
   if (!g) {
     g = { S: GR.S, T: GR.T, key: GR.key };
     for (const k of ["dx", "dy", "w", "len", "dens", "clump", "lift", "cover"]) g[k] = shareOf(GR[k]);
+    if (GR._dm) g._dm = GR._dm;
     if (GR.uvs) { g.uvs = shareOf(GR.uvs); g.uvMore = GR.uvMore; g.uvMax = GR.uvMax; }   // the layout's size
     sharedGroom.clear(); sharedGroom.set(GR.key, g);
   }
@@ -188,7 +189,7 @@ function groomOf(G) {
     bytes = new Uint8Array(meta.S * meta.S * 8);
     for (let i = 0; i < meta.S * meta.S; i++) { bytes[i * 8 + 3] = 128; bytes[i * 8 + 4] = 255; bytes[i * 8 + 7] = 255; }
   }
-  const GR = decodeGroom(bytes, meta.S, T, key);
+  const GR = decodeGroom(bytes, meta.S, T, key, hasBin && meta.dens2 ? 2 : 1);
   if (!hasBin && hasMesh) {
     // Not combed in the groom view: comb the coat over the model, so it lies the same way on both
     // sides of every UV seam (a flat comb turns with each UV island).

@@ -180,15 +180,17 @@ export function followMask(S, su, sv, gs, n, out = null) {
 
 // The groom file (groom.bin, written by the Fur groom view): S x S points of the model's UV
 // layout (row 0 at the top, as in the maps), 8 bytes each: dx, dy (-1..1 as 0..255), combed
-// amount w, length (0..2 as 0..255), density, clump, lift, cover.
+// amount w, length (0..2 as 0..255), density, clump, lift, cover. Density is the share of the
+// coat's hairs grown there: 0..1 in older grooms; grooms saved with dens2 (meta) store 0..2 (as
+// 0..255), so the Density brush can thicken the coat up to twice as dense as made.
 export const GROOM_CH = ["dx", "dy", "w", "len", "dens", "clump", "lift", "cover"];
-export function decodeGroom(bytes, S, T, key = "") {
+export function decodeGroom(bytes, S, T, key = "", densMax = 1) {
   const N = S * S, G = { S, T, key };
   for (const c of GROOM_CH) G[c] = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const o = i * 8;
     G.dx[i] = bytes[o] / 127.5 - 1; G.dy[i] = bytes[o + 1] / 127.5 - 1; G.w[i] = bytes[o + 2] / 255;
-    G.len[i] = (bytes[o + 3] / 255) * 2; G.dens[i] = bytes[o + 4] / 255; G.clump[i] = bytes[o + 5] / 255;
+    G.len[i] = (bytes[o + 3] / 255) * 2; G.dens[i] = densMax === 1 ? bytes[o + 4] / 255 : (bytes[o + 4] === 128 ? 1 : (bytes[o + 4] / 255) * densMax); G.clump[i] = bytes[o + 5] / 255;
     G.lift[i] = bytes[o + 6] / 255; G.cover[i] = bytes[o + 7] > 0 ? 1 : 0;
   }
   return G;
