@@ -193,10 +193,26 @@ export function buildBinding({ runs, cm, floorY, lift, b, closed = false, seed =
 // it leaves on the floor where it rests.
 export const VS_DEPTH = `
 attribute vec3 aP; uniform mat4 uS; varying float vD;
-void main() { gl_Position = uS * vec4(aP, 1.0); vD = gl_Position.z * 0.5 + 0.5; }`;
+void main() { vec3 p = aP; /*BEND*/ gl_Position = uS * vec4(p, 1.0); vD = gl_Position.z * 0.5 + 0.5; }`;
 export const FS_DEPTH = `
 precision highp float; varying float vD;
 void main() { vec4 e = fract(vD * vec4(1.0, 255.0, 65025.0, 16581375.0)); gl_FragColor = e - e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0); }`;
+// The room the 3D threads are lit in: daylight from a large window on the light's side (soft, a
+// little warm where it falls direct, strongest in a pool round the rug), a pale ceiling, and the
+// floor's warm light coming back up.
+export const ROOM_GLSL = `
+const vec3 KEY = vec3(1.3, 1.2, 1.07);
+vec3 roomFill(vec3 n, vec3 up, vec3 l) {
+  float win = 0.5 + 0.5 * dot(n, normalize(l + up * 0.25));
+  return mix(vec3(0.17, 0.125, 0.09), vec3(0.25, 0.26, 0.285), 0.5 + 0.5 * dot(n, up)) + vec3(0.17, 0.185, 0.215) * win * win;
+}
+float pool(vec3 p, vec3 up, vec3 l) {
+  vec3 r = normalize(cross(up, l)), u = cross(l, r);
+  vec2 q = vec2(dot(p, r), dot(p, u)) - vec2(0.15, 0.05);
+  // The window's glazing bars, blurred by its distance to a faint dimming.
+  float bars = 1.0 - 0.2 * exp(-pow(q.x / 0.13, 2.0)) - 0.14 * exp(-pow((q.y + 0.1) / 0.13, 2.0));
+  return mix(0.3, 1.0, smoothstep(2.1, 0.6, length(q * vec2(1.0, 1.35)))) * bars;
+}`;
 // Share of the light reaching a point: 12 taps, turned per pixel so the edge is soft, not stepped.
 export const SHADOW_GLSL = `
 uniform sampler2D tSh; uniform mat4 uS; uniform float uShOn; uniform float uShT;
@@ -211,21 +227,41 @@ float lightAt(vec3 p, float spread, float bias) {
     s += step(q.z - bias, shDepth(q.xy + vec2(cos(a), sin(a)) * sqrt(f) * spread * uShT));
   }
   return s / 12.0;
+}
+// The same for the floor, from a window rather than a lamp: crisp where the rug touches, softer
+// the higher the thing that casts it.
+float lightSoft(vec3 p, float bias) {
+  if (uShOn < 0.5) return 1.0;
+  vec3 q = (uS * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+  if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 1.0;
+  float a0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, s = 0.0, bz = 0.0, bn = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float f = (float(i) + 0.5) / 12.0, a = a0 + float(i) * 2.39996, d = shDepth(q.xy + vec2(cos(a), sin(a)) * sqrt(f) * 0.008);
+    if (d < q.z - bias) { bz += d; bn += 1.0; }
+  }
+  if (bn < 0.5) return 1.0;
+  float spread = clamp((q.z - bz / bn) * 0.3, 1.5 * uShT, 0.011);
+  for (int i = 0; i < 20; i++) {
+    float f = (float(i) + 0.5) / 20.0, a = a0 + float(i) * 2.39996;
+    s += step(q.z - bias, shDepth(q.xy + vec2(cos(a), sin(a)) * sqrt(f) * spread));
+  }
+  return s / 20.0;
 }`;
 export const VS_YARN = `
 attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec4 aQ;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel;
 varying vec3 vM; varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec4 vQ;
 void main() {
-  vec4 w = uModel * vec4(aP, 1.0); mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
-  vM = aP; vP = w.xyz; vN = m * aN; vT = m * aT; vQ = aQ;
+  vec3 p = aP, n = aN, t = aT; /*BEND*/
+  vec4 w = uModel * vec4(p, 1.0); mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
+  vM = aP; vP = w.xyz; vN = m * n; vT = m * t; vQ = aQ;
   gl_Position = uProj * uView * w;
 }`;
 export const FS_YARN = `
 precision highp float;
 uniform vec3 uL; uniform vec3 uCam; uniform vec3 uCol; uniform float uR; uniform float uPx; uniform mat4 uModel;
 varying vec3 vM; varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec4 vQ;
-${SHADOW_GLSL}
+${SHADOW_GLSL}${ROOM_GLSL}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -250,8 +286,8 @@ void main() {
   vec3 fd = normalize(T + across * 0.0 + O * 0.7); vec3 H = normalize(L + V); float th = dot(fd, H);
   float sheen = pow(sqrt(max(1.0 - th * th, 0.0)), 18.0) * 0.05 * ndl;
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;
-  vec3 up = normalize(uModel[1].xyz); float sky = 0.5 + 0.5 * dot(Nb, up);
-  vec3 col = deep / 3.14159 * ndl * 3.2 * mix(0.5, 1.0, ao) * sun + deep * mix(vec3(0.12, 0.10, 0.085), vec3(0.34, 0.34, 0.36), sky) * ao * mix(0.8, 1.0, sun) + (sheen * sun + alb * rim * 0.5) * ao;
+  vec3 up = normalize(uModel[1].xyz); vec3 key = KEY * pool(vP, up, L);
+  vec3 col = deep / 3.14159 * ndl * 2.9 * key * mix(0.5, 1.0, ao) * sun + deep * roomFill(Nb, up, L) * ao * mix(0.75, 1.0, sun) + (sheen * key * sun + alb * rim * 0.5) * ao;
   gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
 }`;
 export const VS_FUZZ = `
@@ -259,7 +295,8 @@ attribute vec3 aP; attribute vec3 aN; attribute vec2 aQ;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec3 uCam; uniform vec3 uL; uniform float uPx; uniform float uR;
 varying float vA; varying float vLit;
 void main() {
-  vec4 w = uModel * vec4(aP, 1.0); vec3 n = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * aN;
+  vec3 p = aP, n = aN; /*BEND*/
+  vec4 w = uModel * vec4(p, 1.0); n = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * n;
   // A fibre is far finer than a pixel: as faint as the share of the pixel it would cover.
   float px = uPx * uR * 2.0 / length(uCam - w.xyz);
   vA = clamp(px / 24.0, 0.0, 0.7) * (1.0 - 0.75 * aQ.x); vLit = (0.45 + 0.55 * max(dot(n, normalize(uL)), 0.0)) * aQ.y;

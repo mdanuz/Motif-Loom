@@ -12,6 +12,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab on" data-view="studio" role="tab">Studio</button>
     <button class="tab" data-view="lab" role="tab" title="Play with one generated pattern at a time">Shape Lab</button>
+    <button class="tab" data-view="showroom" role="tab" title="Your rugs on a showroom rack, one after the other">Showroom</button>
     <button class="tab" data-view="review" role="tab">Review <span id="pendingCount" class="count"></span></button>
   </nav>
   <span class="seglabel">Making</span>
@@ -47,6 +48,35 @@
   </div>
   <button id="exportOpen" class="primary" title="Export the texture set">Export</button>
 </header>
+
+<main id="showroom" class="showroom" hidden>
+  <div id="srStage" class="srstage"><canvas id="srCanvas" aria-label="Rugs on a showroom rack"></canvas></div>
+  <div class="srbar">
+    <button id="srAdd" class="primary" type="button" title="Hang the rug you are making in the Studio">Add my rug</button>
+    <details id="srMenu" class="menu">
+      <summary class="ghost" title="Carpet types, and your rug in other dyes">Add more &#x25BE;</summary>
+      <div class="menubody srmenu"><button id="srFillSix" class="ghost wide" type="button">Fill with six carpet types</button><div id="srMenuList"></div></div>
+    </details>
+    <button id="srPicture" class="ghost" type="button" title="Save what you see as a picture">Save picture</button>
+    <button id="srUndo" class="ghost" type="button" hidden>Put it back</button>
+    <span id="srStatus" class="srstatus" role="status" hidden></span>
+  </div>
+  <div id="srEmpty" class="srempty" hidden>
+    <h2>The rack is empty</h2>
+    <p>Hang the rug you are making, or fill the rack with carpet types and turn through them one after the other.</p>
+    <button id="srEmptyAdd" class="ghost" type="button">Add my rug</button> <button id="srEmptyFill" class="primary" type="button">Fill with six carpet types</button>
+  </div>
+  <div id="srFoot" hidden>
+    <button id="srPrev" class="icon big srturn prev" type="button" title="Previous rug (Left arrow)" aria-label="Previous rug">&#x2039;</button>
+    <div class="srcard">
+      <div class="srhead"><h2 id="srName"></h2><span id="srCount" class="sub"></span></div>
+      <p id="srAbout" class="hint"></p>
+      <div class="sracts"><button id="srFull" class="ghost small" type="button" title="Down arrow opens it out, Up arrow folds it">Show full length</button><button id="srEdit" class="ghost small" type="button" title="Open this rug on the loom (Undo brings back the one there now)">Edit in Studio</button><button id="srRemove" class="ghost small" type="button">Take down</button><button id="srOut" class="ghost small" type="button" title="Further away (Ctrl + scroll)" aria-label="Zoom out">&#x2212;</button><button id="srIn" class="ghost small" type="button" title="Closer (Ctrl + scroll, or double-click the rug)" aria-label="Zoom in">+</button></div>
+      <div id="srThumbs" class="srthumbs"></div>
+    </div>
+    <button id="srNext" class="icon big srturn next" type="button" title="Next rug (Right arrow)" aria-label="Next rug">&#x203A;</button>
+  </div>
+</main>
 
 <main id="studio" class="studio">
   <aside class="panel left">
@@ -109,6 +139,7 @@
         <div id="seam" class="pill" title="Compares colour change across the tile edge with the change just inside it">Seam —</div>
       </div>
       <div class="float br">
+        <button id="toShowroom" class="ghost pillbtn" type="button" title="Hang this rug on the showroom rack" hidden>Add to showroom</button>
         <div class="seg" id="shape3d" title="What the 3D preview shows the tile on. A rug shows as itself." hidden>
           <span class="seglabel">Preview on</span><button data-shape="cloth" class="on">Cloth</button><button data-shape="sphere">Sphere</button><button data-shape="blanket">Blanket</button><button data-shape="teddy">Teddy</button><button data-shape="pillow">Pillow</button>
         </div>
@@ -242,6 +273,10 @@
     <div><span>Move the light (3D)</span><span><kbd>Shift</kbd> drag</span></div>
     <div><span>Zoom towards the pointer (3D)</span><span>Scroll</span></div>
     <div><span>Slide the view, back to the middle (3D)</span><span>Right-drag, double-click</span></div>
+    <h3>Showroom</h3>
+    <div><span>Next or previous rug</span><span>Scroll, <kbd>&#x2190;</kbd> <kbd>&#x2192;</kbd>, or click beside it</span></div>
+    <div><span>Full length, fold it up</span><span><kbd>&#x2193;</kbd> <kbd>&#x2191;</kbd></span></div>
+    <div><span>Close up</span><span>Double-click, <kbd>Ctrl</kbd> scroll</span></div>
     <h3>Review</h3>
     <div><span>Approve the card under the pointer</span><span><kbd>A</kbd></span></div>
     <div><span>Reject it</span><span><kbd>R</kbd></span></div>

@@ -57,7 +57,9 @@ A short welcome card shows on the first visit (and again from Search, "Show the 
   yarn (`app/fringe3d.js`): the fringe is twisted cotton, seven ends to a tassel, tied in real
   overhand knots and lying loose on the floor; the edge is wrapped in wool; and on cut pile every
   knot is a tuft of its own (as many as the rug's knot count), about 6 mm tall. They cast true
-  shadows. Scroll zooms towards the pointer, right-drag slides the view and a double-click centres
+  shadows, in daylight from a large window. The pile looks pale from one end and deep from the
+  other as the rug turns, with faint brushed sweeps and footsteps, and the view sharpens a moment
+  after it stops moving. Scroll zooms towards the pointer, right-drag slides the view and a double-click centres
   it. Preview only; the exported maps are the same either way. Also in 3D: a **floor** with a
   soft contact shadow (the **Floor** menu at the bottom right picks it: 20 wood, stone and tile
   floors and 15 marble, onyx and travertine looks, all CC0 photo scans from Poly Haven and
@@ -230,6 +232,25 @@ warp ends of a woven rug do, and can be longer. Braiding is for round rugs only.
 across the square texture, transparent round it, so the export is still a square set with an
 Opacity map (a 3:5 rug at 1024 px fills 984 × 590 of it). In 3D the **Rug** model becomes a
 rectangular rug of the same proportions, with the fringe lying flat beyond each end.
+
+## Showroom
+
+The **Showroom** tab hangs your rugs on a rack of swinging arms, one behind the other, as a carpet
+shop does. The front rug shows three quarters of its length, with the rest folded up behind; **Show
+full length** lets it down. Turning to the next rug swings the front one aside like a page.
+
+- **Fill it**: **Add to showroom** in the Studio (or **Add my rug** in the Showroom) hangs the rug you
+  are working on. **Add more** hangs the same rug in other dyes, or any of the ready-made carpet
+  types, or six types at once. Up to 12 rugs; they stay on the rack when you close the app, in this
+  browser only.
+- **Browse**: scroll, the Left and Right arrow keys, the round buttons, a click to either side of the
+  rug, or the small pictures. Home and End go to the first and last.
+- **Look closer**: Ctrl + scroll or double-click to go close, drag to look round, right-drag to move.
+  Down arrow lets the rug down to its full length, Up arrow folds it again.
+- **Edit in Studio** opens the front rug's design (Undo brings back what you had). **Take down**
+  removes it, and **Put it back** undoes that. **Save picture** saves the view as a PNG.
+
+A rug on the rack is a copy: later changes in the Studio do not reach it, so add it again.
 
 ## Scrollwork
 

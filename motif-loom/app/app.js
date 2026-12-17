@@ -1,5 +1,6 @@
 import { LAYOUTS, LAYOUT_GROUPS, layoutInfo, renderTile, seamReport, oklchToHex, extractPalette, newCanvas, TRIM_EDGES, TRIM_DEFAULTS, PATCH_SHAPES, PATCH_DEFAULTS, layoutIcon, patchIcon, edgeIcon, EFFECT_LABELS, RUG_EDGES, RUG_DEFAULTS, RING_DEFAULTS, CENTRE_DEFAULTS, CORNER_DEFAULTS, RUG_RATIOS, SCROLL_DEFAULTS, rugGeom } from "./engine.js";
 import { MATERIAL_PRESETS, GROUND_TYPES, ZONE_TYPES, ZONE_CONTROLS, presetMaterial, materialOf, counts, ZONE_KEYS, ZONE_LABELS, MAX_SETS, zoneOf, fuzzOf, HAIRY } from "./material.js";
+import { wireShowroom, openShowroom, addToShowroom, showroomState } from "./showroom.js";
 import { createViewer, FLOORS, floorOf } from "./viewer3d.js";
 import { applyGrads, gradsOn } from "./gradients.js";
 import { makeZip, downloadBlob } from "./zip.js";
@@ -423,6 +424,7 @@ function setMode(m) {
   $("backdrop").hidden = !gl;
   $("floorMenu").hidden = m !== "3d" || !project.rug?.on;
   $("threads3d").hidden = m !== "3d" || !project.rug?.on;
+  $("toShowroom").hidden = !project.rug?.on;
   $("threads3d").querySelectorAll("button").forEach((b) => b.classList.toggle("on", (b.dataset.t === "3d") === !!project.threads3d));
   renderFloorMenu();
   $("seamsLabel").hidden = gl;
@@ -430,6 +432,50 @@ function setMode(m) {
     : "Drag to move\nScroll to resize\nShift-scroll turns\nAlt-scroll line weight\nDouble-click or S: new seed\nR: Randomize\n[ and ]: pick a layer\nCtrl+Z / Ctrl+Y: undo, redo";
   if (state.brush) renderBrush(); // the brush hint differs between Lit and 3D
   schedule();
+}
+
+// The rug being made, as the 3D model takes it: its shape, outline, real size, knots and yarns.
+function rugModel(rug = true, rect = isRect()) {
+  const R = { ...RUG_DEFAULTS, ...project.rug }, ri = rug ? realInfo() : null, rl = ri?.real || null;
+  // The model takes the drawn rug's hand-made outline (sides not quite straight, not quite round).
+  const rugWarp = ri ? warpOf(ri.geom, rl) : null, rugWarpKey = rugWarp ? `${ri.geom.rect ? "rect" : "round"}:${rl.seed}:${(+rl.handmade).toFixed(3)}` : "";
+  return { decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: R.edge === "fringe" && !R.braid ? (rect ? R.fringe ?? RUG_DEFAULTS.fringe : Math.min(R.fringe ?? RUG_DEFAULTS.fringe, 0.25)) : 0,
+    rugCm: rugLongCm(), rugWave: rl ? rl.wave : 0, rugCurl: rl && rect ? rl.curl : 0, rugWarp, rugWarpKey, tufts: rug ? tuftsOf(ri) : null,
+    // The fringe's own colour, as engine.js draws it: the edge colour, or Fill A for plain ink.
+    fringeColour: project.palette[{ ground: 0, ink: 2, f1: 2, f2: 3 }[R.edgeColour] ?? 2],
+    edgeColour: project.palette[{ ground: 0, ink: 1, f1: 2, f2: 3 }[R.edgeColour] ?? 1], edgeYarn: rug && !R.braid && R.edge !== "none" };
+}
+// Runs fn with p as the project, for work on a rug other than the one on the loom.
+function withProject(p, fn) {
+  const was = project;
+  project = p;
+  try { return fn(); } finally { project = was; }
+}
+
+// ---- Showroom (showroom.js) -----------------------------------------------------------
+let showWorker = null;
+function showroomHooks() {
+  const size = (p) => withProject(p, () => {
+    const R = { ...RUG_DEFAULTS, ...p.rug }, w = R.size * (p.material?.tileCm ?? 190);
+    return isRect() ? `${fmtCm(w)} × ${fmtCm(w * Math.min(1, Math.max(0.2, R.ratio)))}` : `${fmtCm(w)} across`;
+  });
+  const ready = async (p) => { await Promise.all(p.layers.map((l) => loadMotif(l.id))); return p; };
+  return {
+    project: () => project, isRug: (p) => !!p.rug?.on,
+    view: (p) => withProject(p, () => rugModel()),
+    bake: async (p) => { await ready(p); showWorker ||= new Worker("./material-worker.js", { type: "module" }); return runBake(showWorker, 1024, false, p); },
+    title: (p) => (p.name || "My rug").replace(/_/g, " "),
+    about: (p) => [size(p), p.rug.braid && p.rug.shape !== "rect" ? "Braided" : p.material?.preset === "flat" ? "" : MATERIAL_PRESETS[p.material?.preset]?.label, `${p.rug.kpsi ?? 100} knots / in²`].filter((x, i) => x && (i < 2 || (materialOf(p).ground?.type === "pile" && !p.rug.braid))).join(" · "),
+    carpets: CARPETS.map((c) => ({ name: c.label, group: c.group, about: c.about, colours: c.colours, make: () => ready(starterProject(carpetStarter(c, true))) })),
+    palettes: PALETTES.slice(DYE_PALETTE_START, DYE_PALETTE_START + 8).map(([name, ...colours]) => ({ name, colours })),
+    recolour: (p, cols) => {
+      const q = clone(p), [g, ink, a, b] = cols, sets = Math.ceil((q.palette.length - 1) / 3);
+      // Every colour set is dyed from the same four, the fills changing places so sets stay apart.
+      q.palette = [g, ...Array.from({ length: Math.max(1, sets) }, (_, s) => (s % 2 ? [ink, b, a] : [ink, a, b])).flat()];
+      return q;
+    },
+    edit: (p) => { pushHistory(); project = p; state.activeLayer = 0; state.paletteName = null; setView("studio"); ready(p).then(() => { renderPanels(); schedule(); persist(); setMode(state.mode); }); },
+  };
 }
 
 function paintView() {
@@ -458,15 +504,8 @@ function paintView() {
     const rug = kind !== "tile", rect = kind === "rect", R = { ...RUG_DEFAULTS, ...project.rug };
     const shape = rug ? "rug" : !state.shape || state.shape === "rug" ? "cloth" : state.shape;
     if (state.viewer.view.shape !== shape) state.viewer.setShape(shape);
-    const ri = rug ? realInfo() : null, rl = ri?.real || null;
-    // The model takes the drawn rug's hand-made outline (sides not quite straight, not quite round).
-    const rugWarp = ri ? warpOf(ri.geom, rl) : null, rugWarpKey = rugWarp ? `${ri.geom.rect ? "rect" : "round"}:${rl.seed}:${(+rl.handmade).toFixed(3)}` : "";
-    Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: R.edge === "fringe" && !R.braid ? (rect ? R.fringe ?? RUG_DEFAULTS.fringe : Math.min(R.fringe ?? RUG_DEFAULTS.fringe, 0.25)) : 0,
-      floor: floorOn(), floorKind: project.floorKind || "oak", floorScale: project.floorScale || 1, rugCm: rugLongCm(), rugWave: rl ? rl.wave : 0, rugCurl: rl && rect ? rl.curl : 0, rugWarp, rugWarpKey,
-      relief: !!project.threads3d, tufts: rug ? tuftsOf(ri) : null,
-      // The fringe's own colour, as engine.js draws it: the edge colour, or Fill A for plain ink.
-      fringeColour: project.palette[{ ground: 0, ink: 2, f1: 2, f2: 3 }[R.edgeColour] ?? 2],
-      edgeColour: project.palette[{ ground: 0, ink: 1, f1: 2, f2: 3 }[R.edgeColour] ?? 1], edgeYarn: rug && !R.braid && R.edge !== "none" });
+    Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, relief: !!project.threads3d,
+      floor: floorOn(), floorKind: project.floorKind || "oak", floorScale: project.floorScale || 1 }, rugModel(rug, rect));
     applyGroom();
     glHighlight(false);
     state.viewer.render();
@@ -1392,10 +1431,16 @@ const STARTERS = [
     { id: "cell_us_breton_stripe", role: "field", n: 2 }, { id: "gen_us_ship_wheel", role: "centre", centre: { size: 0.5, back: "ground" } },
     starterRing("band_us_rope", 1, 0.93), starterRing("band_us_signal_flags", 0.93, 0.78)] },
 ];
-function startFrom(st) {
+// A starter laid out as a project of its own, leaving the one on the loom alone.
+function starterProject(st) {
+  const p = clone(project);
+  p.material = presetMaterial("rug"); delete p.colourGrads; delete p.rug;
+  withProject(p, () => layStarter(st));
+  return p;
+}
+function layStarter(st, pal = PALETTES.find((p) => p[0] === st.palette)) {
   const kindOf = (id) => state.byId.get(id)?.kind || (id.startsWith("cell_") ? "cell" : id.startsWith("band_") ? "band" : "stamp");
-  const pal = PALETTES.find((p) => p[0] === st.palette);
-  mutate(() => {
+  {
     const rug = st.make === "rug" || st.make === "rect";
     project.rug = { ...RUG_DEFAULTS, ...project.rug, on: rug, shape: st.make === "rect" ? "rect" : "round", braid: false, ...(st.ratio ? { ratio: st.ratio } : {}), ...(st.rug || {}) };
     if (st.rugByShape) project.rug.byShape = clone(st.rugByShape); else delete project.rug.byShape;
@@ -1416,7 +1461,11 @@ function startFrom(st) {
     if (st.material) project.material = applyPreset(project.material || presetMaterial("flat"), st.material);
     if (st.layout) { project.layout = st.layout; project.density = st.density ?? project.density; }
     project.name = st.label.replace(/[^A-Za-z0-9]+/g, "_");
-  }, true);
+  }
+}
+function startFrom(st) {
+  const pal = PALETTES.find((p) => p[0] === st.palette);
+  mutate(() => layStarter(st, pal), true);
   if (pal) state.paletteName = st.palette;
   if (st.colours) state.paletteName = st.label;
   state.activeLayer = 0;
@@ -4618,7 +4667,10 @@ function setView(v) {
   $("makeKind").hidden = v !== "studio";
   $("review").hidden = v !== "review";
   $("lab").hidden = v !== "lab";
+  $("showroom").hidden = v !== "showroom";
+  openShowroom(v === "showroom");
   if (v === "review") renderReview();
+  else if (v === "showroom") return;
   else if (v === "lab") { renderLab(); requestAnimationFrame(labPaint); }
   else { renderLibrary(); requestAnimationFrame(paintView); }
 }
@@ -4722,6 +4774,8 @@ async function boot() {
     e.target.value = "";
   };
   wirePop();
+  wireShowroom(showroomHooks());
+  $("toShowroom").onclick = () => { setView("showroom"); addToShowroom(); };
   $("carpetOpen").onclick = openCarpets;
   $("inspTabs").querySelectorAll("button").forEach((b) => { b.onclick = () => setInspTab(b.dataset.insp); });
   $("addRing").onclick = async () => {
@@ -4767,7 +4821,7 @@ async function boot() {
   updatePending();
   schedule();
   window.motifLoom = { project: () => project, state, renderTile, seamReport, setLayout, randomize, loadMotif, schedule, renderPanels,
-    setProject: (p) => { project = p; }, setMode, bake, runBake, exportSet, presetMaterial, draw };
+    setProject: (p) => { project = p; }, setMode, bake, runBake, exportSet, presetMaterial, draw, setView, showroom: showroomState };
 }
 
 function undo() {
