@@ -53,9 +53,12 @@ A short welcome card shows on the first visit (and again from Search, "Show the 
   end, deeper from the other, the sheen along the length. In 3D the rug is about 1.5 cm thick
   with a rounded, bound edge (the binding rolled over and under, in the edge colour), and its
   outline follows the hand-made shape, so the model's edge is the drawn edge. **Threads: Flat / 3D**
-  (bottom right in 3D): Flat paints the pile on the surface, as a game shows it; 3D stacks thin
-  layers so the pile (about 6 mm), its carving and the fringe threads stand up off the rug and hide
-  what is behind them. Preview only; the exported maps are the same either way. Also in 3D: a **floor** with a
+  (bottom right in 3D): Flat paints the pile on the surface, as a game shows it. 3D is modelled
+  yarn (`app/fringe3d.js`): the fringe is twisted cotton, seven ends to a tassel, tied in real
+  overhand knots and lying loose on the floor; the edge is wrapped in wool; and on cut pile every
+  knot is a tuft of its own (as many as the rug's knot count), about 6 mm tall. They cast true
+  shadows. Scroll zooms towards the pointer, right-drag slides the view and a double-click centres
+  it. Preview only; the exported maps are the same either way. Also in 3D: a **floor** with a
   soft contact shadow (the **Floor** menu at the bottom right picks it: 20 wood, stone and tile
   floors and 15 marble, onyx and travertine looks, all CC0 photo scans from Poly Haven and
   ambientCG listed in `app/floors/CREDITS.txt`, at real size against the rug, and **Tile size**

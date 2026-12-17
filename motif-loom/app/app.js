@@ -426,7 +426,7 @@ function setMode(m) {
   $("threads3d").querySelectorAll("button").forEach((b) => b.classList.toggle("on", (b.dataset.t === "3d") === !!project.threads3d));
   renderFloorMenu();
   $("seamsLabel").hidden = gl;
-  $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom"
+  $("dragHint").title = m === "lit" ? "Drag to move the light" : m === "3d" ? "Drag to turn\nShift-drag moves the light\nScroll to zoom towards the pointer\nRight-drag to slide\nDouble-click to centre"
     : "Drag to move\nScroll to resize\nShift-scroll turns\nAlt-scroll line weight\nDouble-click or S: new seed\nR: Randomize\n[ and ]: pick a layer\nCtrl+Z / Ctrl+Y: undo, redo";
   if (state.brush) renderBrush(); // the brush hint differs between Lit and 3D
   schedule();
@@ -460,10 +460,13 @@ function paintView() {
     if (state.viewer.view.shape !== shape) state.viewer.setShape(shape);
     const ri = rug ? realInfo() : null, rl = ri?.real || null;
     // The model takes the drawn rug's hand-made outline (sides not quite straight, not quite round).
-    const rugWarp = ri ? warpOf(ri.geom, rl) : null, rugWarpKey = rugWarp ? `${rl.seed}:${(+rl.handmade).toFixed(3)}` : "";
+    const rugWarp = ri ? warpOf(ri.geom, rl) : null, rugWarpKey = rugWarp ? `${ri.geom.rect ? "rect" : "round"}:${rl.seed}:${(+rl.handmade).toFixed(3)}` : "";
     Object.assign(state.viewer.view, { mode: state.mode, repeat: isDecal() ? 1 : state.repeat, decal: rug, rugSize: R.size, rugRatio: rect ? R.ratio : 0, rugFringe: R.edge === "fringe" && !R.braid ? (rect ? R.fringe ?? RUG_DEFAULTS.fringe : Math.min(R.fringe ?? RUG_DEFAULTS.fringe, 0.25)) : 0,
       floor: floorOn(), floorKind: project.floorKind || "oak", floorScale: project.floorScale || 1, rugCm: rugLongCm(), rugWave: rl ? rl.wave : 0, rugCurl: rl && rect ? rl.curl : 0, rugWarp, rugWarpKey,
-      relief: !!project.threads3d });
+      relief: !!project.threads3d, tufts: rug ? tuftsOf(ri) : null,
+      // The fringe's own colour, as engine.js draws it: the edge colour, or Fill A for plain ink.
+      fringeColour: project.palette[{ ground: 0, ink: 2, f1: 2, f2: 3 }[R.edgeColour] ?? 2],
+      edgeColour: project.palette[{ ground: 0, ink: 1, f1: 2, f2: 3 }[R.edgeColour] ?? 1], edgeYarn: rug && !R.braid && R.edge !== "none" });
     applyGroom();
     glHighlight(false);
     state.viewer.render();
@@ -1218,6 +1221,15 @@ const subhead = (text) => el("h3", { className: "subhead", textContent: text });
 // The floor a rug lies on in 3D: its own menu on the view, so it is found where it shows. Older
 // projects kept it under Made by hand (real.floor), which still counts until a floor is picked here.
 // Only the 3D view changes, so nothing is baked again.
+// Knots across and down the whole picture, for the 3D view's tufts; null when the rug is not cut
+// pile (a flat-weave, a braid, fur), which has none.
+function tuftsOf(info) {
+  if (materialOf(project).ground?.type !== "pile" || project.rug?.braid) return null;
+  const g = rugGeom(RN, RN, { ...RUG_DEFAULTS, ...project.rug }), u = (v) => v / RN;
+  const k = info ? knotGrid(1, info.geom, info.kpsi, info.tileCm)
+    : knotGrid(1, { cx: 0.5, cy: 0.5, bx: u(g.bx), by: u(g.by) }, project.rug?.kpsi ?? 100, project.material?.tileCm ?? 30);
+  return [1 / k.cw, 1 / k.ch];
+}
 // The rug's longest side in cm, for the floor's scale.
 function rugLongCm() {
   const R = { ...RUG_DEFAULTS, ...project.rug }, G = rugGeom(RN, RN, R), cm = project.material?.tileCm ?? 190;

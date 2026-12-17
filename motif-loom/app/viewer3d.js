@@ -3,11 +3,13 @@
 // Shading is GGX for the surface plus a Kajiya-Kay highlight across each thread, which is
 // what makes silk and metal thread read differently from paint.
 
+import { buildFringe, buildBinding, STRIDE, VS_DEPTH, FS_DEPTH, SHADOW_GLSL, VS_YARN, FS_YARN, VS_FUZZ, FS_FUZZ } from "./fringe3d.js";
+
 const VS = `
-attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV; attribute vec2 aG;
+attribute vec3 aP; attribute vec3 aN; attribute vec3 aT; attribute vec3 aB; attribute vec2 aUV; attribute vec2 aG; attribute vec2 aRaw;
 uniform mat4 uProj; uniform mat4 uView; uniform mat4 uModel; uniform vec2 uRep; uniform vec2 uOff;
 uniform float uShell; uniform float uFurLen; uniform float uGMax; uniform float uRelief;
-varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
+varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG; varying vec2 vRaw;
 void main() {
   // Fur shells: copies of the surface pushed out along the normal, one per strand height. With
   // length painted longer somewhere, the shells reach that far (uGMax times the coat).
@@ -15,7 +17,7 @@ void main() {
   // (the rolled edge sinks to the binding).
   vec4 w = uModel * vec4(aP + aN * uShell * (uFurLen * uGMax + uRelief * smoothstep(0.3, 0.9, aN.y)), 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);
-  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff; vG = aG;
+  vP = w.xyz; vN = m * aN; vT = m * aT; vB = m * aB; vUV = aUV * uRep + uOff; vG = aG; vRaw = aRaw * uRep + uOff;
   gl_Position = uProj * uView * w;
 }`;
 
@@ -26,11 +28,27 @@ uniform vec3 uL; uniform vec3 uCam; uniform float uOrtho; uniform float uExposur
 uniform sampler2D tLoft; uniform float uShell; uniform float uFurLen;
 uniform sampler2D tOver; uniform float uOver;
 uniform sampler2D tGroom; uniform float uGroom; uniform float uGMax; uniform float uDecal;
-uniform float uRelief; uniform float uThread;
-varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG;
+uniform float uRelief; uniform vec2 uTuft; uniform float uTuftPx;
+varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2 vUV; varying vec2 vG; varying vec2 vRaw;
 const float PI = 3.14159265;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
 void main() {
+  // 3D threads on cut pile: every knot of the rug (uTuft of them across the picture) is a tuft of
+  // its own, in one colour, leaning along the rug, with its own height, round top and fibres.
+  // Seen from too far off to make out a tuft, the plain relief takes over.
+  vec2 uv = vUV, tf = vec2(0.0); float tw = 0.0, tcut = 0.0, tfib = 0.0;
+  if (uRelief > 0.0 && uTuft.x > 0.0) {
+    tw = smoothstep(2.2, 5.5, uTuftPx / length(uCam - vP));
+    vec2 g = vRaw * uTuft + vec2(0.7, 0.15) * uShell, c = floor(g); // vRaw: the picture, not squeezed at the rug's edge
+    vec2 j = vec2(h1(c), h1(c + 31.7)) - 0.5;
+    tf = fract(g) - 0.5 - j * 0.22;
+    float r = length(tf) * 2.0;
+    tfib = vn(tf * 11.0 + c * 17.0) - 0.5;
+    tcut = 0.5 * smoothstep(0.45, 1.25, r + tfib * 0.35) + 0.14 * h1(c + 5.1) + 0.16 * (tfib + 0.5);
+    if (tw > 0.0) uv = mix(vUV, vUV - vRaw + (c + 0.5) / uTuft, step(0.5, tw + (h1(gl_FragCoord.xy) - 0.5) * 0.98));
+  }
   // Grooming painted on the model: R the length (0.5 = as made, up to twice), G the density
   // (the share of strands kept). Short or thinned fur also blurs the strands drawn in the
   // texture, so it reads as a low, velvety pile rather than the same strands cut off.
@@ -38,11 +56,12 @@ void main() {
   float glen = gr.r * 2.0, gbias = clamp(max((1.0 - glen) * 2.0, (1.0 - gr.g) * 1.5), 0.0, 2.0);
   // Fur reads a touch blurred: real hairs are finer than the texture's pixels.
   float fb = uFurLen > 0.0 ? 0.6 : 0.0;
-  vec4 base = texture2D(tAlb, vUV, gbias + fb);
+  if (tw > 0.0) gbias = -16.0 * step(0.5, tw); // snapped to the knot: no blurred levels at its sides
+  vec4 base = texture2D(tAlb, uv, gbias + fb);
   // A rug laid as one picture: at grazing angles the edge reads blurred levels that average in
   // the clear canvas past the rug, which darkened it and cut it away in steps. Its colour is
   // un-averaged from the clear (the rug itself is opaque) and the cut uses the sharp level.
-  if (uDecal > 0.5) { base.rgb /= max(base.a, 0.02); base.a = texture2D(tAlb, vUV, -16.0).a; }
+  if (uDecal > 0.5) { base.rgb /= max(base.a, 0.02); base.a = texture2D(tAlb, uv, -16.0).a; }
   // Lace: holes are cut out. Clear holes write no depth, so the far side of the model
   // shows through them; thread edges blend.
   if (base.a < 0.08) discard;
@@ -59,16 +78,21 @@ void main() {
     sh = clamp(ht / max(glen, 1e-3), 0.0, 1.0);
   }
   // 3D threads: a layer keeps only the pile that reaches its height (tLoft holds the surface
-  // height here), so tufts, carving and the binding stand up and hide what is behind them. A
-  // fringe thread is as high as it is solid across, which rounds it. Deep in the pile is darker.
+  // height here), so tufts, carving and the binding stand up and hide what is behind them. Deep
+  // in the pile is darker. (The fringe is real yarn then: see fringe3d.js.)
   float deep = 1.0;
   if (uRelief > 0.0 && uShell > 0.0) {
-    float hr = uThread > 0.5 ? sqrt(base.a) : texture2D(tLoft, vUV).r;
+    float hr = texture2D(tLoft, uv).r * (1.0 - tcut * tw);
     if (hr < uShell) discard;
     deep = mix(0.5, 1.0, pow(clamp(uShell / max(hr, 1e-3), 0.0, 1.0), 1.5));
   }
+  if (tw > 0.0) {
+    if (uShell <= 0.0) deep = mix(1.0, 0.3, tw);
+    base.rgb *= 1.0 + tw * (0.1 * (h1(floor(vRaw * uTuft + vec2(0.7, 0.15) * uShell) + 3.3) - 0.5) + 0.22 * tfib);
+  }
   vec3 alb = pow(base.rgb, vec3(2.2));
-  vec3 nt = texture2D(tNrm, vUV, gbias + fb * 1.5).xyz * 2.0 - 1.0;
+  vec3 nt = texture2D(tNrm, uv, gbias + fb * 1.5).xyz * 2.0 - 1.0;
+  nt.xy = nt.xy * (1.0 - 0.4 * tw) + tw * (tf * 1.1 + vec2(tfib) * 0.5);
   vec4 dr = texture2D(tDir, vUV);
   vec3 orm = texture2D(tOrm, vUV).rgb;
   float ao = orm.r, rough = clamp(orm.g, 0.05, 1.0), metal = orm.b, sheen = dr.b;
@@ -194,6 +218,8 @@ uniform vec3 uL; uniform vec2 uRug; uniform float uRound; uniform vec3 uBack; un
 uniform sampler2D tFC; uniform sampler2D tFR; uniform float uReady; uniform vec3 uAvg;
 uniform float uMPU; uniform float uSize; uniform float uJoint; uniform float uPolish;
 varying vec3 vL; varying vec3 vW;
+uniform sampler2D tFoot; uniform float uFoot; uniform float uFootR;
+${SHADOW_GLSL}
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   vec2 p = vL.xz, m = p * uMPU; // m: metres on the floor
@@ -221,6 +247,17 @@ void main() {
   float d = uRound > 0.5 ? length(q) - uRug.x : length(max(abs(q) - uRug, 0.0)) + min(max(abs(q).x - uRug.x, abs(q).y - uRug.y), 0.0);
   d = max(d, 0.0);
   float shade = 1.0 - 0.3 * exp(-d * 55.0) - 0.1 * exp(-d * 9.0);
+  // 3D threads: the fringe and the rug cast true shadows, and the floor is dim close round each
+  // tassel (tFoot, the fringe from above).
+  if (uFoot > 0.0) {
+    float sun = lightAt(vL, 2.6, 0.0012), o = 0.0;
+    for (int i = 0; i < 16; i++) {
+      float f = (float(i) + 0.5) / 16.0, a = float(i) * 2.39996;
+      o += texture2D(tFoot, (p + vec2(cos(a), sin(a)) * sqrt(f) * uFootR) / (2.0 * uFoot) + 0.5).r;
+    }
+    shade *= 1.0 - 0.5 * smoothstep(0.0, 1.0, o / 16.0);
+    lit = mix(0.5, lit, sun); spec *= sun;
+  }
   vec3 col = (base * lit + spec) * shade;
   col = mix(col, mix(uBack, vec3(0.9), 0.3), fres);
   float fade = smoothstep(3.0, 4.4, length(p));
@@ -471,6 +508,7 @@ function roundRug(R0, t, b, decal = false, wave = 0, warp = null, fringe = 0) {
     },
   };
   top.uv = (u, v) => planar(top.f(u, v));
+  if (decal) { const tf = top.f; top.raw = (u, v) => { const p = tf(u, v), q = W2(p[0], p[2]); return [q[0] / (2 * R0), q[1] / (2 * R0)]; }; }
   // The edge below the top's rounding: the bound edge rolls on round and under (a real rug's
   // binding wraps a cord), down to the underside. With b = t/2 the whole edge is one half-round.
   const rim = {
@@ -533,6 +571,8 @@ function rectRug(A, ratio, fringe, t, b, wave = 0, curl = 0, warp = null) {
   // rug's ragged, shaded outline never cuts holes in it or darkens it.
   const inE = (s, E) => { const a = Math.abs(s), e0 = E - 2 * b; return a <= e0 ? s : Math.sign(s) * (e0 + (a - e0) * ((E - 0.012 - e0) / (2 * b))); };
   top.uv = (u, v) => { const p = top.f(u, v); return planar([inE(p[0], Ab), 0, inE(p[2], B)]); };
+  const flatTop = top.f;
+  top.raw = (u, v) => planar(flatTop(u, v));
   const P = 4 * Ab + 4 * B;
   const around = (u) => {
     let s2 = u * P;
@@ -592,7 +632,7 @@ function buildMesh(kind, warp = null) {
   }
   const e = 1e-4;
   const parts = S.parts || [{ seg: [S.seg, S.seg], f: S.f, uv: (u, v) => [u * S.aspect[0], v * S.aspect[1]] }];
-  const P = [], Nn = [], Tn = [], Bn = [], UV = [], G = [], I = [], ranges = [];
+  const P = [], Nn = [], Tn = [], Bn = [], UV = [], G = [], RW = [], I = [], ranges = [];
   // Each part also gets a cell of its own on a paint layout (a grid, one cell per part), so
   // grooming painted on one part never shows on another.
   const cells = Math.ceil(Math.sqrt(parts.length)), pad = 0.02;
@@ -623,7 +663,7 @@ function buildMesh(kind, warp = null) {
       }
       let N = nrm(cross(pv, pu)) || nrm(part.c ? sub(p, part.c) : [0, 1, 0]) || [0, 1, 0];
       if (flip) N = N.map((x) => -x);
-      P.push(...p); Tn.push(...(nrm(T) || [1, 0, 0])); Bn.push(...(nrm(B) || [0, 1, 0])); Nn.push(...N); UV.push(t0[0], t0[1]);
+      P.push(...p); Tn.push(...(nrm(T) || [1, 0, 0])); Bn.push(...(nrm(B) || [0, 1, 0])); Nn.push(...N); UV.push(t0[0], t0[1]); RW.push(...(part.raw ? part.raw(u, v) : t0).slice(0, 2));
       G.push((gx + pad + u * (1 - 2 * pad)) / cells, (gy + pad + v * (1 - 2 * pad)) / cells);
     }
     const i0 = I.length;
@@ -634,7 +674,7 @@ function buildMesh(kind, warp = null) {
     // Where each part's triangles are, and whether it takes 3D threads (1 pile, 2 fringe).
     ranges.push({ start: i0, count: I.length - i0, relief: part.relief || 0 });
   });
-  return { G: new Float32Array(G), P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1], ranges };
+  return { RW: new Float32Array(RW), G: new Float32Array(G), P: new Float32Array(P), N: new Float32Array(Nn), T: new Float32Array(Tn), B: new Float32Array(Bn), UV: new Float32Array(UV), I: new Uint32Array(I), aspect: [1, 1], ranges };
 }
 
 // ---- Matrices (column-major) -----------------------------------------------------
@@ -719,6 +759,7 @@ export function createViewer(canvas) {
     // Metres per model unit, from the rug's real length (its longest side, in cm).
     gl.uniform1f(F("uMPU"), ((view.rugCm || 200) / 100) / (2 * (view.rugRatio ? Math.max(A, B) : 1.3)));
     gl.uniform1f(F("uRound"), view.rugRatio ? 0 : 1);
+    shadowUniforms(F, true);
     gl.uniform3fv(F("uBack"), view.backdrop === "light" ? [0.86, 0.84, 0.8] : [0.06, 0.063, 0.071]);
     gl.bindBuffer(gl.ARRAY_BUFFER, floorBuf);
     const loc = gl.getAttribLocation(floorProg, "aP");
@@ -734,6 +775,135 @@ export function createViewer(canvas) {
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, keep7);
     gl.useProgram(prog); cur = prog;
   }
+  // ---- 3D threads: the fringe as real yarn (fringe3d.js), and the shadows it needs ----
+  const link2 = (vs, fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  };
+  let yarn = null, shadow = null, foot = null, yarnProgs = null, shOn = false, shMat = null;
+  // A texture to draw into, with depth.
+  function target(n) {
+    const t = { n, tex: gl.createTexture(), fb: gl.createFramebuffer(), rb: gl.createRenderbuffer() };
+    gl.activeTexture(gl.TEXTURE7); const keep = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, t.rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, n, n);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.rb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, keep);
+    return t;
+  }
+  const FLOOR_Y = -0.0115, FOOT = 1.7;
+  // The rug's bound edge and fringe as it is now, rebuilt only when its shape changes.
+  function fringeNow() {
+    if (!view.relief || !(view.rugFringe || view.edgeYarn) || !view.decal || view.shape !== "rug" || view.mode === "lit") return null;
+    const rect = view.rugRatio > 0, wave = view.rugWave || 0, curl = rect ? view.rugCurl || 0 : 0;
+    const key = [view.rugRatio, view.rugFringe, wave, curl, view.rugCm, view.rugWarp ? view.rugWarpKey : "", !!view.edgeYarn].join(":");
+    if (yarn?.key === key) return yarn;
+    const R0 = 1.3, A = 1.4, B = rect ? A * view.rugRatio : R0, Ab = rect ? A - view.rugFringe * B : R0 * (1 - view.rugFringe);
+    const W = view.rugWarp || ((x, z) => [x, z]);
+    const end = (sg) => ({ len: 2 * B, at: (s) => { const q = W(sg, sg * (2 * s - 1)); return [q[0] * Ab, q[1] * B]; } });
+    const ring = { len: 2 * Math.PI * Ab, at: (s) => { const a = s * 2 * Math.PI, q = W((Math.cos(a) * Ab) / R0, (Math.sin(a) * Ab) / R0); return [q[0] * R0, q[1] * R0]; } };
+    const side = (sg) => ({ len: 2 * Ab, at: (s) => { const q = W(-sg * (2 * s - 1), sg); return [q[0] * Ab, q[1] * B]; } });
+    const common = { closed: !rect, cm: (rect ? 2 * A : 2 * R0) / Math.max(30, view.rugCm || 190), floorY: FLOOR_Y,
+      lift: (x, z) => rugLift(x, z, rect ? Ab : 0, rect ? B : 0, wave, curl), seed: Math.round((view.rugRatio || 1) * 97) };
+    const none = { V: new Float32Array(0), I: new Uint32Array(0), F: new Float32Array(0), r: 0.0015, u: common.cm };
+    const g = view.rugFringe ? buildFringe({ ...common, runs: rect ? [end(1), end(-1)] : [ring], L: rect ? A - Ab : R0 - Ab }) : none;
+    const bd = view.edgeYarn ? buildBinding({ ...common, runs: rect ? [end(1), side(1), end(-1), side(-1)] : [ring], b: 0.011 }) : none;
+    if (yarn) for (const b of [yarn.V, yarn.I, yarn.F, yarn.bV, yarn.bI]) gl.deleteBuffer(b);
+    const buf = (d, t = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); return b; };
+    yarn = { key, V: buf(g.V), I: buf(g.I, gl.ELEMENT_ARRAY_BUFFER), F: buf(g.F), n: g.I.length, nf: g.F.length / 8, r: g.r, u: g.u, fresh: true,
+      bV: buf(bd.V), bI: buf(bd.I, gl.ELEMENT_ARRAY_BUFFER), bn: bd.I.length, br: bd.r };
+    if (!yarnProgs) yarnProgs = { depth: link2(VS_DEPTH, FS_DEPTH), yarn: link2(VS_YARN, FS_YARN), fuzz: link2(VS_FUZZ, FS_FUZZ) };
+    return yarn;
+  }
+  const attrs = (p, b, stride, list) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    const used = [];
+    for (const [nm, size, o] of list) {
+      const loc = gl.getAttribLocation(p, nm);
+      if (loc < 0) continue;
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, o); used.push(loc);
+    }
+    return () => used.forEach((l) => gl.disableVertexAttribArray(l));
+  };
+  // An upright box along a direction (the light's, or straight down), as a matrix onto -1..1.
+  function look(d, half, deep) {
+    const f = d, up = Math.abs(f[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0];
+    const n3 = (a) => { const l = Math.hypot(...a); return a.map((x) => x / l); }, x3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const r = n3(x3(up, f)), u = x3(f, r);
+    return new Float32Array([r[0] / half, u[0] / half, -f[0] / deep, 0, r[1] / half, u[1] / half, -f[1] / deep, 0, r[2] / half, u[2] / half, -f[2] / deep, 0, 0, 0, 0, 1]);
+  }
+  // Draws the light's view of the rug and its fringe, and (when the fringe is new) its footprint.
+  function drawShadows(y, m, model) {
+    const p = yarnProgs.depth, n = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+    shadow = shadow || target(n); foot = foot || target(2048);
+    const l = lightDir(), L = [0, 1, 2].map((c) => model[c * 4] * l[0] + model[c * 4 + 1] * l[1] + model[c * 4 + 2] * l[2]);
+    shOn = L[1] > 0.08; shMat = look(L, 1.75, 2);
+    gl.useProgram(p); gl.disable(gl.BLEND);
+    const fill = (t, mtx, rug) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.n, t.n);
+      gl.clearColor(...(rug ? [1, 1, 1, 1] : [0, 0, 0, 0])); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(gl.getUniformLocation(p, "uS"), false, mtx);
+      let off = attrs(p, y.V, STRIDE * 4, [["aP", 3, 0]]);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, y.I); gl.drawElements(gl.TRIANGLES, y.n, gl.UNSIGNED_INT, 0); off();
+      if (rug) {
+        off = attrs(p, y.bV, STRIDE * 4, [["aP", 3, 0]]);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, y.bI); gl.drawElements(gl.TRIANGLES, y.bn, gl.UNSIGNED_INT, 0); off();
+        off = attrs(p, m.P, 12, [["aP", 3, 0]]); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
+        for (const r of m.ranges) if (r.relief !== 2) gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.start * 4);
+        off();
+      }
+    };
+    if (shOn) fill(shadow, shMat, true);
+    // From above the depth colour's red is the height, never 0 under a yarn: the footprint.
+    if (y.fresh) { fill(foot, new Float32Array([1 / FOOT, 0, 0, 0, 0, 0, 0, 0, 0, 1 / FOOT, 0, 0, 0, 0, 0.98, 1]), false); y.fresh = false; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.enable(gl.BLEND);
+  }
+  // The shadow maps on units 4 and 5 for a program that reads them (its own textures go back
+  // with restoreUnits).
+  function shadowUniforms(F, floor) {
+    const y = fringeNow();
+    if (floor) gl.uniform1f(F("uFoot"), y ? FOOT : 0);
+    gl.uniform1f(F("uShOn"), y && shOn ? 1 : 0);
+    gl.uniform1i(F("tSh"), 4); if (floor) gl.uniform1i(F("tFoot"), 5);
+    if (!y) return;
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, shadow.tex);
+    if (floor) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, foot.tex); gl.uniform1f(F("uFootR"), 0.85 * y.u); }
+    gl.uniformMatrix4fv(F("uS"), false, shMat); gl.uniform1f(F("uShT"), 1 / shadow.n);
+  }
+  function drawFringe(y, proj, h) {
+    const lin = (c) => [1, 3, 5].map((o) => (parseInt(c.slice(o, o + 2), 16) / 255) ** 2.2), col = lin(view.fringeColour || "#e8e0d0");
+    for (const [p, fuzz] of [[yarnProgs.yarn, false], [yarnProgs.fuzz, true]]) {
+      gl.useProgram(p);
+      const F = (nm) => gl.getUniformLocation(p, nm);
+      gl.uniformMatrix4fv(F("uProj"), false, proj.proj); gl.uniformMatrix4fv(F("uView"), false, proj.vw); gl.uniformMatrix4fv(F("uModel"), false, proj.model);
+      gl.uniform3fv(F("uL"), lightDir()); gl.uniform3fv(F("uCam"), proj.cam); gl.uniform3fv(F("uCol"), col);
+      gl.uniform1f(F("uR"), y.r); gl.uniform1f(F("uPx"), (h * proj.proj[5]) / 2);
+      let off;
+      if (!fuzz) {
+        shadowUniforms(F, false);
+        off = attrs(p, y.V, STRIDE * 4, [["aP", 3, 0], ["aN", 3, 12], ["aT", 3, 24], ["aQ", 4, 36]]);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, y.I); gl.drawElements(gl.TRIANGLES, y.n, gl.UNSIGNED_INT, 0);
+        if (y.bn) {
+          gl.uniform3fv(F("uCol"), lin(view.edgeColour || "#333333")); gl.uniform1f(F("uR"), y.br);
+          attrs(p, y.bV, STRIDE * 4, [["aP", 3, 0], ["aN", 3, 12], ["aT", 3, 24], ["aQ", 4, 36]]);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, y.bI); gl.drawElements(gl.TRIANGLES, y.bn, gl.UNSIGNED_INT, 0);
+        }
+      } else {
+        off = attrs(p, y.F, 32, [["aP", 3, 0], ["aN", 3, 12], ["aQ", 2, 24]]);
+        gl.depthMask(false); gl.drawArrays(gl.LINES, 0, y.nf); gl.depthMask(true);
+      }
+      off();
+    }
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, textures[4]);
+    gl.useProgram(prog); cur = prog;
+  }
+
   // The floor's colour and roughness scans, loaded the first time each is shown.
   const floorTexs = new Map();
   function floorTex(key) {
@@ -777,7 +947,7 @@ export function createViewer(canvas) {
   let hasRelief = false;
   let hasOver = false, groomMax = 0, lastMats = null;
   const meshes = {};
-  const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false };
+  const view = { shape: "cloth", yaw: -0.5, pitch: 0.25, dist: 4.2, lightAz: 2.3, lightEl: 0.75, repeat: 2, mode: "3d", ready: false, panX: 0, panY: 0 };
 
   // A warped rug (its hand-made outline) is cached under its own key.
   function mesh(kind, warp = null, warpKey = "") {
@@ -785,7 +955,7 @@ export function createViewer(canvas) {
     if (meshes[key]) return meshes[key];
     const m = buildMesh(kind, warp);
     const buf = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
-    meshes[key] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect, ranges: m.ranges, cpu: m };
+    meshes[key] = { P: buf(m.P), N: buf(m.N), T: buf(m.T), B: buf(m.B), UV: buf(m.UV), G: buf(m.G), RW: buf(m.RW), I: buf(m.I, gl.ELEMENT_ARRAY_BUFFER), count: m.I.length, aspect: m.aspect, ranges: m.ranges, cpu: m };
     return meshes[key];
   }
 
@@ -845,14 +1015,14 @@ export function createViewer(canvas) {
       cam = [0, 0, 2];
     } else {
       proj = mat.persp(0.62, asp, 0.1, 50);
-      vw = mat.trans(0, 0, -view.dist);
+      vw = mat.trans(view.panX, view.panY, -view.dist);
       model = mat.mul(mat.rotX(view.pitch), mat.rotY(view.yaw));
-      cam = [0, 0, view.dist];
+      cam = [-view.panX, -view.panY, view.dist];
     }
     gl.uniformMatrix4fv(U("uProj"), false, proj);
     gl.uniformMatrix4fv(U("uView"), false, vw);
     gl.uniformMatrix4fv(U("uModel"), false, model);
-    lastMats = { proj, vw, model, cam };
+    lastMats = { proj, vw, model, cam, width: 2 * (view.rugRatio ? 1.4 : 1.3) };
     // A decal rug maps the rug (rugSize of the texture across) onto the model, centred.
     const rep = decal ? (view.rugSize || 1) : view.repeat;
     gl.uniform2f(U("uRep"), rep * m.aspect[0], rep * m.aspect[1]);
@@ -869,7 +1039,7 @@ export function createViewer(canvas) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
     };
-    attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2); attr("aG", m.G, 2);
+    attr("aP", m.P, 3); attr("aN", m.N, 3); attr("aT", m.T, 3); attr("aB", m.B, 3); attr("aUV", m.UV, 2); attr("aG", m.G, 2); attr("aRaw", m.RW, 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.I);
     return { m, flat, rep, off: decal ? 0.5 : 0 };
   }
@@ -990,8 +1160,15 @@ export function createViewer(canvas) {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(prog); cur = prog;
     let { m, flat, rep, off } = setup(w, h);
+    const fringe = flat ? null : fringeNow();
+    if (fringe) {
+      drawShadows(fringe, m, lastMats.model);
+      gl.viewport(0, 0, w, h);
+      if (!view.floor) ({ m, flat, rep, off } = setup((gl.useProgram(prog), cur = prog, w), h));
+    }
     if (!flat && view.floor && view.decal && view.shape === "rug") {
       drawFloor(lastMats);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, textures[4]);
       ({ m, flat, rep, off } = setup(w, h)); // the rug's own attributes again
     }
     const useHi = hasHi && !view.brush;
@@ -1006,7 +1183,20 @@ export function createViewer(canvas) {
     gl.uniform1f(U("uGroom"), gm ? 1 : 0);
     gl.uniform1f(U("uGMax"), gm ? Math.max(1, gm) : 1);
     gl.uniform1f(U("uShell"), 0);
-    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+    const deep3 = !flat && view.relief && view.decal && view.shape === "rug" && hasRelief && m.ranges;
+    const perCm = (view.rugRatio ? 2.8 : 2.6) / Math.max(30, view.rugCm || 190), tuft = deep3 && view.tufts;
+    if (deep3) {
+      gl.uniform2f(U("uTuft"), tuft ? tuft[0] : 0, tuft ? tuft[1] : 0);
+      // Pixels across one tuft, a unit away from the eye.
+      gl.uniform1f(U("uTuftPx"), tuft ? ((h * lastMats.proj[5]) / 2) * (lastMats.width / rep / tuft[0]) : 0);
+      // Real yarn takes the place of the drawn fringe.
+      for (const r of m.ranges) {
+        if (fringe && r.relief === 2) continue;
+        gl.uniform1f(U("uRelief"), tuft && r.relief === 1 ? 0.6 * perCm : 0);
+        gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.start * 4);
+      }
+      gl.uniform1f(U("uRelief"), 0);
+    } else gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     if (fur > 0) {
       const SHELLS = Math.round(16 * (gm ? Math.max(1, gm) : 1));
       for (let k = 1; k <= SHELLS; k++) {
@@ -1015,24 +1205,24 @@ export function createViewer(canvas) {
       }
       drawHair(m, fur, rep, off, lastMats);
     }
-    // 3D threads (rugs): thin layers up to the pile's height over the rug's face, and round
-    // threads in the fringe, sized to the rug (pile about 6 mm, a fringe thread 3.5 mm).
-    if (!flat && view.relief && view.decal && view.shape === "rug" && hasRelief && m.ranges) {
-      const perCm = (view.rugRatio ? 2.8 : 2.6) / Math.max(30, view.rugCm || 190), SH = 28;
+    // 3D threads (rugs): thin layers up to the pile's height (about 6 mm) over the rug's
+    // face, and the fringe in knotted yarn.
+    if (deep3) {
+      const SH = 28;
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, textures[7]);
       for (let k = 1; k <= SH; k++) {
         gl.uniform1f(U("uShell"), k / SH);
         for (const r of m.ranges) {
-          if (!r.relief) continue;
-          gl.uniform1f(U("uThread"), r.relief === 2 ? 1 : 0);
-          gl.uniform1f(U("uRelief"), (r.relief === 2 ? 0.35 : 0.6) * perCm);
+          if (r.relief !== 1) continue;
+          gl.uniform1f(U("uRelief"), 0.6 * perCm);
           gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.start * 4);
         }
       }
-      gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uRelief"), 0); gl.uniform1f(U("uThread"), 0);
+      gl.uniform1f(U("uShell"), 0); gl.uniform1f(U("uRelief"), 0);
       gl.bindTexture(gl.TEXTURE_2D, textures[4]);
     }
+    if (fringe) drawFringe(fringe, lastMats, h);
   }
 
   // The texture coordinate (0..1, one tile) under a client point, or null off the model.
@@ -1124,14 +1314,19 @@ export function createViewer(canvas) {
   }
 
   // Drag turns the model; Shift-drag (or any drag in the flat view) moves the light.
+  // Right- or middle-drag slides the view, scrolling zooms towards the pointer (to look at a
+  // corner or the fringe up close), and a double-click brings the middle back.
   // With the direction brush on in 3D, a plain left drag paints, so Alt-drag or right-drag turns it.
-  canvas.addEventListener("contextmenu", (e) => { if (view.brush) e.preventDefault(); });
-  let last = null, lightDrag = false;
+  canvas.addEventListener("contextmenu", (e) => { if (view.brush || view.mode === "3d") e.preventDefault(); });
+  let last = null, lightDrag = false, pan = false;
+  const HALF = Math.tan(0.31);
   canvas.addEventListener("pointerdown", (e) => {
     if (view.brush && e.button === 0 && !e.altKey) return; // the direction brush owns the pointer
     canvas.setPointerCapture(e.pointerId);
     last = [e.clientX, e.clientY];
     lightDrag = e.shiftKey || view.mode === "lit";
+    pan = !lightDrag && view.mode === "3d" && (e.button === 1 || (e.button === 2 && !view.brush));
+    if (pan) e.preventDefault();
     canvas.classList.add("drag");
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -1141,6 +1336,10 @@ export function createViewer(canvas) {
     if (lightDrag) {
       view.lightAz -= dx * 4;
       view.lightEl = Math.min(1.5, Math.max(0.05, view.lightEl - dy * 3));
+    } else if (pan) {
+      const span = 2 * view.dist * HALF;
+      view.panX = Math.min(2, Math.max(-2, view.panX + dx * span * (canvas.clientWidth / canvas.clientHeight)));
+      view.panY = Math.min(2, Math.max(-2, view.panY - dy * span));
     } else {
       view.yaw += dx * 4;
       view.pitch = Math.min(1.3, Math.max(-1.3, view.pitch + dy * 3));
@@ -1153,15 +1352,22 @@ export function createViewer(canvas) {
   canvas.addEventListener("wheel", (e) => {
     if (view.mode === "lit") return;
     e.preventDefault();
-    view.dist = Math.min(9, Math.max(1.6, view.dist * Math.exp(e.deltaY * 0.001)));
+    const was = view.dist, r = canvas.getBoundingClientRect();
+    view.dist = Math.min(9, Math.max(view.shape === "rug" ? 1.3 : 1.6, view.dist * Math.exp(e.deltaY * 0.001)));
+    const k = (view.dist - was) * HALF;
+    if (view.dist >= 4.2 && view.dist > was) { view.panX *= 0.8; view.panY *= 0.8; } else {
+      view.panX += ((e.clientX - r.left - r.width / 2) / (r.height / 2)) * k;
+      view.panY -= ((e.clientY - r.top - r.height / 2) / (r.height / 2)) * k;
+    }
     render();
   }, { passive: false });
+  canvas.addEventListener("dblclick", () => { if (view.mode !== "3d" || view.brush) return; view.panX = view.panY = 0; view.dist = Math.max(view.dist, 3); render(); });
 
   // Changing shape also moves the camera to suit it (a rug is best seen from above).
   function setShape(s) {
     if (!SHAPES[s]) s = "cloth";
     view.shape = s;
-    Object.assign(view, SHAPES[s].cam || DEFAULT_CAM);
+    Object.assign(view, SHAPES[s].cam || DEFAULT_CAM, { panX: 0, panY: 0 });
   }
 
   return { view, setMaps, render, setShape, pick, setOverlay, setHighlight, setGroom, gl };
