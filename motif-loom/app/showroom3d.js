@@ -3,7 +3,7 @@
 // pile, bound edge and knotted fringe (viewer3d.js, fringe3d.js), hung by bending the flat rug over
 // the arm in the vertex shader, so everything on it goes along.
 
-import { VS, FS, buildMesh, mat, rugYarn, floorOf } from "./viewer3d.js";
+import { VS, FS, buildMesh, mat, rugYarn } from "./viewer3d.js";
 import { STRIDE, VS_DEPTH, FS_DEPTH, SHADOW_GLSL, ROOM_GLSL, VS_YARN, FS_YARN, VS_FUZZ, FS_FUZZ } from "./fringe3d.js";
 
 // A change to a shared shader that must find its place, so a later edit there cannot pass unseen.
@@ -18,11 +18,16 @@ const swap = (src, ...pairs) => pairs.reduce((s, [a, b]) => {
 // uEnd: the rug's end, where a folded-up hem's fringe falls back down.
 // uMove: swing of the hem (per length of arm), twist, ripple, ripple's place. uArm: arm out to the rug.
 const BEND = `
-uniform vec4 uHang; uniform vec4 uMove; uniform float uArm; uniform float uEnd;
+uniform vec4 uHang; uniform vec4 uMove; uniform float uArm; uniform float uEnd; uniform vec2 uGap;
+// A swinging hem may not pass into the rugs either side of it: behind it (-z) the rugs still to
+// come, in front (+z) those turned aside. uGap: how fast the room opens out from the hinge either way.
+float room(float g, float L) { float k = 0.5 * L; return g <= k ? g : k + (L - k) * (1.0 - exp(-(g - k) / (L - k))); }
 float swayAt(float X, float Y) {
   float d = max(-Y, 0.0);
   float rip = sin(X * 3.4 + uMove.w) + 0.5 * sin(X * 6.9 + 1.3 + uMove.w * 1.7);
-  return uMove.x * d * d * (0.35 + 0.65 * (X + uArm)) + uMove.y * X * d + uMove.z * rip * smoothstep(0.05, 1.9, d);
+  float g = uMove.x * d * d * (0.35 + 0.65 * (X + uArm)) + uMove.y * X * d + uMove.z * rip * smoothstep(0.05, 1.9, d);
+  float r = max(X + uArm, 0.0);
+  return room(-room(-g, 0.05 + r * uGap.x), 0.05 + r * uGap.y);
 }
 void hangAt(float s, out vec2 c, out vec2 n) {
   float R = uHang.z, H = uHang.y, f = uHang.w;
@@ -35,11 +40,34 @@ void hangAt(float s, out vec2 c, out vec2 n) {
     c = up > e ? vec2(-H + e - (up - e), z - 0.02 - 0.03 * smoothstep(0.0, 0.1, up - e)) : vec2(-H + up, z); n = vec2(0.0, -1.0);
   }
 }
+// A rug turned aside rolls itself up, pile in, across: from its far side to the hinge, into an
+// upright tube. uRoll: x, 1 if it rolls; y, how much of its width is wound; z, half its width;
+// w, one layer's thickness. The roll is a spiral, tight at the core: a layer further round for each thickness.
+uniform vec4 uRoll;
+const float CORE = 0.02;
+float coil(float e) { return sqrt(CORE * CORE + max(e, 0.0) * uRoll.w / 3.14159265); }
+float turnOf(float e) { return 2.0 * 3.14159265 / uRoll.w * (coil(e) - CORE); }
+// Wound tight, the layers a rug hangs in (over the arm, folded under) press flat against each other.
+float pressed(float o) { float k = 0.6 * uRoll.w; return k * (1.0 - exp(-o / k)); }
+// The rug as hung, wound round an upright axis.
+void rollAcross(inout vec3 q, inout vec3 n, inout vec3 t, inout vec3 b) {
+  if (uRoll.x != 1.0 || uRoll.y <= 0.0) return;
+  float W = uRoll.y, e = uRoll.z - q.x;
+  if (e >= W) return;
+  float ec = max(e, 0.0), phi = turnOf(W) - turnOf(ec), cs = cos(phi), sn = sin(phi);
+  float dz = q.z - uHang.z;
+  vec2 C = vec2(uRoll.z - W, uHang.z + coil(W)), o = vec2(0.0, (dz < 0.0 ? -pressed(-dz) : dz) - coil(ec));
+  q.xz = C + vec2(o.x * cs - o.y * sn, o.x * sn + o.y * cs);
+  n.xz = vec2(n.x * cs - n.z * sn, n.x * sn + n.z * cs);
+  t.xz = vec2(t.x * cs - t.z * sn, t.x * sn + t.z * cs);
+  b.xz = vec2(b.x * cs - b.z * sn, b.x * sn + b.z * cs);
+}
 vec3 hangDir(vec3 v, vec2 n) { vec2 al = vec2(-n.y, n.x); return vec3(v.z, -v.x * al + v.y * n); }
 void bend(inout vec3 p, inout vec3 n, inout vec3 t, inout vec3 b) {
   vec2 c, m; hangAt(uHang.x - p.x, c, m);
   vec3 q = vec3(p.z, c + m * p.y);
   n = hangDir(n, m); t = hangDir(t, m); b = hangDir(b, m);
+  rollAcross(q, n, t, b);
   float g = swayAt(q.x, q.y), e = 0.004, gx = (swayAt(q.x + e, q.y) - g) / e, gy = (swayAt(q.x, q.y + e) - g) / e;
   n = normalize(vec3(n.x - gx * n.z, n.y - gy * n.z, n.z));
   t.z += gx * t.x + gy * t.y; b.z += gx * b.x + gy * b.y;
@@ -50,57 +78,59 @@ const hung = (vs, call) => swap(vs, ["void main", BEND], ["/*BEND*/", call]);
 const UP = ["normalize(uModel[1].xyz)", "vec3(0.0, 1.0, 0.0)"];
 // No glazing bars or footsteps on rugs that hang: there they would read as stains.
 const CLEAR = ["* bars;", ";"], NEW = ["s -= 0.55 *", "s -= 0.0 *"];
+// Rugs turned aside sink a little into the backdrop, so the one in front holds the eye.
+const DIM_U = "uniform float uDim; uniform vec3 uDimTo;\n";
+const dimmed = (fs, out, col) => swap(fs, ["void main", DIM_U + "void main"], [out + col, out + `mix(${col}, uDimTo, uDim)`]);
 
 const VS_ROOM = `
 attribute vec3 aP; attribute vec3 aN; attribute float aK; uniform mat4 uProj; uniform mat4 uView;
 varying vec3 vP; varying vec3 vN; varying float vK;
 void main() { vP = aP; vN = aN; vK = aK; gl_Position = uProj * uView * vec4(aP, 1.0); }`;
-// aK: 0 floor, 1 wall, 2 skirting, 3 steel.
+// aK: 0 floor, 1 backdrop, 3 steel.
+// No room: a seamless backdrop, floor and back the same soft gradient (fixed to the screen, so no
+// corner shows), with only the rugs' shadows on it to stand them in space.
+const BACK_GLSL = `
+uniform vec2 uRes; uniform vec3 uTop; uniform vec3 uBot; uniform vec3 uGlow;
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 backAt(vec2 f) {
+  vec2 s = f / uRes, c = (s - vec2(0.5, 0.58)) * vec2(uRes.x / uRes.y, 1.0);
+  return mix(uBot, uTop, smoothstep(0.0, 1.0, s.y)) + uGlow * (1.0 - smoothstep(0.0, 0.85, length(c))) + (h1(f) - 0.5) / 255.0; // dithered: no banding
+}`;
+// The backdrop itself, behind everything.
+const FS_BACK = `precision highp float;${BACK_GLSL}
+void main() { gl_FragColor = vec4(backAt(gl_FragCoord.xy), 1.0); }`;
 const FS_ROOM = `
 precision highp float;
-uniform vec3 uL; uniform vec3 uCam; uniform sampler2D tFC; uniform sampler2D tFR; uniform float uReady; uniform vec3 uAvg;
-uniform float uSize; uniform float uJoint; uniform float uPolish; uniform float uFloorY; uniform float uWallZ;
+uniform vec3 uL; uniform vec3 uCam;${BACK_GLSL}
+uniform float uFloorY; uniform float uWallZ;
 varying vec3 vP; varying vec3 vN; varying float vK;
 ${SHADOW_GLSL}${ROOM_GLSL}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
 void main() {
-  vec3 N = normalize(vN), V = normalize(uCam - vP), L = normalize(uL), up = vec3(0.0, 1.0, 0.0), alb;
-  float gloss = 0.0, rough = 0.6, metal = 0.0, ao = 1.0;
-  float wallD = vP.z - uWallZ, floorD = vP.y - uFloorY;
-  if (vK < 0.5) {
-    vec2 m = vP.zx * 0.68, uv = m / uSize; float joint = 1.0; // 0.68 m to the unit: a 190 cm rug is 2.8
-    if (uJoint > 0.0) {
-      vec2 c = floor(m / uJoint), f = fract(m / uJoint) * uJoint, e = min(f, uJoint - f);
-      uv += vec2(h1(c), h1(c + 7.3)) * 3.0; joint = mix(0.72, 1.0, smoothstep(0.0006, 0.0022, min(e.x, e.y)));
-    }
-    alb = uReady > 0.5 ? pow(texture2D(tFC, uv).rgb, vec3(2.2)) : pow(uAvg, vec3(2.2)); alb *= joint;
-    rough = uReady > 0.5 ? texture2D(tFR, uv).r : 0.6; gloss = (1.0 - rough) * (0.25 + uPolish);
-    ao = 0.45 + 0.55 * smoothstep(0.0, 0.5, wallD);
-  } else if (vK < 1.5) {
-    // Limewashed plaster: soft clouds and a faint trowelled relief.
-    vec2 q = vP.xy + vP.z * 0.7;
-    alb = vec3(0.70, 0.655, 0.58) * (0.9 + 0.13 * vn(q * 1.7) + 0.07 * vn(q * 6.0));
-    vec2 b = vec2(vn(q * 9.0 + 3.0) - vn(q * 9.0 + vec2(3.12, 3.0)), vn(q * 9.0 + 3.0) - vn(q * 9.0 + vec2(3.0, 3.12)));
-    N = normalize(N + vec3(b * 0.35, 0.0));
-    ao = 0.6 + 0.4 * smoothstep(0.0, 0.7, floorD);
-  } else if (vK < 2.5) { alb = vec3(0.66, 0.64, 0.6); gloss = 0.2; ao = 0.55 + 0.45 * smoothstep(0.0, 0.08, floorD); }
-  else { alb = vec3(0.055, 0.052, 0.05); metal = 1.0; gloss = 0.7; rough = 0.35; }
-  float sun = lightSoft(vP + N * (vK > 2.5 ? 0.02 : 0.006), vK > 2.5 ? 0.004 : 0.0012), pl = pool(vP * 0.75, up, L), ndl = max(dot(N, L), 0.0);
-  vec3 H = normalize(L + V), key = KEY * pl * sun;
-  vec3 col = alb * (ndl * key * 0.95 + roomFill(N, up, L) * ao * mix(0.75, 1.0, sun));
-  col += key * gloss * pow(max(dot(N, H), 0.0), mix(14.0, 160.0, gloss)) * (0.12 + 0.9 * metal) * step(0.0, dot(N, L));
-  // What a floor or the steel reflects of the room: pale above, the rugs' dark low down.
-  vec3 R = reflect(-V, N); float fr = 0.04 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  col += mix(vec3(0.1, 0.085, 0.07), vec3(0.42, 0.41, 0.39), smoothstep(-0.3, 0.7, R.y)) * gloss * mix(fr * 0.5 * ao, 0.32, metal);
-  // The room falls off into shade away from the window's light.
-  col *= mix(0.5, 1.0, smoothstep(6.5, 1.8, length(vP.xy * vec2(0.85, 1.0))));
+  vec3 N = normalize(vN), V = normalize(uCam - vP), L = normalize(uL);
+  float sun = vK > 0.5 && vK < 2.5 ? 1.0 : lightSoft(vP + N * (vK > 2.5 ? 0.02 : 0.01), vK > 2.5 ? 0.004 : 0.006);
+  if (vK < 2.5) {
+    vec3 bg = backAt(gl_FragCoord.xy);
+    // Shadows fade out with distance from the rack, so the floor's far edge never shows.
+    float near = 1.0 - smoothstep(1.2, 4.5, length(vP.xz - vec2(0.0, -0.6)));
+    float shade = mix(1.0, 0.7, (1.0 - sun) * near);
+    gl_FragColor = vec4(bg * shade, 1.0);
+    return;
+  }
+  // Steel: dark and glossy, catching the light.
+  vec3 alb = vec3(0.05), H = normalize(L + V), up = vec3(0.0, 1.0, 0.0), key = KEY * sun;
+  vec3 col = alb * (max(dot(N, L), 0.0) * key + roomFill(N, up, L));
+  col += key * 0.8 * pow(max(dot(N, H), 0.0), 120.0);
+  vec3 R = reflect(-V, N); col += pow(mix(uBot, uTop, smoothstep(-0.3, 0.7, R.y)), vec3(2.2)) * 0.07;
   gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
 }`;
 
-const ARM_R = 0.034, FOLD_R = 0.05, STEP = [0.075, -0.115], ARM_Y = 1.12, FLOOR_AT = -1.78, WALL_AT = -1.75, TURNED = -2.62;
-const HOME = 4.9; // how far back the eye stands
+const ARM_R = 0.034, FOLD_R = 0.05, STEP = [0.075, -0.115], ARM_Y = 1.12, FLOOR_AT = -1.78, WALL_AT = -1.75, TURNED = -2.85;
+// The rail is a V: rugs still to see on the right branch, those turned aside on the left, the newest
+// turned nearest you, as the pages of a book lie. A rug's hinge slides over as it swings.
+const LEFT = [Math.sin(TURNED), Math.cos(TURNED)];
+// The thickness of one turn of a rolled rug, and how far apart the turned rugs hang: rolled, they need room.
+const LAYER = 0.02, SPREAD = (rolled) => (rolled ? 0.27 : 0.115);
 const L0 = (() => { const v = [0.5, 0.62, 0.78], l = Math.hypot(...v); return v.map((x) => x / l); })();
 const ease = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const lin = (c) => [1, 3, 5].map((o) => (parseInt(c.slice(o, o + 2), 16) / 255) ** 2.2);
@@ -127,16 +157,17 @@ export function createShowroom(canvas, { onFront } = {}) {
   };
   const inWorld = ["vM + normalize((vec4(N, 0.0) * uModel).xyz) * uR * 0.6", "vM + N * uR * 0.9"];
   const P = {
-    rug: program(hung(VS, "bend(p, n, t, b);"), swap(FS, ["const float PI", SHADOW_GLSL + "\nconst float PI"], UP, CLEAR, NEW,
+    rug: program(hung(VS, "bend(p, n, t, b);"), swap(dimmed(FS, "gl_FragColor = vec4(", "outc"), ["const float PI", SHADOW_GLSL + "\nconst float PI"], UP, CLEAR, NEW,
       ["float sun = 1.0, nap", "float sun = lightAt(vP + Ng * 0.014, 5.0, 0.0012), nap"],
       // The back of a rug: the knots show through, flat and a little dull.
       ["  vec3 alb = pow(base.rgb, vec3(2.2));\n", "  vec3 alb = pow(base.rgb, vec3(2.2));\n  if (uBack > 0.5) { vec2 k = vRaw * uTuft * 0.5; alb = mix(vec3(dot(alb, vec3(0.3, 0.5, 0.2))), alb, 0.72) * (0.62 + 0.2 * h1(floor(k))); }\n"],
       ["uniform float uRelief;", "uniform float uBack; uniform float uRelief;"])),
-    yarn: program(swap(hung(VS_YARN, "vec3 b0 = t; bend(p, n, t, b0);"), ["vM = aP;", "vM = w.xyz;"]), swap(FS_YARN, UP, CLEAR, inWorld)),
-    fuzz: program(hung(VS_FUZZ, "vec3 t0 = n, b0 = n; bend(p, n, t0, b0);"), FS_FUZZ),
+    yarn: program(swap(hung(VS_YARN, "vec3 b0 = t; bend(p, n, t, b0);"), ["vM = aP;", "vM = w.xyz;"]), swap(dimmed(FS_YARN, "gl_FragColor = vec4(", "pow(aces(col), vec3(1.0 / 2.2))"), UP, CLEAR, inWorld)),
+    fuzz: program(hung(VS_FUZZ, "vec3 t0 = n, b0 = n; bend(p, n, t0, b0);"), dimmed(FS_FUZZ, "gl_FragColor = vec4(", "pow(uCol, vec3(1.0 / 2.2)) * (0.55 + 0.45 * vLit)")),
     depth: program(swap(hung(VS_DEPTH, "vec3 n0 = vec3(0.0, 1.0, 0.0), t0 = n0, b0 = n0; bend(p, n0, t0, b0); p = (uModel * vec4(p, 1.0)).xyz;"), ["uniform mat4 uS;", "uniform mat4 uS; uniform mat4 uModel;"]), FS_DEPTH),
     depthRoom: program(VS_DEPTH, FS_DEPTH),
-    room: program(VS_ROOM, swap(FS_ROOM, CLEAR)),
+    room: program(VS_ROOM, FS_ROOM),
+    back: program("attribute vec2 aP; void main() { gl_Position = vec4(aP, 0.9999, 1.0); }", FS_BACK),
     blit: program("attribute vec2 aP; varying vec2 vU; void main() { vU = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }",
       "precision highp float; uniform sampler2D tF; varying vec2 vU; void main() { gl_FragColor = vec4(texture2D(tF, vU).rgb, 1.0); }"),
   };
@@ -187,9 +218,16 @@ export function createShowroom(canvas, { onFront } = {}) {
 
   // ---- The rugs ----
   let rugs = [], cur = 0, meshes = new Map();
-  const cam = { yaw: 0.1, pitch: 0.03, dist: HOME, x: 0, y: 0 }, goal = { ...cam };
-  const look = { floorKind: "oak", floorScale: 1 };
+  const cam = { yaw: 0.1, pitch: 0.03, dist: 4.9, x: 0, y: 0 }, goal = { ...cam };
+  // The backdrop: top and bottom of its gradient and the glow behind the rack, in sRGB 0..1.
+  // pipes: the rail and arms drawn, or the rugs left to float.
+  // roll: a rug turned aside rolls up into an upright tube; else it hangs flat.
+  const look = { dark: false, pipes: false, roll: true };
+  // How far a rug is rolled: it rolls as it swings aside, unrolls as it swings back.
+  const rolled = (r) => { if (!look.roll) return 0; const k = Math.min(1, Math.max(0, r.angle / TURNED)), t = Math.min(1, Math.max(0, (k - 0.15) / 0.75)); return t * t * (3 - 2 * t); };
+  const BACK = { light: [[0.955, 0.952, 0.945], [0.845, 0.838, 0.828], [0.035, 0.035, 0.035]], dark: [[0.17, 0.175, 0.19], [0.075, 0.078, 0.088], [0.05, 0.052, 0.06]] };
   let glide = 0, tx = 0, open = 0, openTo = 0;
+  try { open = openTo = localStorage.getItem("motifloom.showroom.full") === "1" ? 1 : 0; } catch {}
   function meshOf(v) {
     const kind = v.rugRatio ? `rect:${v.rugRatio.toFixed(3)}:${(v.rugFringe || 0).toFixed(3)}:0:0` : `rugDecal:0:${(v.rugFringe || 0).toFixed(3)}`;
     const key = kind + "|" + (v.rugWarp ? v.rugWarpKey : "");
@@ -224,23 +262,40 @@ export function createShowroom(canvas, { onFront } = {}) {
   function freeRug(r) { dropYarn(r); r.tex.forEach((t) => gl.deleteTexture(t)); if (r.relief) gl.deleteTexture(r.relief); }
   const armLen = () => Math.max(1.4, ...rugs.map((r) => 2 * r.half)) + 0.16;
   // Where the arm i is hinged, and the matrix that carries its rug.
-  const hinge = (i) => [-armLen() / 2 + (i - glide) * STEP[0], ARM_Y, (i - glide) * STEP[1]];
+  const slot = (k) => (k >= 0 ? [k * STEP[0], k * STEP[1]] : [-k * LEFT[0] * SPREAD(look.roll), -k * LEFT[1] * SPREAD(look.roll)]);
+  const hinge = (i) => { const s = slot(i - glide); return [-armLen() / 2 + s[0], ARM_Y, s[1]]; };
+  // How far the rail has moved on: each rug counts as far as it has swung, so the hinges keep pace with it.
+  const turned = () => rugs.reduce((n, r) => n + Math.min(1, Math.max(0, r.angle / TURNED)), 0);
   const outOf = (r) => armLen() - r.half - 0.04;
   function place(r, i) {
     const h = hinge(i);
     return mat.mul(mat.mul(mat.trans(...h), mat.rotY(r.angle)), mat.trans(outOf(r), 0, 0));
   }
   const centreOf = (r) => -armLen() / 2 + outOf(r);
+  // How much of the front rug shows, top to bottom (o: how far it is let down), and how far back the
+  // eye stands so it fills the view, with a little of its neighbours either side.
+  const visOf = (r, o) => 1.5 * r.body + o * (0.5 * r.body + 0.25) + 0.14;
+  function fit(full) {
+    const r = rugs[cur];
+    if (!r) return 4.9;
+    const asp = canvas.clientWidth / Math.max(1, canvas.clientHeight) || 1.6, t = Math.tan(0.31);
+    return Math.max(2.2, visOf(r, full ? 1 : 0) / 2 / t / 0.8, (2 * r.half + 0.7) / 2 / (t * asp) / 0.82);
+  }
+  let home = 4.9;
+  // A new front rug, or a new window size: step to where it fits, unless you went close.
+  function refit(force) {
+    const close = goal.dist < home - 0.5;
+    home = fit(false);
+    if (force || !close) goal.dist = openTo ? fit(true) : home;
+  }
 
   // ---- Steel, walls and floor (world space; rebuilt as the arms move) ----
   const roomBuf = gl.createBuffer(), still = [];
   const quad = (out, a, b, c, d, n, k) => { for (const p of [a, b, c, a, c, d]) out.push(...p, ...n, k); };
   {
-    const x = 9, z0 = WALL_AT, z1 = 8, y0 = FLOOR_AT, y1 = 5, s = 0.17, d = 0.03;
+    // A floor to catch the shadows, the backdrop's own colour: its shadows fade long before its end.
+    const x = 40, z0 = -24, z1 = 9, y0 = FLOOR_AT;
     quad(still, [-x, y0, z1], [x, y0, z1], [x, y0, z0], [-x, y0, z0], [0, 1, 0], 0);
-    quad(still, [-x, y0, z0], [x, y0, z0], [x, y1, z0], [-x, y1, z0], [0, 0, 1], 1);
-    quad(still, [-x, y0, z0 + d], [x, y0, z0 + d], [x, y0 + s, z0 + d], [-x, y0 + s, z0 + d], [0, 0, 1], 2);
-    quad(still, [-x, y0 + s, z0 + d], [x, y0 + s, z0 + d], [x, y0 + s, z0], [-x, y0 + s, z0], [0, 1, 0], 2);
   }
   function tube(out, a, b, r, sides = 14) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), t = d.map((x) => x / l);
@@ -257,10 +312,9 @@ export function createShowroom(canvas, { onFront } = {}) {
   }
   function buildRoom() {
     const out = still.slice(), n = rugs.length, len = armLen();
-    const a = hinge(-1.2), b = hinge(Math.max(n, 2) + 0.2), y = ARM_Y + 0.1;
-    if (n) {
-      tube(out, [a[0], y, a[2]], [b[0], y, b[2]], 0.026);
-      for (const h of [a, b]) tube(out, [h[0], y, h[2]], [h[0], 5, h[2]], 0.014, 10); // hung from the ceiling
+    const a = hinge(-1.2), b = hinge(Math.max(n, 2) + 0.2), c = [-len / 2, ARM_Y, 0], y = ARM_Y + 0.1;
+    if (n && look.pipes) {
+      tube(out, [a[0], y, a[2]], [c[0], y, c[2]], 0.026); tube(out, [c[0], y, c[2]], [b[0], y, b[2]], 0.026);
       rugs.forEach((r, i) => {
         const h = hinge(i), c = Math.cos(r.angle), s = Math.sin(r.angle);
         tube(out, [h[0], ARM_Y - 0.03, h[2]], [h[0], y, h[2]], 0.016, 10);
@@ -269,18 +323,6 @@ export function createShowroom(canvas, { onFront } = {}) {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, roomBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW);
     return { still: still.length / 7, all: out.length / 7 };
-  }
-  const floors = new Map();
-  function floorTex(key) {
-    if (floors.has(key)) return floors.get(key);
-    const t = { c: blank, r: blank, ready: false }; let n = 0;
-    floors.set(key, t);
-    for (const [k, f] of [["c", "_c.jpg"], ["r", "_r.jpg"]]) {
-      const img = new Image();
-      img.onload = () => { t[k] = texture(0, 0, img, true); if (++n === 2) { t.ready = true; wake(); } };
-      img.src = new URL(`./floors/${key}${f}`, import.meta.url).href;
-    }
-    return t;
   }
 
   // ---- Drawing ----
@@ -292,16 +334,25 @@ export function createShowroom(canvas, { onFront } = {}) {
   })();
   let shadow = null, shadowFine = null, fine = null, quadBuf = null, room = { still: 0, all: 0 };
   // Which rugs show enough to need their layers of pile, and their fringe.
-  // The first rug is the one you see of those turned aside; on a long jump the far ones go by too fast.
-  const near = (i) => i === 0 || Math.abs(i - cur) < 2 || (rugs[i].t < 1 && Math.abs(i - cur) < 4);
+  // On a long jump the far ones go by too fast to need them.
+  const near = (i) => Math.abs(i - cur) < 2 || (rugs[i].t < 1 && Math.abs(i - cur) < 4);
   function hangUniforms(p, r, i) {
     const over = Math.PI * ARM_R + 0.06, x0 = r.body - over, len = 2 * r.body - over;
-    const drop = 0.75 * 2 * r.body + (i === cur ? ease(open) : 0) * (len + 2 - 0.75 * 2 * r.body);
-    // Opened out, a rug hangs to its own full length, fringe and all.
-    gl.uniform4f(p.U("uHang"), x0, Math.max(0.2, drop), ARM_R + 0.011, FOLD_R);
-    gl.uniform4f(p.U("uMove"), r.sway, r.sway * 0.25, 0.015, r.phase);
+    const drop = 0.75 * 2 * r.body + ease(open) * (len + 2 - 0.75 * 2 * r.body);
+    // Full length is for the whole rack, so it stays as you turn. Opened out, a rug hangs to its own full length, fringe and all.
+    const H = Math.max(0.2, drop), w = rolled(r);
+    gl.uniform4f(p.U("uHang"), x0, H, ARM_R + 0.011, FOLD_R);
+    // Rolled, it has no hem left to swing.
+    gl.uniform4f(p.U("uMove"), r.sway * (1 - w), r.sway * 0.25 * (1 - w), 0.015 * (1 - w), r.phase);
+    gl.uniform4f(p.U("uRoll"), look.roll ? 1 : 0, w * (2 * r.half - 0.03), r.half, LAYER);
     gl.uniform1f(p.U("uArm"), outOf(r)); gl.uniform1f(p.U("uEnd"), len + 0.016);
+    // The rugs behind hang at no turn, those turned aside at TURNED and a little more: the farther it
+    // has swung from either, the more room its hem has that way.
+    const gap = (a) => (a < Math.PI / 2 ? Math.sin(Math.max(0, a)) : 1 + 4 * (a - Math.PI / 2));
+    gl.uniform2f(p.U("uGap"), gap(-r.angle), gap(r.angle - TURNED + 0.03));
   }
+  // How far a rug has turned aside: that far it sinks toward the backdrop's colour.
+  const dimOf = (p, r) => { const k = Math.min(1, Math.max(0, r.angle / TURNED)); gl.uniform1f(p.U("uDim"), 0.42 * k * k); gl.uniform3fv(p.U("uDimTo"), BACK[look.dark ? "dark" : "light"][1]); };
   function drawShadow(t) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h); gl.disable(gl.BLEND);
     gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -318,7 +369,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   }
   const shadowOn = (p, t, unit) => { bind(unit, t.tex); gl.uniform1i(p.U("tSh"), unit); gl.uniformMatrix4fv(p.U("uS"), false, shMat); gl.uniform1f(p.U("uShOn"), 1); gl.uniform1f(p.U("uShT"), 1 / t.w); };
   function camera(w, h) {
-    const proj = mat.persp(0.62, w / h, 0.1, 30), rot = mat.mul(mat.rotX(cam.pitch), mat.rotY(-cam.yaw)), at = [tx + cam.x, cam.y - 0.08 - 0.3 * ease(open), 0];
+    const proj = mat.persp(0.62, w / h, 0.1, 90), rot = mat.mul(mat.rotX(cam.pitch), mat.rotY(-cam.yaw)), at = [tx + cam.x, cam.y + (rugs[cur] ? ARM_Y + 0.1 - visOf(rugs[cur], ease(open)) * 0.47 : -0.08), 0];
     const vw = mat.mul(mat.trans(0, 0, -cam.dist), mat.mul(rot, mat.trans(-at[0], -at[1], -at[2])));
     const eye = [0, 1, 2].map((k) => at[k] + rot[k * 4 + 2] * cam.dist);
     return { proj, vw, eye };
@@ -335,7 +386,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     gl.uniform1f(p.U("uPicCm"), width / rep / perCm);
     const tuft = v.tufts; gl.uniform2f(p.U("uTuft"), tuft ? tuft[0] : 0, tuft ? tuft[1] : 0);
     gl.uniform1f(p.U("uTuftPx"), tuft ? ((canvas.height * c.proj[5]) / 2) * (width / rep / tuft[0]) : 0);
-    hangUniforms(p, r, i);
+    hangUniforms(p, r, i); dimOf(p, r);
     const m = r.mesh, piled = r.relief && near(i), yarn = near(i) ? yarnOf(r) : r.yarn; // may bind buffers: before the mesh's own
     attrs(p, m.P, 0, [["aP", 3, 0]]); attrs(p, m.N, 0, [["aN", 3, 0]]); attrs(p, m.T, 0, [["aT", 3, 0]]); attrs(p, m.B, 0, [["aB", 3, 0]]);
     attrs(p, m.UV, 0, [["aUV", 2, 0]]); attrs(p, m.G, 0, [["aG", 2, 0]]); attrs(p, m.RW, 0, [["aRaw", 2, 0]]);
@@ -356,7 +407,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     const yarnPass = (y, fuzz) => {
       use(y);
       gl.uniformMatrix4fv(y.U("uProj"), false, c.proj); gl.uniformMatrix4fv(y.U("uView"), false, c.vw); gl.uniformMatrix4fv(y.U("uModel"), false, M);
-      gl.uniform3fv(y.U("uL"), L0); gl.uniform3fv(y.U("uCam"), c.eye); gl.uniform1f(y.U("uPx"), (canvas.height * c.proj[5]) / 2); hangUniforms(y, r, i);
+      gl.uniform3fv(y.U("uL"), L0); gl.uniform3fv(y.U("uCam"), c.eye); gl.uniform1f(y.U("uPx"), (canvas.height * c.proj[5]) / 2); hangUniforms(y, r, i); dimOf(y, r);
       const part = (V, I, n, col, rad) => {
         gl.uniform3fv(y.U("uCol"), lin(col)); gl.uniform1f(y.U("uR"), rad);
         attrs(y, V, STRIDE * 4, [["aP", 3, 0], ["aN", 3, 12], ["aT", 3, 24], ["aQ", 4, 36]]); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, I); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 0);
@@ -382,12 +433,14 @@ export function createShowroom(canvas, { onFront } = {}) {
     drawShadow(sh);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
     gl.clearColor(0.3, 0.28, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const c = camera(w, h), p = P.room, fl = floorOf(look.floorKind), ft = floorTex(fl[0]), fs = Math.min(3, Math.max(0.25, look.floorScale || 1));
+    const c = camera(w, h), p = P.room, bk = BACK[look.dark ? "dark" : "light"];
+    const backdrop = (q) => { gl.uniform2f(q.U("uRes"), w, h); gl.uniform3fv(q.U("uTop"), bk[0]); gl.uniform3fv(q.U("uBot"), bk[1]); gl.uniform3fv(q.U("uGlow"), bk[2]); };
+    use(P.back); backdrop(P.back);
+    quadBuf = quadBuf || buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
+    gl.depthMask(false); attrs(P.back, quadBuf, 8, [["aP", 2, 0]]); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthMask(true);
     use(p);
     gl.uniformMatrix4fv(p.U("uProj"), false, c.proj); gl.uniformMatrix4fv(p.U("uView"), false, c.vw); gl.uniform3fv(p.U("uL"), L0); gl.uniform3fv(p.U("uCam"), c.eye);
-    bind(0, ft.c); bind(1, ft.r); gl.uniform1i(p.U("tFC"), 0); gl.uniform1i(p.U("tFR"), 1); shadowOn(p, sh, 7);
-    gl.uniform1f(p.U("uReady"), ft.ready ? 1 : 0); gl.uniform3fv(p.U("uAvg"), [1, 3, 5].map((o) => parseInt(fl[4].slice(o, o + 2), 16) / 255));
-    gl.uniform1f(p.U("uSize"), fl[2] * fs); gl.uniform1f(p.U("uJoint"), fl[5] * fs); gl.uniform1f(p.U("uPolish"), fl[6]);
+    shadowOn(p, sh, 7); backdrop(p);
     gl.uniform1f(p.U("uFloorY"), FLOOR_AT); gl.uniform1f(p.U("uWallZ"), WALL_AT);
     attrs(p, roomBuf, 28, [["aP", 3, 0], ["aN", 3, 12], ["aK", 1, 24]]);
     gl.drawArrays(gl.TRIANGLES, 0, room.all);
@@ -420,7 +473,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     let busy = false;
     const to = (o, k, g, rate, eps) => { const d = g - o[k]; if (Math.abs(d) < eps) o[k] = g; else { o[k] += d * (1 - Math.exp(-dt * rate)); busy = true; } };
     const box = { glide, tx, open };
-    to(box, "glide", cur, 4.2, 1e-3); if (rugs[cur]) to(box, "tx", centreOf(rugs[cur]), 4.2, 1e-3);
+    if (rugs[cur]) to(box, "tx", centreOf(rugs[cur]), 4.2, 1e-3);
     if (box.open !== openTo) { const d = Math.sign(openTo - box.open) * dt / 1.1; box.open = Math.abs(openTo - box.open) <= Math.abs(d) ? openTo : box.open + d; busy = true; }
     ({ glide, tx, open } = box);
     for (const k of ["yaw", "pitch", "dist", "x", "y"]) to(cam, k, goal[k], 9, 1e-3);
@@ -434,6 +487,7 @@ export function createShowroom(canvas, { onFront } = {}) {
       r.vel += (-30 * (r.sway - push) - 3.6 * r.vel) * dt; r.sway += r.vel * dt;
       if (Math.abs(r.sway) > 4e-4 || Math.abs(r.vel) > 2e-3) busy = true; else r.sway = r.vel = 0;
     }
+    glide = turned();
     return busy;
   }
   function tick(now) {
@@ -454,17 +508,17 @@ export function createShowroom(canvas, { onFront } = {}) {
     if (!rugs.length) { cur = 0; return; }
     const was = cur;
     cur = Math.min(rugs.length - 1, Math.max(0, i));
-    if (cur !== was) { openTo = 0; open = 0; goal.x = goal.y = 0; if (goal.dist < HOME - 0.5) goal.dist = HOME; }
+    if (cur !== was || quick) { goal.x = goal.y = 0; refit(true); if (quick) cam.dist = goal.dist; }
     let k = 0;
     const order = rugs.map((_, j) => j); if (cur < was) order.reverse();
     for (const j of order) {
-      const r = rugs[j], to = j < cur ? TURNED + 0.02 * (cur - j - 1) : 0;
+      const r = rugs[j], to = j < cur ? TURNED - 0.03 * (cur - j - 1) : 0;
       if (Math.abs(r.to - to) < 1e-6 && !quick) continue;
       const flips = (r.to < -1) !== (to < -1);
       r.from = r.angle; r.to = to; r.t = quick ? 1 : 0; r.wait = quick || !flips ? 0 : 0.13 * k++;
       if (quick) r.angle = to;
     }
-    if (quick) { glide = cur; if (rugs[cur]) tx = centreOf(rugs[cur]); }
+    if (quick) { glide = turned(); if (rugs[cur]) tx = centreOf(rugs[cur]); }
     onFront?.(cur);
     wake();
   }
@@ -475,7 +529,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     const b = canvas.getBoundingClientRect(), d0 = goal.dist, d1 = clamp(d0 * f, 1.1, 7), k = Math.tan(0.31) * (d0 - d1);
     const nx = ((e.clientX - b.left) / b.width) * 2 - 1, ny = 1 - ((e.clientY - b.top) / b.height) * 2;
     goal.dist = d1;
-    if (d1 >= HOME - 0.2) { goal.x = goal.y = 0; } else { goal.x = clamp(goal.x + nx * k * (b.width / b.height), -1.7, 1.7); goal.y = clamp(goal.y + ny * k, -1.6, 1.4); }
+    if (d1 >= home - 0.2) { goal.x = goal.y = 0; } else { goal.x = clamp(goal.x + nx * k * (b.width / b.height), -1.7, 1.7); goal.y = clamp(goal.y + ny * k, -1.6, 1.4); }
     wake();
   }
   let drag = null, wheel = 0, wheelT = 0;
@@ -501,7 +555,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   canvas.addEventListener("dblclick", (e) => {
     const b = canvas.getBoundingClientRect(), x = (e.clientX - b.left) / b.width;
     if (x > 0.68 || x < 0.32) return;
-    if (goal.dist < HOME - 0.5) { goal.dist = HOME; goal.x = goal.y = 0; wake(); } else zoom(0.36, e);
+    if (goal.dist < home - 0.5) { goal.dist = home; goal.x = goal.y = 0; wake(); } else zoom(0.36, e);
   });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -517,9 +571,11 @@ export function createShowroom(canvas, { onFront } = {}) {
     get front() { return cur; }, get open() { return openTo > 0; }, get moving() { return !!frame; },
     set(list, front = 0) { const keep = new Set(list.map((x) => x.rug).filter(Boolean)); rugs.filter((r) => !keep.has(r)).forEach(freeRug); rugs = list.map((x) => x.rug || (x.rug = makeRug(x))); go(front, true); },
     go, next: () => go(cur + 1), prev: () => go(cur - 1),
-    full(on) { openTo = on ? 1 : 0; if (goal.dist > HOME - 0.2) goal.dist = on ? 6 : HOME; wake(); },
+    full(on) { try { localStorage.setItem("motifloom.showroom.full", on ? "1" : "0"); } catch {}
+      const close = goal.dist < home - 0.5; openTo = on ? 1 : 0; if (!close) { goal.dist = on ? fit(true) : home; goal.x = goal.y = 0; } wake(); },
     zoomBy(f) { const b = canvas.getBoundingClientRect(); zoom(f, { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }); },
-    size(w, h) { if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } wake(); },
+    redraw: () => wake(),
+    size(w, h) { if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; refit(false); } wake(); },
     run(on) { running = on; if (on) wake(); else { cancelAnimationFrame(frame); frame = 0; clearTimeout(fineT); } },
     // The view at rest, at its sharpest, as a PNG.
     picture() { clearTimeout(fineT); render(); renderFine(); return new Promise((r) => canvas.toBlob(r, "image/png")); },

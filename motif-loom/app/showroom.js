@@ -28,8 +28,8 @@ async function keep(it) {
   await store("readwrite", (s) => s.put({ id, name, sub, project, thumb, at, packed }));
 }
 
-// api: { project(), isRug(p), view(p), bake(p), title(p), about(p), carpets, palettes, recolour(p, cols), edit(p) }
-let api, room = null, items = [], loaded = false, queue = [], working = false, undoItem = null, failed = "";
+// api: { project(), isRug(p), view(p), bake(p), title(p), about(p), carpets, palettes, recolour(p, cols), randomize(p), edit(p) }
+let themeWatch = null, api, room = null, items = [], loaded = false, queue = [], working = false, undoItem = null, failed = "";
 
 export function wireShowroom(hooks) {
   api = hooks;
@@ -42,20 +42,37 @@ export function wireShowroom(hooks) {
   $("srPicture").onclick = async () => { const it = items[room?.front]; if (it) downloadBlob(await room.picture(), `${it.name.replace(/[^A-Za-z0-9]+/g, "_")}_showroom.png`); };
   $("srEdit").onclick = () => { const it = items[room?.front]; if (it) api.edit(structuredClone(it.project)); };
   $("srRemove").onclick = () => removeAt(room?.front ?? -1);
-  $("srUndo").onclick = async () => { const u = undoItem; undoItem = null; if (u && items.length < MAX) { items.splice(Math.min(u.i, items.length), 0, u.it); hang(u.i); await save(u.it); } };
+  $("srRandom").onclick = randomizeFront;
+  $("srRoll").onclick = nextRoll;
+  $("srUndo").onclick = async () => {
+    const u = undoItem; undoItem = null;
+    if (!u) return;
+    // Put back what was taken down, or what a new design replaced.
+    const k = u.swap ? items.findIndex((x) => x.id === u.swap) : -1;
+    if (k >= 0) { const gone = items[k]; items[k] = u.it; hang(k); await save(u.it); try { await store("readwrite", (s) => s.delete(gone.id)); } catch (e) { console.error(e); } }
+    else if (items.length < MAX) { items.splice(Math.min(u.i, items.length), 0, u.it); hang(u.i); await save(u.it); }
+  };
   $("srFillSix").onclick = () => { closeMenus(); fillSix(); };
   $("srEmptyFill").onclick = fillSix;
   $("srEmptyAdd").onclick = addMine;
   document.addEventListener("keydown", (e) => {
     if ($("showroom").hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.("input,select,textarea")) return;
     const act = { ArrowRight: () => room?.next(), ArrowLeft: () => room?.prev(), ArrowDown: () => { room?.full(true); paintCaption(); }, ArrowUp: () => { room?.full(false); paintCaption(); },
-      Home: () => room?.go(0), End: () => room?.go(items.length - 1) }[e.key];
+      Home: () => room?.go(0), End: () => room?.go(items.length - 1), r: randomizeFront, R: randomizeFront, o: nextRoll, O: nextRoll }[e.key];
     if (act) { e.preventDefault(); e.stopImmediatePropagation(); act(); }
   }, true);
   new ResizeObserver(fit).observe($("srStage"));
   renderMenu();
 }
 const closeMenus = () => { $("srMenu").open = false; };
+// Whether the rugs turned aside roll up into tubes or hang flat. Remembered; rolled to begin with.
+const rollNow = () => { try { return localStorage.getItem("motifloom.showroom.roll") !== "0"; } catch { return true; } };
+function nextRoll() {
+  const on = !rollNow();
+  try { localStorage.setItem("motifloom.showroom.roll", on ? "1" : "0"); } catch {}
+  if (room) { room.look.roll = on; room.redraw(); }
+  paintCaption();
+}
 
 export async function openShowroom(on) {
   if (!on) { room?.run(false); return; }
@@ -64,7 +81,11 @@ export async function openShowroom(on) {
     if (!room) { $("srStatus").textContent = "The showroom needs WebGL, which this browser does not offer."; return; }
   }
   const p = api.project();
-  room.look.floorKind = p.floorKind || "oak"; room.look.floorScale = p.floorScale || 1;
+  // The backdrop follows the theme, now and when it is switched.
+  const theme = () => { room.look.dark = document.documentElement.dataset.theme !== "light"; room.redraw(); };
+  theme();
+  room.look.roll = rollNow();
+  if (!themeWatch) { themeWatch = new MutationObserver(theme); themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); }
   $("srAdd").disabled = !api.isRug(p); $("srEmptyAdd").disabled = !api.isRug(p);
   renderMenu();
   fit(); room.run(true);
@@ -107,11 +128,14 @@ function paintCaption() {
   $("srEmpty").hidden = n > 0 || working || queue.length > 0;
   $("srFoot").hidden = !n;
   $("srPicture").disabled = !n;
+  $("srRandom").disabled = working || queue.length > 0;
+  $("srUndo").textContent = undoItem?.swap ? "Undo new design" : "Put it back";
   $("srUndo").hidden = !undoItem;
   if (!it) return;
-  $("srName").textContent = it.name; $("srAbout").textContent = it.sub; $("srCount").textContent = `${i + 1} of ${n}`;
+  $("srName").textContent = it.name; $("srAbout").textContent = it.sub; $("srCount").textContent = `${String(i + 1).padStart(2, "0")} / ${String(n).padStart(2, "0")}`;
   $("srPrev").disabled = i === 0; $("srNext").disabled = i === n - 1;
   $("srFull").textContent = room.open ? "Fold it up" : "Show full length";
+  $("srRoll").textContent = rollNow() ? "Hang flat" : "Roll them up";
   [...$("srThumbs").children].forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
 }
 
@@ -147,10 +171,20 @@ async function weave() {
       for (const k of MAPS) if (out[k]) maps[k] = new Uint8Array(out[k].buffer, out[k].byteOffset, out[k].byteLength);
       const view = api.view(project), at = Math.max(Date.now(), (items.at(-1)?.at || 0) + 1);
       const it = { id: `${at}-${Math.random().toString(36).slice(2, 7)}`, at, name: job.name, sub: api.about(project), project, view, maps, thumb: thumbOf(maps, view) };
-      items.push(it);
-      const front = room.front;
-      hang(total > 1 || done ? (done ? front : first) : items.length - 1);
-      await save(it);
+      const old = job.replace ? items.indexOf(job.replace) : -1;
+      if (old >= 0) {
+        // A new design for a rug on the rack: it takes that rug's place, and the old one can come back.
+        it.at = job.replace.at; items[old] = it;
+        undoItem = { it: { ...job.replace, rug: null }, i: old, swap: it.id };
+        hang(old);
+        await save(it);
+        try { await store("readwrite", (s) => s.delete(job.replace.id)); } catch (e) { console.error(e); }
+      } else {
+        items.push(it);
+        const front = room.front;
+        hang(total > 1 || done ? (done ? front : first) : items.length - 1);
+        await save(it);
+      }
     } catch (e) { console.error(e); failed = `${job.name} could not be woven: ${e.message.split("\n")[0]}`; }
     done++;
   }
@@ -165,6 +199,15 @@ function addMine() {
   add([{ name: api.title(p), make: () => structuredClone(p) }]);
 }
 export function addToShowroom() { addMine(); }
+// A new design for the rug in front, as the Studio's Randomize would make it, woven in its place.
+function randomizeFront() {
+  const it = items[room?.front];
+  if (!it || working || queue.length) return;
+  const base = it.name.replace(/, new design( \d+)?$/, ""), n = +(it.name.match(/, new design (\d+)$/)?.[1] || (it.name !== base ? 1 : 0)) + 1;
+  queue.push({ name: n > 1 ? `${base}, new design ${n}` : `${base}, new design`, replace: it, make: () => api.randomize(structuredClone(it.project)) });
+  paintCaption();
+  weave();
+}
 // Six carpets from six traditions, so the rack shows its range.
 function fillSix() { add(["Tabriz Herati", "Heriz", "Kashmir Paisley", "Beni Ourain", "Peking", "Star Ushak"].map((n) => api.carpets.find((c) => c.name === n)).filter(Boolean)); }
 async function removeAt(i) {

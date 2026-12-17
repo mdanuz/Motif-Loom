@@ -239,7 +239,10 @@ function pushHistory() {
   if (state.history.length > 80) state.history.shift();
 }
 
+// While a rug off the loom is being changed (the Showroom's Randomize), changes touch only it.
+let offLoom = false;
 function mutate(fn, structural = false) {
+  if (offLoom) { fn(); return; }
   pushHistory();
   fn();
   if (structural) renderPanels();
@@ -473,6 +476,14 @@ function showroomHooks() {
       // Every colour set is dyed from the same four, the fills changing places so sets stay apart.
       q.palette = [g, ...Array.from({ length: Math.max(1, sets) }, (_, s) => (s % 2 ? [ink, b, a] : [ink, a, b])).flat()];
       return q;
+    },
+    // Randomize run on a copy of p, as the Studio's would on it (the Keep ticks count), the loom left as it was.
+    randomize: async (p) => {
+      if (offLoom) throw new Error("busy");
+      const was = project, keep = { activeLayer: state.activeLayer, paletteName: state.paletteName, variations: state.variations, recipe: state.recipe };
+      offLoom = true; project = clone(p);
+      try { await ready(project); await randomize(); return clone(project); }
+      finally { project = was; offLoom = false; Object.assign(state, keep); }
     },
     edit: (p) => { pushHistory(); project = p; state.activeLayer = 0; state.paletteName = null; setView("studio"); ready(p).then(() => { renderPanels(); schedule(); persist(); setMode(state.mode); }); },
   };

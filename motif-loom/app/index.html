@@ -67,14 +67,20 @@
     <button id="srEmptyAdd" class="ghost" type="button">Add my rug</button> <button id="srEmptyFill" class="primary" type="button">Fill with six carpet types</button>
   </div>
   <div id="srFoot" hidden>
-    <button id="srPrev" class="icon big srturn prev" type="button" title="Previous rug (Left arrow)" aria-label="Previous rug">&#x2039;</button>
-    <div class="srcard">
-      <div class="srhead"><h2 id="srName"></h2><span id="srCount" class="sub"></span></div>
-      <p id="srAbout" class="hint"></p>
-      <div class="sracts"><button id="srFull" class="ghost small" type="button" title="Down arrow opens it out, Up arrow folds it">Show full length</button><button id="srEdit" class="ghost small" type="button" title="Open this rug on the loom (Undo brings back the one there now)">Edit in Studio</button><button id="srRemove" class="ghost small" type="button">Take down</button><button id="srOut" class="ghost small" type="button" title="Further away (Ctrl + scroll)" aria-label="Zoom out">&#x2212;</button><button id="srIn" class="ghost small" type="button" title="Closer (Ctrl + scroll, or double-click the rug)" aria-label="Zoom in">+</button></div>
+    <button id="srPrev" class="srturn prev" type="button" title="Previous rug (Left arrow)" aria-label="Previous rug">&#x2039;</button>
+    <button id="srNext" class="srturn next" type="button" title="Next rug (Right arrow)" aria-label="Next rug">&#x203A;</button>
+    <div class="srdock glass">
+      <div class="srinfo"><span id="srCount" class="srcount"></span><h2 id="srName"></h2><p id="srAbout"></p></div>
       <div id="srThumbs" class="srthumbs"></div>
+      <div class="sracts">
+        <button id="srRandom" class="srbtn accent" type="button" title="A new design for this rug, as Randomize makes it in the Studio; the Keep ticks there count (R)">Randomize</button>
+        <button id="srRoll" class="srbtn" type="button" title="Whether the rugs turned aside roll up into tubes or hang flat (O)">Hang flat</button>
+        <button id="srFull" class="srbtn" type="button" title="Down arrow opens it out, Up arrow folds it">Show full length</button>
+        <button id="srEdit" class="srbtn" type="button" title="Open this rug on the loom (Undo brings back the one there now)">Edit in Studio</button>
+        <button id="srRemove" class="srbtn" type="button">Take down</button>
+        <span class="srzoom"><button id="srOut" class="srbtn" type="button" title="Further away (Ctrl + scroll)" aria-label="Zoom out">&#x2212;</button><button id="srIn" class="srbtn" type="button" title="Closer (Ctrl + scroll, or double-click the rug)" aria-label="Zoom in">+</button></span>
+      </div>
     </div>
-    <button id="srNext" class="icon big srturn next" type="button" title="Next rug (Right arrow)" aria-label="Next rug">&#x203A;</button>
   </div>
 </main>
 

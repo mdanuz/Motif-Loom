@@ -235,9 +235,14 @@ rectangular rug of the same proportions, with the fringe lying flat beyond each 
 
 ## Showroom
 
-The **Showroom** tab hangs your rugs on a rack of swinging arms, one behind the other, as a carpet
-shop does. The front rug shows three quarters of its length, with the rest folded up behind; **Show
-full length** lets it down. Turning to the next rug swings the front one aside like a page.
+The **Showroom** tab shows your rugs like a modern web showcase: they float, folded over unseen
+arms, on a seamless backdrop that follows the light or dark theme, with only their soft shadows below, and
+the controls sit on frosted glass. The front rug shows three quarters of its length, with the rest
+folded up behind; **Show full length** lets it down. Turning to the next rug swings the front one
+aside like a page, rolling itself up as it goes into an upright tube beside the others already
+turned; going back, it unrolls as it swings to the front. Turned rugs fade back a little so the
+front rug holds the eye. **Hang flat** (or O) lets the turned rugs hang flat instead, and **Roll
+them up** rolls them again; the choice is remembered.
 
 - **Fill it**: **Add to showroom** in the Studio (or **Add my rug** in the Showroom) hangs the rug you
   are working on. **Add more** hangs the same rug in other dyes, or any of the ready-made carpet
@@ -246,7 +251,11 @@ full length** lets it down. Turning to the next rug swings the front one aside l
 - **Browse**: scroll, the Left and Right arrow keys, the round buttons, a click to either side of the
   rug, or the small pictures. Home and End go to the first and last.
 - **Look closer**: Ctrl + scroll or double-click to go close, drag to look round, right-drag to move.
-  Down arrow lets the rug down to its full length, Up arrow folds it again.
+  Down arrow lets the rugs down to their full length, Up arrow folds them again. Full length stays
+  on as you turn from rug to rug, and the next time you open the Showroom.
+- **Randomize** (or R) gives the front rug a new design, as Randomize does in the Studio (the
+  style and Keep ticks there count), and weaves it in its place; **Undo new design** brings the last
+  one back. Your rug in the Studio is not touched.
 - **Edit in Studio** opens the front rug's design (Undo brings back what you had). **Take down**
   removes it, and **Put it back** undoes that. **Save picture** saves the view as a PNG.
 
