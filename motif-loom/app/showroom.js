@@ -135,6 +135,8 @@ function paintCaption() {
   $("srName").textContent = it.name; $("srAbout").textContent = it.sub; $("srCount").textContent = `${String(i + 1).padStart(2, "0")} / ${String(n).padStart(2, "0")}`;
   $("srPrev").disabled = i === 0; $("srNext").disabled = i === n - 1;
   $("srFull").textContent = room.open ? "Fold it up" : "Show full length";
+  // A round rug always hangs whole.
+  $("srFull").disabled = room.round; $("srFull").title = room.round ? "A round rug always hangs whole" : "Down arrow opens it out, Up arrow folds it";
   $("srRoll").textContent = rollNow() ? "Hang flat" : "Roll them up";
   [...$("srThumbs").children].forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
 }

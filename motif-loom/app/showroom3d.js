@@ -226,7 +226,10 @@ export function createShowroom(canvas, { onFront } = {}) {
   // How far a rug is rolled: it rolls as it swings aside, unrolls as it swings back.
   const rolled = (r) => { if (!look.roll) return 0; const k = Math.min(1, Math.max(0, r.angle / TURNED)), t = Math.min(1, Math.max(0, (k - 0.15) / 0.75)); return t * t * (3 - 2 * t); };
   const BACK = { light: [[0.955, 0.952, 0.945], [0.845, 0.838, 0.828], [0.035, 0.035, 0.035]], dark: [[0.17, 0.175, 0.19], [0.075, 0.078, 0.088], [0.05, 0.052, 0.06]] };
-  let glide = 0, tx = 0, open = 0, openTo = 0;
+  // open: how far the rugs are let down to full length. A round rug always hangs whole: folded, a
+  // circle reads as broken. seen: the same for the front rug, as the eye follows it.
+  let glide = 0, tx = 0, open = 0, openTo = 0, seen = 0;
+  const openOf = (r) => (r?.round ? 1 : open);
   try { open = openTo = localStorage.getItem("motifloom.showroom.full") === "1" ? 1 : 0; } catch {}
   function meshOf(v) {
     const kind = v.rugRatio ? `rect:${v.rugRatio.toFixed(3)}:${(v.rugFringe || 0).toFixed(3)}:0:0` : `rugDecal:0:${(v.rugFringe || 0).toFixed(3)}`;
@@ -243,7 +246,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     v = { ...v, rugWave: 0, rugCurl: 0 };
     const rect = v.rugRatio > 0, A = rect ? 1.4 : 1.3, B = rect ? A * v.rugRatio : A;
     const body = rect ? A - (v.rugFringe || 0) * B : A * (1 - (v.rugFringe || 0));
-    const rug = { v, mesh: meshOf(v), half: B, body, reach: A, tex: ["alb", "nrm", "dir", "orm"].map((k) => texture(maps.n, maps.n, maps[k], true)),
+    const rug = { v, mesh: meshOf(v), half: B, body, reach: A, round: !rect, tex: ["alb", "nrm", "dir", "orm"].map((k) => texture(maps.n, maps.n, maps[k], true)),
       relief: maps.relief ? texture(maps.n, maps.n, maps.relief, true) : null, angle: 0, from: 0, to: 0, t: 1, wait: 0, sway: 0, vel: 0, yarn: null, seen: 0, phase: Math.random() * 6 };
     return rug;
   }
@@ -279,7 +282,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     const r = rugs[cur];
     if (!r) return 4.9;
     const asp = canvas.clientWidth / Math.max(1, canvas.clientHeight) || 1.6, t = Math.tan(0.31);
-    return Math.max(2.2, visOf(r, full ? 1 : 0) / 2 / t / 0.8, (2 * r.half + 0.7) / 2 / (t * asp) / 0.82);
+    return Math.max(2.2, visOf(r, full || r.round ? 1 : 0) / 2 / t / 0.8, (2 * r.half + 0.7) / 2 / (t * asp) / 0.82);
   }
   let home = 4.9;
   // A new front rug, or a new window size: step to where it fits, unless you went close.
@@ -338,7 +341,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   const near = (i) => Math.abs(i - cur) < 2 || (rugs[i].t < 1 && Math.abs(i - cur) < 4);
   function hangUniforms(p, r, i) {
     const over = Math.PI * ARM_R + 0.06, x0 = r.body - over, len = 2 * r.body - over;
-    const drop = 0.75 * 2 * r.body + ease(open) * (len + 2 - 0.75 * 2 * r.body);
+    const drop = 0.75 * 2 * r.body + ease(openOf(r)) * (len + 2 - 0.75 * 2 * r.body);
     // Full length is for the whole rack, so it stays as you turn. Opened out, a rug hangs to its own full length, fringe and all.
     const H = Math.max(0.2, drop), w = rolled(r);
     gl.uniform4f(p.U("uHang"), x0, H, ARM_R + 0.011, FOLD_R);
@@ -369,7 +372,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   }
   const shadowOn = (p, t, unit) => { bind(unit, t.tex); gl.uniform1i(p.U("tSh"), unit); gl.uniformMatrix4fv(p.U("uS"), false, shMat); gl.uniform1f(p.U("uShOn"), 1); gl.uniform1f(p.U("uShT"), 1 / t.w); };
   function camera(w, h) {
-    const proj = mat.persp(0.62, w / h, 0.1, 90), rot = mat.mul(mat.rotX(cam.pitch), mat.rotY(-cam.yaw)), at = [tx + cam.x, cam.y + (rugs[cur] ? ARM_Y + 0.1 - visOf(rugs[cur], ease(open)) * 0.47 : -0.08), 0];
+    const proj = mat.persp(0.62, w / h, 0.1, 90), rot = mat.mul(mat.rotX(cam.pitch), mat.rotY(-cam.yaw)), at = [tx + cam.x, cam.y + (rugs[cur] ? ARM_Y + 0.1 - visOf(rugs[cur], ease(seen)) * 0.47 : -0.08), 0];
     const vw = mat.mul(mat.trans(0, 0, -cam.dist), mat.mul(rot, mat.trans(-at[0], -at[1], -at[2])));
     const eye = [0, 1, 2].map((k) => at[k] + rot[k * 4 + 2] * cam.dist);
     return { proj, vw, eye };
@@ -476,6 +479,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     if (rugs[cur]) to(box, "tx", centreOf(rugs[cur]), 4.2, 1e-3);
     if (box.open !== openTo) { const d = Math.sign(openTo - box.open) * dt / 1.1; box.open = Math.abs(openTo - box.open) <= Math.abs(d) ? openTo : box.open + d; busy = true; }
     ({ glide, tx, open } = box);
+    const sb = { seen }; to(sb, "seen", openOf(rugs[cur]), 4.2, 1e-3); seen = sb.seen;
     for (const k of ["yaw", "pitch", "dist", "x", "y"]) to(cam, k, goal[k], 9, 1e-3);
     for (const r of rugs) {
       const was = r.angle;
@@ -518,7 +522,7 @@ export function createShowroom(canvas, { onFront } = {}) {
       r.from = r.angle; r.to = to; r.t = quick ? 1 : 0; r.wait = quick || !flips ? 0 : 0.13 * k++;
       if (quick) r.angle = to;
     }
-    if (quick) { glide = turned(); if (rugs[cur]) tx = centreOf(rugs[cur]); }
+    if (quick) { glide = turned(); if (rugs[cur]) tx = centreOf(rugs[cur]); seen = openOf(rugs[cur]); }
     onFront?.(cur);
     wake();
   }
@@ -568,7 +572,7 @@ export function createShowroom(canvas, { onFront } = {}) {
 
   return {
     gl, look, goal, cam,
-    get front() { return cur; }, get open() { return openTo > 0; }, get moving() { return !!frame; },
+    get front() { return cur; }, get open() { return openTo > 0; }, get round() { return !!rugs[cur]?.round; }, get moving() { return !!frame; },
     set(list, front = 0) { const keep = new Set(list.map((x) => x.rug).filter(Boolean)); rugs.filter((r) => !keep.has(r)).forEach(freeRug); rugs = list.map((x) => x.rug || (x.rug = makeRug(x))); go(front, true); },
     go, next: () => go(cur + 1), prev: () => go(cur - 1),
     full(on) { try { localStorage.setItem("motifloom.showroom.full", on ? "1" : "0"); } catch {}

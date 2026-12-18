@@ -238,7 +238,8 @@ rectangular rug of the same proportions, with the fringe lying flat beyond each 
 The **Showroom** tab shows your rugs like a modern web showcase: they float, folded over unseen
 arms, on a seamless backdrop that follows the light or dark theme, with only their soft shadows below, and
 the controls sit on frosted glass. The front rug shows three quarters of its length, with the rest
-folded up behind; **Show full length** lets it down. Turning to the next rug swings the front one
+folded up behind; **Show full length** lets it down. A round rug always hangs whole, as folded a
+circle reads as broken. Turning to the next rug swings the front one
 aside like a page, rolling itself up as it goes into an upright tube beside the others already
 turned; going back, it unrolls as it swings to the front. Turned rugs fade back a little so the
 front rug holds the eye. **Hang flat** (or O) lets the turned rugs hang flat instead, and **Roll
