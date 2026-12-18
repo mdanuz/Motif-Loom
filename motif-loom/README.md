@@ -237,7 +237,13 @@ rectangular rug of the same proportions, with the fringe lying flat beyond each 
 
 The **Showroom** tab shows your rugs like a modern web showcase: they float, folded over unseen
 arms, on a seamless backdrop that follows the light or dark theme, with only their soft shadows below, and
-the controls sit on frosted glass. The front rug shows three quarters of its length, with the rest
+the controls sit on frosted glass. Behind it a huge warehouse fades into the distance: aisles of
+racking running away on both sides, holding the stock in the designs on the rack and in natural
+dyes, softly out of focus so the rack stands out. Rectangle rugs lie rolled and folded on the left,
+with long rolls on blue cantilever racks; round rugs, in flat piles or rolled, fill their own aisles
+on the right, each section under its hanging sign. Pallets at the row ends hold pyramids of rolls
+and bazaar heaps of flat rugs, and swing-arm racks stand fanned open in the side aisles. A round rug hangs
+on the rack with its design upright, as drawn. The front rug shows three quarters of its length, with the rest
 folded up behind; **Show full length** lets it down. A round rug always hangs whole, as folded a
 circle reads as broken. Turning to the next rug swings the front one
 aside like a page, rolling itself up as it goes into an upright tube beside the others already

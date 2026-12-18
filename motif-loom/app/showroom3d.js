@@ -63,7 +63,11 @@ void rollAcross(inout vec3 q, inout vec3 n, inout vec3 t, inout vec3 b) {
   b.xz = vec2(b.x * cs - b.z * sn, b.x * sn + b.z * cs);
 }
 vec3 hangDir(vec3 v, vec2 n) { vec2 al = vec2(-n.y, n.x); return vec3(v.z, -v.x * al + v.y * n); }
+// uTurn: a round rug is turned a quarter first, so its design stands upright as drawn (a rectangle
+// hangs by its length, so its picture lies on its side).
+uniform float uTurn;
 void bend(inout vec3 p, inout vec3 n, inout vec3 t, inout vec3 b) {
+  if (uTurn > 0.5) { p.xz = vec2(-p.z, p.x); n.xz = vec2(-n.z, n.x); t.xz = vec2(-t.z, t.x); b.xz = vec2(-b.z, b.x); }
   vec2 c, m; hangAt(uHang.x - p.x, c, m);
   vec3 q = vec3(p.z, c + m * p.y);
   n = hangDir(n, m); t = hangDir(t, m); b = hangDir(b, m);
@@ -125,6 +129,30 @@ void main() {
   gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
 }`;
 
+// The stock: warehouse racking behind the rack, its shelves full of rugs rolled and folded, far back
+// and soft, sinking into the backdrop with distance, so the room reads full without taking the eye.
+// aC: a tint, or (-1, ..) for the soft shadow at a rack's foot.
+const VS_STOCK = `
+attribute vec3 aP; attribute vec3 aN; attribute vec2 aUV; attribute vec3 aC; uniform mat4 uProj; uniform mat4 uView;
+varying vec3 vP; varying vec3 vN; varying vec2 vUV; varying vec3 vC;
+void main() { vP = aP; vN = aN; vUV = aUV; vC = aC; gl_Position = uProj * uView * vec4(aP, 1.0); }`;
+const FS_STOCK = `
+precision highp float;
+uniform sampler2D tAlb; uniform vec3 uL; uniform vec3 uCam; uniform float uFog; uniform float uLit;${BACK_GLSL}
+varying vec3 vP; varying vec3 vN; varying vec2 vUV; varying vec3 vC;
+void main() {
+  vec3 bg = backAt(gl_FragCoord.xy);
+  float far = uFog * (1.0 - exp(-max(length(vP - uCam) - 2.0, 0.0) * 0.12));
+  if (vC.r < 0.0) { // under a rack: darker where it stands, fading out to either side
+    float k = 1.0 - smoothstep(0.0, 1.0, abs(vUV.y * 2.0 - 1.0));
+    gl_FragColor = vec4(bg * (1.0 - 0.2 * k * (1.0 - far)), 1.0); return;
+  }
+  vec3 N = normalize(vN), alb = pow(texture2D(tAlb, vUV, 1.5).rgb, vec3(2.2)) * vC; // a little out of focus
+  vec3 col = alb * (0.78 * max(dot(N, normalize(uL)), 0.0) + 0.34 + 0.12 * N.y) * uLit;
+  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))), 0.3); // quieter colours than the rugs in front
+  gl_FragColor = vec4(mix(pow(col / (1.0 + 0.2 * col), vec3(1.0 / 2.2)), bg, far), 1.0);
+}`;
+
 const ARM_R = 0.034, FOLD_R = 0.05, STEP = [0.075, -0.115], ARM_Y = 1.12, FLOOR_AT = -1.78, WALL_AT = -1.75, TURNED = -2.85;
 // The rail is a V: rugs still to see on the right branch, those turned aside on the left, the newest
 // turned nearest you, as the pages of a book lie. A rug's hinge slides over as it swings.
@@ -167,7 +195,24 @@ export function createShowroom(canvas, { onFront } = {}) {
     depth: program(swap(hung(VS_DEPTH, "vec3 n0 = vec3(0.0, 1.0, 0.0), t0 = n0, b0 = n0; bend(p, n0, t0, b0); p = (uModel * vec4(p, 1.0)).xyz;"), ["uniform mat4 uS;", "uniform mat4 uS; uniform mat4 uModel;"]), FS_DEPTH),
     depthRoom: program(VS_DEPTH, FS_DEPTH),
     room: program(VS_ROOM, FS_ROOM),
+    stock: program(VS_STOCK, FS_STOCK),
     back: program("attribute vec2 aP; void main() { gl_Position = vec4(aP, 0.9999, 1.0); }", FS_BACK),
+    // Depth of field: the room behind, drawn small, blurred one way then the other.
+    blur: program("attribute vec2 aP; varying vec2 vU; void main() { vU = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }",
+      `precision highp float; uniform sampler2D tF; uniform vec2 uStep; varying vec2 vU;
+      void main() {
+        vec3 c = texture2D(tF, vU).rgb * 0.2270;
+        c += (texture2D(tF, vU + uStep * 1.3846).rgb + texture2D(tF, vU - uStep * 1.3846).rgb) * 0.3162;
+        c += (texture2D(tF, vU + uStep * 3.2308).rgb + texture2D(tF, vU - uStep * 3.2308).rgb) * 0.0703;
+        gl_FragColor = vec4(c, 1.0);
+      }`),
+    // The blurred room laid under the rack, a little darker toward the edges so the eye goes to the middle.
+    back2: program("attribute vec2 aP; varying vec2 vU; void main() { vU = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }",
+      `precision highp float; uniform sampler2D tF; uniform float uVig; uniform vec2 uAsp; varying vec2 vU;
+      void main() {
+        vec2 d = (vU - vec2(0.5, 0.52)) * uAsp;
+        gl_FragColor = vec4(texture2D(tF, vU).rgb * (1.0 - uVig * smoothstep(0.25, 0.95, length(d))), 1.0);
+      }`),
     blit: program("attribute vec2 aP; varying vec2 vU; void main() { vU = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }",
       "precision highp float; uniform sampler2D tF; varying vec2 vU; void main() { gl_FragColor = vec4(texture2D(tF, vU).rgb, 1.0); }"),
   };
@@ -186,7 +231,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   function texture(w, h, data, mips, format = gl.RGBA, type = gl.UNSIGNED_BYTE) {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
-    if (data instanceof HTMLImageElement) gl.texImage2D(gl.TEXTURE_2D, 0, format, format, type, data);
+    if (data instanceof HTMLImageElement || data instanceof HTMLCanvasElement) gl.texImage2D(gl.TEXTURE_2D, 0, format, format, type, data);
     else gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, format, type, data);
     const wrap = mips ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     if (mips) { gl.generateMipmap(gl.TEXTURE_2D); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); }
@@ -222,7 +267,8 @@ export function createShowroom(canvas, { onFront } = {}) {
   // The backdrop: top and bottom of its gradient and the glow behind the rack, in sRGB 0..1.
   // pipes: the rail and arms drawn, or the rugs left to float.
   // roll: a rug turned aside rolls up into an upright tube; else it hangs flat.
-  const look = { dark: false, pipes: false, roll: true };
+  // stock: warehouse racking full of rugs in the back.
+  const look = { dark: false, pipes: false, roll: true, stock: true };
   // How far a rug is rolled: it rolls as it swings aside, unrolls as it swings back.
   const rolled = (r) => { if (!look.roll) return 0; const k = Math.min(1, Math.max(0, r.angle / TURNED)), t = Math.min(1, Math.max(0, (k - 0.15) / 0.75)); return t * t * (3 - 2 * t); };
   const BACK = { light: [[0.955, 0.952, 0.945], [0.845, 0.838, 0.828], [0.035, 0.035, 0.035]], dark: [[0.17, 0.175, 0.19], [0.075, 0.078, 0.088], [0.05, 0.052, 0.06]] };
@@ -328,6 +374,250 @@ export function createShowroom(canvas, { onFront } = {}) {
     return { still: still.length / 7, all: out.length / 7 };
   }
 
+  // ---- The stock in the back ----
+  // Pallet racking in two rows, the far one fainter: steel uprights, orange beams, five shelves. On
+  // them, piles of rolled rugs and stacks of folded ones, in the designs on the rack and in plain
+  // natural dyes. The same every time (seeded), re-dressed when the rugs on the rack change.
+  const DYES = ["#8c2d2a", "#2f3d6b", "#c9a64a", "#5a6b3a", "#e8dcc4", "#6b4a35", "#9a5a3c", "#3c5a6b", "#b98a7a"].map(lin);
+  const white = texture(1, 1, new Uint8Array([255, 255, 255, 255]), false);
+  let stock = null;
+  function buildStock() {
+    let seed = 7;
+    const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // One group per rug's picture, then plain, then one per sign.
+    const n = rugs.length, groups = Array.from({ length: n + 1 }, () => []), texOf = rugs.map((r) => r.tex[0]).concat(white);
+    // Each row of racking is built along x with its face at z = 0, then turned to run away from the
+    // eye: T = { X, s } puts its face at x = X, facing s (toward the aisle in the middle). Detail drops
+    // with distance (lod).
+    let T = null, lod = 1;
+    const push = (g, P, N, uv, c) => {
+      if (T) { P = [T.X + T.s * P[2], P[1], T.Z - P[0]]; N = [T.s * N[2], N[1], -N[0]]; }
+      groups[g].push(...P, ...N, ...uv, ...c);
+    };
+    const sign = (text) => { texOf.push(signTex(text)); groups.push([]); return groups.length - 1; };
+    const quad = (g, a, b, c, d, N, uvs, col) => { for (const k of [0, 1, 2, 0, 2, 3]) push(g, [a, b, c, d][k], N, uvs[k], col); };
+    // A box, its faces mapped by uvOf(face) to four corners.
+    const box = (g, x0, y0, z0, x1, y1, z1, col, uvOf = () => [[0, 0], [1, 0], [1, 1], [0, 1]]) => {
+      const F = [[[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]],
+        [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0]], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]],
+        [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]]];
+      F.forEach((f, k) => quad(g, f[0], f[1], f[2], f[3], f[4], uvOf(k), col));
+    };
+    // A rolled rug lying along x: its pattern round it, its ends the backing's colour.
+    const roll = (g, x0, x1, y, z, r, col, u0, v0) => {
+      const S = lod > 0.5 ? 14 : 8, ring = (k) => (k / S) * Math.PI * 2;
+      for (let k = 0; k < S; k++) {
+        const a = ring(k), b = ring(k + 1), na = [0, Math.cos(a), Math.sin(a)], nb = [0, Math.cos(b), Math.sin(b)];
+        const pa = (x) => [x, y + r * na[1], z + r * na[2]], pb = (x) => [x, y + r * nb[1], z + r * nb[2]];
+        const va = v0 + (k / S) * 0.45, vb = v0 + ((k + 1) / S) * 0.45;
+        for (const [P, N, uv] of [[pa(x0), na, [u0, va]], [pa(x1), na, [u0 + 1, va]], [pb(x1), nb, [u0 + 1, vb]], [pa(x0), na, [u0, va]], [pb(x1), nb, [u0 + 1, vb]], [pb(x0), nb, [u0, vb]]]) push(g, P, N, uv, col);
+        for (const [x, s] of [[x0, -1], [x1, 1]]) for (const P of s > 0 ? [[x, y, z], pa(x), pb(x)] : [[x, y, z], pb(x), pa(x)]) push(g, P, [s, 0, 0], [u0 + 0.02, v0], col.map((c) => c * 0.8));
+      }
+    };
+    // A rug for the shelf: one of those on the rack of the right shape, or now and then a plain dyed one.
+    const RECT = rugs.map((r, k) => k).filter((k) => !rugs[k].round), ROUND = rugs.map((r, k) => k).filter((k) => rugs[k].round);
+    const pick = (from = RECT) => { const plain = !from.length || rnd() < 0.3; const j = 0.88 + rnd() * 0.22; return plain ? [n, DYES[Math.floor(rnd() * DYES.length)].map((c) => c * j)] : [from[Math.floor(rnd() * from.length)], [j, j * (0.96 + rnd() * 0.06), j * (0.94 + rnd() * 0.08)]]; };
+    // A round rug as a disc: centre C, its face spanned by U and V (unit), facing N, radius R, thick t.
+    // Its picture fills the face as drawn; the rim and back are its edge's colour.
+    const disc = (g, C, U, V, N, R, t, col, size) => {
+      const S = lod > 0.5 ? 24 : 12, at = (a, rr, side) => [0, 1, 2].map((i) => C[i] + (U[i] * Math.cos(a) + V[i] * Math.sin(a)) * rr + N[i] * side * t / 2);
+      const uv = (a, rr) => [0.5 + Math.cos(a) * rr * size / 2, 0.5 - Math.sin(a) * rr * size / 2], rim = uv(0.3, 0.98), back = col.map((c) => c * 0.75);
+      for (let k = 0; k < S; k++) {
+        const a = (k / S) * Math.PI * 2, b = ((k + 1) / S) * Math.PI * 2;
+        for (const [P, q] of [[at(0, 0, 1), uv(0, 0)], [at(a, R, 1), uv(a, 1)], [at(b, R, 1), uv(b, 1)]]) push(g, P, N, q, col);
+        for (const P of [at(0, 0, -1), at(b, R, -1), at(a, R, -1)]) push(g, P, N.map((x) => -x), rim, back);
+        const na = [0, 1, 2].map((i) => U[i] * Math.cos(a) + V[i] * Math.sin(a)), nb = [0, 1, 2].map((i) => U[i] * Math.cos(b) + V[i] * Math.sin(b));
+        // The rim shows the border running round it.
+        const ra = uv(a, 0.96), rb = uv(b, 0.96);
+        for (const [P, nn, q] of [[at(a, R, 1), na, ra], [at(a, R, -1), na, ra], [at(b, R, -1), nb, rb], [at(a, R, 1), na, ra], [at(b, R, -1), nb, rb], [at(b, R, 1), nb, rb]]) push(g, P, nn, q, col);
+      }
+    };
+    // For a round shelf: a round rug's picture whole, or the middle of a rectangle's (its medallion reads
+    // as a round rug), or a plain dyed one.
+    const pickRound = () => {
+      const k = rnd(), j = 0.88 + rnd() * 0.22, tint = [j, j * (0.96 + rnd() * 0.06), j * (0.94 + rnd() * 0.08)];
+      if (ROUND.length && k < 0.6) { const g = ROUND[Math.floor(rnd() * ROUND.length)]; return [g, tint, rugs[g].v.rugSize || 1]; }
+      if (RECT.length && k < 0.9) return [RECT[Math.floor(rnd() * RECT.length)], tint, 0.5 + rnd() * 0.15];
+      return [n, DYES[Math.floor(rnd() * DYES.length)].map((c) => c * j), 1];
+    };
+    // Round rugs on a shelf, as a warehouse keeps them: lying flat in piles of a size, the piles of
+    // different sizes side by side, their rims showing the borders; now and then a few rolled.
+    const rounds = (x0, x1, base, room, zf, zb, rolled) => {
+      if (rolled) {
+        const r = 0.12 + rnd() * 0.04;
+        for (let k = 0; k < 3; k++) {
+          const z = zf - 0.03 - r - k * 2 * r, [g, col] = pickRound(), cut = 0.4 + rnd() * 0.5;
+          if (z - r > zb) roll(g, x0 + 0.1 + cut / 2, x1 - 0.1 - cut / 2, base + r, z, r, col, rnd(), rnd());
+        }
+        return;
+      }
+      let x = x0 + 0.05;
+      while (true) {
+        const R = Math.min((zf - zb) / 2 - 0.04, 0.3 + rnd() * 0.28);
+        if (x + 2 * R > x1) break;
+        let y = base; const count = 4 + Math.floor(rnd() * 9), cz = (zf + zb) / 2 + (rnd() - 0.5) * 0.08, [g0] = pickRound();
+        for (let k = 0; k < count && y + 0.05 < base + room; k++) {
+          const t = 0.035 + rnd() * 0.02, [g, col, size] = rnd() < 0.35 ? [g0, ...pickRound().slice(1)] : pickRound(), rr = R * (0.94 + rnd() * 0.06);
+          disc(g, [x + R + (rnd() - 0.5) * 0.05, y + t / 2, cz + (rnd() - 0.5) * 0.05], [1, 0, 0], [0, 0, -1], [0, 1, 0], rr, t, col, size);
+          y += t;
+        }
+        x += 2 * R + 0.06 + rnd() * 0.12;
+      }
+    };
+    const BW = 2.8, BAYS = 10, DEEP = 1.2, LEVELS = [FLOOR_AT, -0.35, 1.1, 2.55, 4.0], TOP = 4.6, Z0 = -6, GAP = 3.2;
+    const STEEL = lin("#7d8590"), BEAM = lin("#c8642a");
+    // Aisles: rows of racking running away from the eye on both sides, five a side, each 28 m long,
+    // fading into the distance. The first two rows on the right hold the round rugs.
+    const SIGN_ROUND = sign("ROUND RUGS"), SIGN_RECT = sign("RECTANGLE RUGS");
+    const ARM = lin("#2f5d8a"), WOOD = lin("#7a5a3a");
+    // Cantilever racking, as carpet warehouses keep long rolls: a spine of columns with arms reaching
+    // out both ways, no posts in front, the rolls lying along it across several arms.
+    const cantilever = (len, X) => {
+      const mid = -DEEP / 2;
+      for (let b = 0; b <= BAYS; b++) {
+        const x = b * BW;
+        box(n, x - 0.06, FLOOR_AT, mid - 0.04, x + 0.06, TOP, mid + 0.04, ARM);
+        box(n, x - 0.07, FLOOR_AT, -DEEP + 0.04, x + 0.07, FLOOR_AT + 0.12, -0.04, ARM);
+      }
+      box(n, 0, FLOOR_AT + 1.2, mid - 0.025, len, FLOOR_AT + 1.26, mid + 0.025, ARM);
+      for (let y = FLOOR_AT + 0.72; y < TOP - 0.3; y += 0.8) {
+        for (let b = 0; b <= BAYS; b++) {
+          const x = b * BW;
+          box(n, x - 0.035, y - 0.07, -DEEP + 0.04, x + 0.035, y, -0.04, ARM);
+          box(n, x - 0.035, y, -0.09, x + 0.035, y + 0.06, -0.04, ARM);
+        }
+        if (rnd() < 0.05) continue;
+        let x = 0.1;
+        while (true) {
+          const L = 2.4 + rnd() * 3.2;
+          if (x + L > len - 0.1) break;
+          lod = Math.hypot(X, Z0 - x - L / 2) < 18 ? 1 : 0;
+          // Two side by side on the arms, often a third in the groove on top.
+          const r = 0.11 + rnd() * 0.02, z1 = -0.09 - r, z2 = z1 - 2 * r;
+          for (const [z, yy, p] of [[z1, y + r, 0.97], [z2, y + r, 0.9], [z1 - r, y + r + r * Math.sqrt(3), 0.6]]) if (rnd() < p) {
+            const [g, col] = pick(), j = rnd() * 0.3;
+            roll(g, x + j, x + L - j * 0.5, yy, z, r, col, rnd(), rnd());
+          }
+          x += L + 0.12 + rnd() * 0.3;
+        }
+      }
+    };
+    // A pile on the floor at a row's end: a pyramid of rolls, a bazaar heap of flat rugs to turn over,
+    // or, by the round rugs, a stack of them, each on its pallet.
+    const pile = (cx, cz, kind) => {
+      lod = 1;
+      box(n, cx - 0.8, FLOOR_AT, cz - 0.56, cx + 0.8, FLOOR_AT + 0.12, cz + 0.56, WOOD);
+      const y0 = FLOOR_AT + 0.12;
+      if (kind === "rolls") {
+        const r = 0.13;
+        for (const [cnt, row] of [[4, 0], [3, 1], [2, 2], [rnd() < 0.6 ? 1 : 0, 3]]) for (let i = 0; i < cnt; i++) {
+          const [g, col] = pick(), j = (rnd() - 0.5) * 0.15;
+          roll(g, cx - 0.78 + j, cx + 0.78 + j, y0 + r + row * r * Math.sqrt(3), cz + (i - (cnt - 1) / 2) * 2.04 * r, r, col, rnd(), rnd());
+        }
+        return;
+      }
+      let y = y0; const count = 9 + Math.floor(rnd() * 8);
+      for (let k = 0; k < count; k++) {
+        const t = 0.03 + rnd() * 0.02, dx = (rnd() - 0.5) * 0.1, dz = (rnd() - 0.5) * 0.08;
+        if (kind === "round") {
+          const [g, col, size] = pickRound();
+          disc(g, [cx + dx, y + t / 2, cz + dz], [1, 0, 0], [0, 0, -1], [0, 1, 0], 0.52 + rnd() * 0.04, t, col, size);
+        } else {
+          const [g, col] = pick(), v = rnd(), hw = 0.72 + rnd() * 0.08, hd = 0.47 + rnd() * 0.05;
+          box(g, cx - hw + dx, y, cz - hd + dz, cx + hw + dx, y + t, cz + hd + dz, col, (f) => (f === 2 ? [[0, 1], [1, 1], [1, 0], [0, 0]] : [[0, v], [1, v], [1, v + 0.015], [0, v + 0.015]]));
+        }
+        y += t;
+      }
+    };
+    // A swing-arm rack like the one in front, its rugs fanned out like pages: pole at (px, pz), the
+    // first arm facing the eye, the rest turning away to one side (flip).
+    const swing = (px, pz, flip) => {
+      lod = 0;
+      const yT = FLOOR_AT + 2.3, H = 1.7, a0 = 0.05, a1 = 0.95;
+      box(n, px - 0.03, FLOOR_AT, pz - 0.03, px + 0.03, yT + 0.2, pz + 0.03, STEEL);
+      box(n, px - 0.32, FLOOR_AT, pz - 0.32, px + 0.32, FLOOR_AT + 0.05, pz + 0.32, STEEL);
+      for (let k = 0; k < 9; k++) {
+        const th = k * 0.31 + rnd() * 0.06, d = [flip * Math.cos(th), 0, -Math.sin(th)], N = [flip * Math.sin(th), 0, Math.cos(th)], B = N.map((x) => -x);
+        const y1 = yT - k * 0.02, y0 = y1 - H * (0.8 + rnd() * 0.2), P = (t, y) => [px + d[0] * t, y, pz + d[2] * t];
+        const [l, r] = flip > 0 ? [a0, a1] : [a1, a0], [g, col] = pick(), back = col.map((c) => c * 0.7);
+        quad(g, P(l, y0), P(r, y0), P(r, y1), P(l, y1), N, [[0, 1], [1, 1], [1, 0], [0, 0]], col);
+        quad(g, P(r, y0), P(l, y0), P(l, y1), P(r, y1), B, [[1, 1], [0, 1], [0, 0], [1, 0]], back);
+        quad(n, P(l, y1), P(r, y1), P(r, y1 + 0.04), P(l, y1 + 0.04), N, [[0, 0], [1, 0], [1, 1], [0, 1]], STEEL);
+        quad(n, P(r, y1), P(l, y1), P(l, y1 + 0.04), P(r, y1 + 0.04), B, [[0, 0], [1, 0], [1, 1], [0, 1]], STEEL);
+      }
+    };
+    // In the aisles beside the middle one, where they show past the rack.
+    for (const [px, pz, flip] of [[-3.9, -10, 1], [3.9, -11, -1], [-3.9, -19, 1], [3.9, -21, -1], [-7.1, -14, 1], [7.1, -16, -1]]) swing(px, pz, flip);
+    for (let k = 0; k < 5; k++) for (const s of [1, -1]) {
+      const X = -s * (GAP / 2 + k * GAP), round = s < 0 && k < 2, zf = 0, zb = -DEEP, len = BAYS * BW;
+      const cant = (s > 0 && (k === 0 || k === 3)) || (s < 0 && k === 3);
+      // Its sign, hung across the row's end.
+      T = null;
+      const xa = X - s * (DEEP + 0.25), xb = X + s * 0.25, sy0 = 2.5, sy1 = 2.86, sz = Z0 + 0.4;
+      quad(round ? SIGN_ROUND : SIGN_RECT, [Math.min(xa, xb), sy0, sz], [Math.max(xa, xb), sy0, sz], [Math.max(xa, xb), sy1, sz], [Math.min(xa, xb), sy1, sz], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]], [1, 1, 1]);
+      for (const x of [xa, xb]) box(n, x - 0.008, sy1, sz - 0.008, x + 0.008, TOP, sz + 0.008, STEEL);
+      pile(X - s * DEEP / 2, Z0 + 0.9, round ? "round" : (k + (s > 0 ? 0 : 1)) % 2 ? "flat" : "rolls");
+      T = { X, s, Z: Z0 };
+      // The soft shadow along the row's foot.
+      quad(n, [-0.6, FLOOR_AT + 0.004, zf + 0.8], [len + 0.6, FLOOR_AT + 0.004, zf + 0.8], [len + 0.6, FLOOR_AT + 0.004, zb - 0.8], [-0.6, FLOOR_AT + 0.004, zb - 0.8], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [-1, 0, 0]);
+      if (cant) { cantilever(len, X); continue; }
+      for (let b = 0; b <= BAYS; b++) for (const z of [zf, zb]) { const x = b * BW; box(n, x - 0.045, FLOOR_AT, z - 0.045, x + 0.045, TOP, z + 0.045, STEEL); }
+      for (let b = 0; b < BAYS; b++) {
+        const x0 = b * BW + 0.06, x1 = x0 + BW - 0.12;
+        lod = Math.hypot(X, Z0 - b * BW) < 18 ? 1 : 0;
+        LEVELS.forEach((lv, li) => {
+          if (li) for (const z of [zf, zb]) box(n, x0 - 0.02, lv - 0.12, z - 0.03, x1 + 0.02, lv, z + 0.03, BEAM);
+          const base = li ? lv + 0.01 : FLOOR_AT, room = (LEVELS[li + 1] ?? TOP) - 0.14 - base, what = rnd();
+          if (what < 0.08) return; // an empty shelf, just sold
+          if (round) { rounds(x0, x1, base, room, zf, zb, what > 0.8); return; }
+          if (what < 0.68) {
+            // A pile of rolls: three along the bottom, two in the grooves above, sometimes one more.
+            const r = 0.13 + rnd() * 0.05, rows = [[3, 0], [2, 1], [rnd() < 0.5 ? 1 : 0, 2]];
+            for (const [cnt, row] of rows) for (let k = 0; k < cnt; k++) {
+              const y = base + r + row * r * Math.sqrt(3), z = zf - 0.03 - r - (k + row * 0.5) * 2 * r;
+              if (y + r > base + room || z - r < zb) continue;
+              const shift = (rnd() - 0.5) * 0.25, cut = rnd() * 0.35, [g, col] = pick();
+              roll(g, x0 + 0.08 + shift + cut * 0.5, x1 - 0.08 + shift - cut * 0.5, y, z, r * (0.9 + rnd() * 0.15), col, rnd(), rnd());
+            }
+          } else {
+            // A stack of folded rugs, each a little askew, their edges showing the borders.
+            let y = base; const count = 3 + Math.floor(rnd() * 7);
+            for (let k = 0; k < count && y + 0.08 < base + room; k++) {
+              const t = 0.06 + rnd() * 0.03, dx = (rnd() - 0.5) * 0.12, dz = (rnd() - 0.5) * 0.08, [g, col] = pick(), v = rnd();
+              const w0 = x0 + 0.25 + dx, w1 = x1 - 0.25 + dx - rnd() * 0.3;
+              box(g, w0, y, zb + 0.12 + dz, w1, y + t, zf - 0.1 + dz, col, (f) => (f === 2 ? [[0, v], [1, v], [1, v + 0.4], [0, v + 0.4]] : [[0, v], [1, v], [1, v + 0.015], [0, v + 0.015]]));
+              y += t;
+            }
+          }
+        });
+      }
+    }
+    T = null;
+    return groups.map((d, k) => ({ tex: texOf[k], own: k > n, buf: d.length ? buf(new Float32Array(d)) : null, count: d.length / 11 }));
+  }
+  function drawStock(c, backdrop) {
+    if (!stock) stock = buildStock();
+    const p = P.stock; use(p); backdrop(p);
+    gl.uniformMatrix4fv(p.U("uProj"), false, c.proj); gl.uniformMatrix4fv(p.U("uView"), false, c.vw);
+    gl.uniform3fv(p.U("uL"), L0); gl.uniform3fv(p.U("uCam"), c.eye); gl.uniform1f(p.U("uFog"), look.dark ? 0.8 : 0.85); gl.uniform1f(p.U("uLit"), look.dark ? 0.55 : 1); // the warehouse lights low in the dark gl.uniform1i(p.U("tAlb"), 0);
+    for (const g of stock) {
+      if (!g.buf) continue;
+      bind(0, g.tex); attrs(p, g.buf, 44, [["aP", 3, 0], ["aN", 3, 12], ["aUV", 2, 24], ["aC", 3, 32]]);
+      gl.drawArrays(gl.TRIANGLES, 0, g.count);
+    }
+  }
+  function freeStock() { if (stock) for (const g of stock) { if (g.buf) gl.deleteBuffer(g.buf); if (g.own) gl.deleteTexture(g.tex); } stock = null; }
+  // A section's sign: dark letters on warm white, with an orange rule like the beams.
+  function signTex(text) {
+    // Drawn at the sign's own shape (about 4.7 : 1), so the letters keep theirs.
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 256;
+    const g = c.getContext("2d");
+    g.fillStyle = "#f3efe6"; g.fillRect(0, 0, 1024, 256); g.fillStyle = "#c8642a"; g.fillRect(0, 226, 1024, 30);
+    g.fillStyle = "#2b2a28"; g.font = "600 104px 'Segoe UI', system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.letterSpacing = "10px"; g.fillText(text, 512, 116, 960);
+    return texture(0, 0, c, true);
+  }
+
   // ---- Drawing ----
   const shMat = (() => {
     // The window's view of the rack: an upright box along the light.
@@ -340,7 +630,9 @@ export function createShowroom(canvas, { onFront } = {}) {
   // On a long jump the far ones go by too fast to need them.
   const near = (i) => Math.abs(i - cur) < 2 || (rugs[i].t < 1 && Math.abs(i - cur) < 4);
   function hangUniforms(p, r, i) {
-    const over = Math.PI * ARM_R + 0.06, x0 = r.body - over, len = 2 * r.body - over;
+    // A rectangle hangs folded over its arm; a round rug folded so would lose a cap off its circle,
+    // so it hangs whole in front of the arm, its top at the arm's.
+    const over = r.round ? 0 : Math.PI * ARM_R + 0.06, x0 = r.body - over, len = 2 * r.body - over;
     const drop = 0.75 * 2 * r.body + ease(openOf(r)) * (len + 2 - 0.75 * 2 * r.body);
     // Full length is for the whole rack, so it stays as you turn. Opened out, a rug hangs to its own full length, fringe and all.
     const H = Math.max(0.2, drop), w = rolled(r);
@@ -348,7 +640,7 @@ export function createShowroom(canvas, { onFront } = {}) {
     // Rolled, it has no hem left to swing.
     gl.uniform4f(p.U("uMove"), r.sway * (1 - w), r.sway * 0.25 * (1 - w), 0.015 * (1 - w), r.phase);
     gl.uniform4f(p.U("uRoll"), look.roll ? 1 : 0, w * (2 * r.half - 0.03), r.half, LAYER);
-    gl.uniform1f(p.U("uArm"), outOf(r)); gl.uniform1f(p.U("uEnd"), len + 0.016);
+    gl.uniform1f(p.U("uArm"), outOf(r)); gl.uniform1f(p.U("uEnd"), len + 0.016); gl.uniform1f(p.U("uTurn"), r.round ? 1 : 0);
     // The rugs behind hang at no turn, those turned aside at TURNED and a little more: the farther it
     // has swung from either, the more room its hem has that way.
     const gap = (a) => (a < Math.PI / 2 ? Math.sin(Math.max(0, a)) : 1 + 4 * (a - Math.PI / 2));
@@ -428,25 +720,56 @@ export function createShowroom(canvas, { onFront } = {}) {
     yarnPass(P.yarn, false);
     if (yarn.nf) yarnPass(P.fuzz, true);
   }
+  // The room behind the rack is drawn into two half-size pictures (blurred between them), kept per size.
+  const behind = new Map();
+  function behindOf(w, h) {
+    const k = `${w}x${h}`;
+    if (!behind.has(k)) {
+      if (behind.size >= 2) { for (const t of behind.values()) t.forEach(freeTarget); behind.clear(); }
+      behind.set(k, [target(w, h, true), target(w, h, true)]);
+    }
+    return behind.get(k);
+  }
   function draw(w, h, fb, sh) {
     rugs.forEach((r, i) => { if (near(i)) yarnOf(r); });
     room = buildRoom();
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     drawShadow(sh);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
-    gl.clearColor(0.3, 0.28, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const c = camera(w, h), p = P.room, bk = BACK[look.dark ? "dark" : "light"];
-    const backdrop = (q) => { gl.uniform2f(q.U("uRes"), w, h); gl.uniform3fv(q.U("uTop"), bk[0]); gl.uniform3fv(q.U("uBot"), bk[1]); gl.uniform3fv(q.U("uGlow"), bk[2]); };
-    use(P.back); backdrop(P.back);
+    const c = camera(w, h), bk = BACK[look.dark ? "dark" : "light"];
     quadBuf = quadBuf || buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
-    gl.depthMask(false); attrs(P.back, quadBuf, 8, [["aP", 2, 0]]); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthMask(true);
-    use(p);
+    const full = () => { attrs(P.back, quadBuf, 8, [["aP", 2, 0]]); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    // The room: backdrop, floor and its shadows, the warehouse. Behind the rack, out of focus.
+    const bw = Math.max(1, w >> 1), bh = Math.max(1, h >> 1), [A, B] = behindOf(bw, bh), soft = A.ok && B.ok;
+    const rw = soft ? bw : w, rh = soft ? bh : h;
+    const backdrop = (q) => { gl.uniform2f(q.U("uRes"), rw, rh); gl.uniform3fv(q.U("uTop"), bk[0]); gl.uniform3fv(q.U("uBot"), bk[1]); gl.uniform3fv(q.U("uGlow"), bk[2]); };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, soft ? A.fb : fb); gl.viewport(0, 0, rw, rh);
+    gl.clearColor(0.3, 0.28, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    use(P.back); backdrop(P.back);
+    gl.depthMask(false); full(); gl.depthMask(true);
+    const p = P.room; use(p);
     gl.uniformMatrix4fv(p.U("uProj"), false, c.proj); gl.uniformMatrix4fv(p.U("uView"), false, c.vw); gl.uniform3fv(p.U("uL"), L0); gl.uniform3fv(p.U("uCam"), c.eye);
     shadowOn(p, sh, 7); backdrop(p);
     gl.uniform1f(p.U("uFloorY"), FLOOR_AT); gl.uniform1f(p.U("uWallZ"), WALL_AT);
     attrs(p, roomBuf, 28, [["aP", 3, 0], ["aN", 3, 12], ["aK", 1, 24]]);
     gl.drawArrays(gl.TRIANGLES, 0, room.all);
+    if (look.stock) drawStock(c, backdrop);
+    if (soft) {
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      const q = P.blur; use(q); gl.uniform1i(q.U("tF"), 0);
+      // Twice each way: about 1.5% of the picture's height.
+      for (let k = 0; k < 2; k++) for (const [from, to, dx, dy] of [[A, B, 1, 0], [B, A, 0, 1]]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); bind(0, from.tex);
+        gl.uniform2f(q.U("uStep"), (dx * 1.6) / bw, (dy * 1.6) / bh);
+        attrs(q, quadBuf, 8, [["aP", 2, 0]]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
+      const v = P.back2; use(v); bind(0, A.tex); gl.uniform1i(v.U("tF"), 0);
+      gl.uniform1f(v.U("uVig"), look.dark ? 0.35 : 0.16); gl.uniform2f(v.U("uAsp"), w / h, 1);
+      attrs(v, quadBuf, 8, [["aP", 2, 0]]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+    }
     // Front to back, so the pile's layers of a rug that is covered cost nothing.
     rugs.map((r, i) => i).sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur)).forEach((i) => drawRug(rugs[i], i, c, sh));
   }
@@ -573,7 +896,7 @@ export function createShowroom(canvas, { onFront } = {}) {
   return {
     gl, look, goal, cam,
     get front() { return cur; }, get open() { return openTo > 0; }, get round() { return !!rugs[cur]?.round; }, get moving() { return !!frame; },
-    set(list, front = 0) { const keep = new Set(list.map((x) => x.rug).filter(Boolean)); rugs.filter((r) => !keep.has(r)).forEach(freeRug); rugs = list.map((x) => x.rug || (x.rug = makeRug(x))); go(front, true); },
+    set(list, front = 0) { const keep = new Set(list.map((x) => x.rug).filter(Boolean)); rugs.filter((r) => !keep.has(r)).forEach(freeRug); rugs = list.map((x) => x.rug || (x.rug = makeRug(x))); freeStock(); go(front, true); },
     go, next: () => go(cur + 1), prev: () => go(cur - 1),
     full(on) { try { localStorage.setItem("motifloom.showroom.full", on ? "1" : "0"); } catch {}
       const close = goal.dist < home - 0.5; openTo = on ? 1 : 0; if (!close) { goal.dist = on ? fit(true) : home; goal.x = goal.y = 0; } wake(); },

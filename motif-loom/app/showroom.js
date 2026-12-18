@@ -97,7 +97,8 @@ export async function openShowroom(on) {
       for (const r of rows) {
         const maps = { n: r.packed.n };
         for (const k of MAPS) if (r.packed[k]) maps[k] = await expand(r.packed[k]);
-        items.push({ ...r, packed: undefined, maps, view: api.view(r.project) });
+        const view = api.view(r.project);
+        items.push({ ...r, packed: undefined, maps, view, thumb: view.rugRatio > 0 ? r.thumb : thumbOf(maps, view) }); // round ones drawn upright now
       }
     } catch (e) { console.error(e); }
     status("");
@@ -141,12 +142,12 @@ function paintCaption() {
   [...$("srThumbs").children].forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
 }
 
-// The rug as it hangs, small: the picture turned a quarter, its long side upright.
+// The rug as it hangs, small: the picture turned a quarter, its long side upright; a round rug as drawn.
 function thumbOf(maps, view) {
   const n = maps.n, c = el("canvas", { width: n, height: n });
   c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(maps.alb.buffer, maps.alb.byteOffset, n * n * 4), n, n), 0, 0);
   const ratio = view.rugRatio || 1, s = view.rugSize || 1, H = 104, W = Math.round(H * ratio), t = el("canvas", { width: W, height: H }), g = t.getContext("2d");
-  g.imageSmoothingQuality = "high"; g.translate(W / 2, H / 2); g.rotate(-Math.PI / 2);
+  g.imageSmoothingQuality = "high"; g.translate(W / 2, H / 2); if (view.rugRatio > 0) g.rotate(-Math.PI / 2);
   g.drawImage(c, (n * (1 - s)) / 2, (n * (1 - s * ratio)) / 2, n * s, n * s * ratio, -H / 2, -W / 2, H, W);
   return t.toDataURL("image/png");
 }
