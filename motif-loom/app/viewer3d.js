@@ -13,9 +13,12 @@ varying vec3 vP; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec2
 void main() {
   // Fur shells: copies of the surface pushed out along the normal, one per strand height. With
   // length painted longer somewhere, the shells reach that far (uGMax times the coat).
-  // 3D threads on a rug: the same, but up to the pile's height, on the faces that look up only
-  // (the rolled edge sinks to the binding).
-  vec3 p = aP + aN * uShell * (uFurLen * uGMax + uRelief * smoothstep(0.3, 0.9, aN.y)), n = aN, t = aT, b = aB;
+  // 3D threads on a rug: the same, but up to the pile's height, on the faces that look up only,
+  // and ending where the bound edge begins to roll over. There the picture is squeezed (aUV
+  // drifts from aRaw); pile carried on round the edge stood out past it in streaks and buried
+  // the binding.
+  float onTop = smoothstep(0.3, 0.9, aN.y) * (1.0 - smoothstep(0.0012, 0.0024, length(aRaw - aUV)));
+  vec3 p = aP + aN * uShell * (uFurLen * uGMax + uRelief * onTop), n = aN, t = aT, b = aB;
   /*BEND*/ // the showroom hangs the rug here (showroom3d.js)
   vec4 w = uModel * vec4(p, 1.0);
   mat3 m = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz);

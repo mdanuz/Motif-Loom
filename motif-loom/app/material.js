@@ -1491,6 +1491,7 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
     if (!pile) { roughA = new Float32Array(N); groutA = new Float32Array(N); }
     // Carved pile: each zone's own cut height, kept per pixel so the cut can be bevelled below.
     const carveA = pile ? new Float32Array(N) : null, tA = pile ? new Float32Array(N) : null;
+    const cellA = pile ? new Int32Array(N) : null, cellC = pile ? new Float32Array(C * C) : null;
     let carved = false;
     const cache = new Map();
     for (let y = 0; y < n; y++) {
@@ -1509,12 +1510,12 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
           const t = Math.pow(clamp01(1 - d1 / 0.62), 0.6);
           const twist = 0.85 + 0.15 * Math.sin(Math.atan2(v * C - cy * C, u * C - cx * C) * 3 + d1 * 9);
           // A zone's Pile height cuts its tufts shorter or leaves them longer (sculpted carpet).
-          const carve = lab > 0 ? 0.55 * ((zones[lab - 1].puff ?? 0.6) - 0.6) : 0;
+          // A carver cuts a few millimetres, not half the pile away.
+          const carve = lab > 0 ? 0.36 * ((zones[lab - 1].puff ?? 0.6) - 0.6) : 0;
           if (carve) carved = true;
-          carveA[i] = carve; tA[i] = t;
+          cellC[key] = carve; cellA[i] = key; tA[i] = t;
           h[i] = 0.18 + 0.3 * (g.puff ?? 0.6) * t;
-          // Cut-down pile shows its darker, denser base; long pile catches more light.
-          shade[i] = (0.55 + 0.45 * t * twist) * tone * (1 + 0.9 * carve);
+          shade[i] = (0.55 + 0.45 * t * twist) * tone;
         } else {
           // A tessera: bevelled edges, a slight random tilt, grout between.
           const e = (d2 - d1), gw = 0.07 + 0.08 * (g.puff ?? 0.6) * 0.5;
@@ -1531,6 +1532,42 @@ function ground(mat, n, cnt, m, zones, cols, full = false, hairCache = null) {
       }
     }
     if (pile) {
+      // A carver works round motifs, not round every small shape: a raised shape under about five
+      // knots across (specks, small diamonds, thin lines) stays at the height of the pile round it,
+      // or a fine border turns into rows of soft cones instead of tufts. (A grey-scale opening on
+      // the knot grid: the lowest within two knots, then the highest of those.) A sunk spot of a
+      // knot or two is filled in too; sunk lines are kept: those are the carver's incised outlines.
+      if (carved) {
+        const R = 2, run = (src, f, horiz) => {
+          const dst = new Float32Array(C * C);
+          for (let a = 0; a < C; a++) for (let b = 0; b < C; b++) {
+            let m = src[horiz ? a * C + b : b * C + a];
+            for (let k = -R; k <= R; k++) {
+              const bb = (b + k + C) % C, w = src[horiz ? a * C + bb : bb * C + a];
+              m = f(m, w);
+            }
+            dst[horiz ? a * C + b : b * C + a] = m;
+          }
+          return dst;
+        };
+        const opened = run(run(run(run(cellC, Math.min, true), Math.min, false), Math.max, true), Math.max, false);
+        for (let k = 0; k < C * C; k++) cellC[k] = Math.min(cellC[k], opened[k]);
+        const src = cellC.slice(), nb = new Float32Array(8);
+        for (let cj = 0; cj < C; cj++) for (let ci = 0; ci < C; ci++) {
+          const v = src[cj * C + ci];
+          let k = 0, down = 0;
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            if (!di && !dj) continue;
+            const w = src[((cj + dj + C) % C) * C + (ci + di + C) % C];
+            nb[k++] = w; if (w <= v + 0.01) down++;
+          }
+          nb.sort();
+          const med = 0.5 * (nb[3] + nb[4]);
+          if (v < med - 0.01 && down < 2) cellC[cj * C + ci] = med;
+        }
+      }
+      // Cut-down pile shows its darker, denser base; long pile catches more light.
+      for (let i = 0; i < N; i++) { carveA[i] = cellC[cellA[i]]; shade[i] *= 1 + 0.9 * carveA[i]; }
       // The carver's cut: where one zone's pile is cut lower than its neighbour's, the step is a
       // slope a few millimetres wide (the bevel a carving tool leaves), not a one-tuft cliff, so
       // the raised and sunk parts catch the light as relief. Two box blurs, wrapping (tiles repeat).
